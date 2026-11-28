@@ -483,14 +483,14 @@ describe("useFollowedChannels", () => {
     expect(isInitialLoading.value).toBe(false);
   });
 
-  it("should match live YouTube channel when direct key is offline but an alias is live", async () => {
+  it("should remove an offline YouTube favorite even when a historical video alias is live", async () => {
     // Arrange
     mockFavorites.favorites.value = [
       { channel: "cazetv", platform: "youtube", addedAt: Date.now() },
     ];
     mockLiveStatus.statuses.value = {
-      "youtube:cazetv": { isLive: false } as any,
-      "youtube:@cazetv": {
+      "youtube:@cazetv": { isLive: false } as any,
+      "youtube:OldStream01": {
         isLive: true,
         handle: "@cazetv",
         displayName: "CazéTV",
@@ -504,10 +504,7 @@ describe("useFollowedChannels", () => {
     await nextTick();
 
     // Assert
-    expect(channels.value).toHaveLength(1);
-    expect(channels.value[0]?.displayName).toBe("CazéTV");
-    expect(channels.value[0]?.isLive).toBe(true);
-    expect(channels.value[0]?.videoId).toBe("vid_caze");
+    expect(channels.value).toEqual([]);
   });
 
   it("should expand multiple concurrent live streams for a single favorited YouTube channel", async () => {
