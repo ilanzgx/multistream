@@ -26,9 +26,10 @@ pub struct YouTubeLiveStreamInfo {
     pub thumbnail_url: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct YouTubeChannelStatus {
+    pub observation_id: u64,
     pub channel: String,
     pub is_live: bool,
     #[serde(skip_serializing_if = "Option::is_none")]

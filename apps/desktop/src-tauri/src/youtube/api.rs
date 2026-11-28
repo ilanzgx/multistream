@@ -8,6 +8,7 @@ use super::types::{
 };
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, RwLock};
 use std::time::{Duration, Instant};
 use tokio::sync::Semaphore;
@@ -26,19 +27,31 @@ fn get_status_cache() -> &'static RwLock<HashMap<String, (Instant, YouTubeChanne
     CACHE.get_or_init(|| RwLock::new(HashMap::new()))
 }
 
+fn is_video_id(value: &str) -> bool {
+    value.len() == 11
+        && value
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
+}
+
+fn cache_key(query: &str) -> String {
+    let query = query.trim();
+    if is_video_id(query) {
+        format!("video:{query}")
+    } else {
+        format!("channel:{}", query.trim_start_matches('@').to_lowercase())
+    }
+}
+
 pub fn get_cached_status(key: &str) -> Option<YouTubeChannelStatus> {
-    let clean = key.trim().to_lowercase();
+    let clean = key.trim();
     let cache = get_status_cache().read().ok()?;
-    if let Some((cached_at, status)) = cache.get(&clean) {
+    if let Some((cached_at, status)) = cache.get(&cache_key(clean)) {
         if cached_at.elapsed() < STATUS_CACHE_TTL {
             let mut res = status.clone();
             res.channel = key.to_string();
-            if clean.len() == 11 && !clean.starts_with('@') {
-                if let Some(sub) = res
-                    .live_streams
-                    .iter()
-                    .find(|s| s.video_id.to_lowercase() == clean)
-                {
+            if is_video_id(clean) {
+                if let Some(sub) = res.live_streams.iter().find(|s| s.video_id == clean) {
                     res.video_id = Some(sub.video_id.clone());
                     res.title = Some(sub.title.clone());
                     res.viewer_count = Some(sub.viewer_count);
@@ -53,45 +66,28 @@ pub fn get_cached_status(key: &str) -> Option<YouTubeChannelStatus> {
 pub fn store_cached_status(status: &YouTubeChannelStatus) {
     if let Ok(mut cache) = get_status_cache().write() {
         let now = Instant::now();
-        let mut keys = Vec::new();
-
-        let ch = status.channel.trim().to_lowercase();
-        if !ch.is_empty() {
-            keys.push(ch.clone());
-            let clean = ch.trim_start_matches('@').to_string();
-            if !clean.is_empty() {
-                keys.push(clean.clone());
-                keys.push(format!("@{}", clean));
+        let mut keys = vec![cache_key(&status.channel)];
+        if !is_video_id(status.channel.trim()) {
+            if let Some(handle) = &status.handle {
+                keys.push(cache_key(handle));
             }
-        }
-
-        if let Some(ref handle) = status.handle {
-            let h = handle.trim().to_lowercase();
-            if !h.is_empty() {
-                keys.push(h.clone());
-                let clean = h.trim_start_matches('@').to_string();
-                if !clean.is_empty() {
-                    keys.push(clean.clone());
-                    keys.push(format!("@{}", clean));
-                }
+            if let Some(id) = &status.video_id {
+                keys.push(cache_key(id));
             }
+            keys.extend(
+                status
+                    .live_streams
+                    .iter()
+                    .map(|stream| cache_key(&stream.video_id)),
+            );
         }
-
-        if let Some(ref vid) = status.video_id {
-            let v = vid.trim().to_lowercase();
-            if !v.is_empty() {
-                keys.push(v);
-            }
-        }
-
-        for stream in &status.live_streams {
-            let v = stream.video_id.trim().to_lowercase();
-            if !v.is_empty() {
-                keys.push(v);
-            }
-        }
-
         for key in keys {
+            if cache
+                .get(&key)
+                .is_some_and(|(_, old)| old.observation_id > status.observation_id)
+            {
+                continue;
+            }
             cache.insert(key, (now, status.clone()));
         }
 
@@ -618,6 +614,8 @@ async fn fetch_and_parse_channel_status(
     is_video_id: bool,
 ) -> Option<YouTubeChannelStatus> {
     let trimmed = channel_or_handle.trim();
+    static NEXT_OBSERVATION: AtomicU64 = AtomicU64::new(1);
+    let observation_id = NEXT_OBSERVATION.fetch_add(1, Ordering::Relaxed);
     let mut retries = 1;
     let res = loop {
         let resp = client
@@ -640,6 +638,13 @@ async fn fetch_and_parse_channel_status(
             Ok(r) if r.status() == reqwest::StatusCode::TOO_MANY_REQUESTS && retries > 0 => {
                 retries -= 1;
                 tokio::time::sleep(Duration::from_millis(500)).await;
+            }
+            Ok(r) if r.status() == reqwest::StatusCode::NOT_FOUND => {
+                return Some(YouTubeChannelStatus {
+                    observation_id,
+                    channel: channel_or_handle.to_owned(),
+                    ..Default::default()
+                });
             }
             Ok(r) if r.status().is_client_error() => break None,
             _ if retries > 0 => {
@@ -815,7 +820,39 @@ async fn fetch_and_parse_channel_status(
         }
     }
 
-    let is_offline = is_not_currently_live(player_data.as_ref());
+    let channel_page = !is_video_id
+        && json_data.as_ref().is_some_and(|data| {
+            data.pointer("/metadata/channelMetadataRenderer").is_some()
+                || data
+                    .pointer("/contents/twoColumnBrowseResultsRenderer/tabs")
+                    .is_some()
+        })
+        && final_url.path() != "/watch";
+
+    let player_status = player_data
+        .as_ref()
+        .and_then(|p| p.pointer("/playabilityStatus/status"))
+        .and_then(Value::as_str);
+    let offline_reason = player_data
+        .as_ref()
+        .and_then(|p| p.pointer("/playabilityStatus/reason"))
+        .and_then(Value::as_str)
+        .is_some_and(|reason| {
+            reason
+                .to_ascii_lowercase()
+                .contains("channel is not currently live")
+        });
+    if !channel_page
+        && !offline_reason
+        && matches!(player_status, Some("LOGIN_REQUIRED" | "UNPLAYABLE"))
+    {
+        return None;
+    }
+    let is_offline =
+        !channel_page && (is_not_currently_live(player_data.as_ref()) || offline_reason);
+    if !is_live && !is_offline && !channel_page {
+        return None;
+    }
 
     if is_offline {
         is_live = false;
@@ -1031,6 +1068,7 @@ async fn fetch_and_parse_channel_status(
     }
 
     Some(YouTubeChannelStatus {
+        observation_id,
         channel: channel_or_handle.to_string(),
         is_live,
         video_id,
@@ -1052,36 +1090,6 @@ pub async fn resolve_channel_live_status(
         return Some(cached);
     }
 
-    let is_video_id = !trimmed.starts_with('@')
-        && trimmed.len() == 11
-        && trimmed
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
-
-    if is_video_id {
-        let watch_url = format!("https://www.youtube.com/watch?v={}", trimmed);
-        let status =
-            fetch_and_parse_channel_status(client, &watch_url, channel_or_handle, true).await;
-        if let Some(ref st) = status {
-            store_cached_status(st);
-            return status;
-        } else {
-            let fallback = YouTubeChannelStatus {
-                channel: channel_or_handle.to_string(),
-                is_live: false,
-                video_id: Some(trimmed.to_string()),
-                handle: None,
-                display_name: None,
-                viewer_count: None,
-                title: None,
-                avatar_url: None,
-                live_streams: Vec::new(),
-            };
-            store_cached_status(&fallback);
-            return Some(fallback);
-        }
-    }
-
     let clean = if let Some(stripped) = trimmed.strip_prefix("https://www.youtube.com/@") {
         stripped.trim_end_matches("/live")
     } else if let Some(stripped) = trimmed.strip_prefix("http://www.youtube.com/@") {
@@ -1090,7 +1098,10 @@ pub async fn resolve_channel_live_status(
         trimmed.trim_start_matches('@')
     };
 
-    let url = if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+    let video_query = is_video_id(trimmed);
+    let url = if video_query {
+        format!("https://www.youtube.com/watch?v={}", trimmed)
+    } else if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
         trimmed.to_string()
     } else if trimmed.starts_with("channel/") {
         format!("https://www.youtube.com/{}/live", trimmed)
@@ -1100,39 +1111,10 @@ pub async fn resolve_channel_live_status(
         format!("https://www.youtube.com/@{}/live", clean)
     };
 
-    let status = fetch_and_parse_channel_status(client, &url, channel_or_handle, false).await;
-    if let Some(ref st) = status {
-        store_cached_status(st);
-        status
-    } else {
-        let is_plain_channel = !clean.is_empty()
-            && !clean.starts_with("http")
-            && !clean.starts_with("channel/")
-            && !clean.starts_with("UC");
-        let fallback_handle = if is_plain_channel {
-            Some(format!("@{}", clean))
-        } else {
-            None
-        };
-        let fallback_display = if is_plain_channel {
-            Some(clean.to_string())
-        } else {
-            None
-        };
-        let fallback = YouTubeChannelStatus {
-            channel: channel_or_handle.to_string(),
-            is_live: false,
-            video_id: None,
-            handle: fallback_handle,
-            display_name: fallback_display,
-            viewer_count: None,
-            title: None,
-            avatar_url: None,
-            live_streams: Vec::new(),
-        };
-        store_cached_status(&fallback);
-        Some(fallback)
-    }
+    let status =
+        fetch_and_parse_channel_status(client, &url, channel_or_handle, video_query).await?;
+    store_cached_status(&status);
+    Some(status)
 }
 
 pub async fn check_channels_status_batch(
@@ -1145,7 +1127,7 @@ pub async fn check_channels_status_batch(
 
     for ch in channels {
         let trimmed = ch.trim().to_string();
-        if !trimmed.is_empty() && seen.insert(trimmed.clone()) {
+        if !trimmed.is_empty() && seen.insert(cache_key(&trimmed)) {
             if let Some(cached) = get_cached_status(&trimmed) {
                 results.push(cached);
             } else {
@@ -1822,10 +1804,100 @@ mod tests {
         assert!(video_details.is_none());
     }
 
+    #[tokio::test]
+    async fn should_only_publish_conclusive_offline_responses() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        // Arrange
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        for (code, body, attempts, expected) in [
+            (429, "", 2, None),
+            (200, "<html>incomplete</html>", 1, None),
+            (200, "Our systems have detected unusual traffic", 1, None),
+            (
+                200,
+                r#"var ytInitialPlayerResponse = {"playabilityStatus":{"status":"LOGIN_REQUIRED"}};"#,
+                1,
+                None,
+            ),
+            (404, "", 1, Some(false)),
+            (
+                200,
+                r#"var ytInitialPlayerResponse = {"playabilityStatus":{"status":"ENDED"}};"#,
+                1,
+                Some(false),
+            ),
+            (
+                200,
+                r#"var ytInitialData = {"metadata":{"channelMetadataRenderer":{"title":"Sports"}}};"#,
+                1,
+                Some(false),
+            ),
+        ] {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let url = format!("http://{}/@sports/live", listener.local_addr().unwrap());
+            let server = tokio::spawn(async move {
+                for _ in 0..attempts {
+                    let (mut socket, _) = listener.accept().await.unwrap();
+                    let mut buf = [0; 4096];
+                    socket.read(&mut buf).await.unwrap();
+                    let response = format!("HTTP/1.1 {code} Test\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                    socket.write_all(response.as_bytes()).await.unwrap();
+                }
+            });
+
+            // Act
+            let status = fetch_and_parse_channel_status(&client, &url, "@sports", false).await;
+
+            // Assert
+            assert_eq!(status.map(|s| s.is_live), expected, "{code}: {body}");
+            server.await.unwrap();
+        }
+    }
+
+    #[test]
+    fn video_observations_do_not_overwrite_the_channel_or_sibling_cache() {
+        // Arrange
+        let channel = YouTubeChannelStatus {
+            observation_id: 201,
+            channel: "@cache-test-sports".into(),
+            handle: Some("@cache-test-sports".into()),
+            video_id: Some("AbCdEfGhI01".into()),
+            is_live: true,
+            ..Default::default()
+        };
+        store_cached_status(&channel);
+        let ended = YouTubeChannelStatus {
+            channel: "AbCdEfGhI01".into(),
+            observation_id: 202,
+            is_live: false,
+            ..channel.clone()
+        };
+
+        // Act
+        store_cached_status(&ended);
+        store_cached_status(&channel);
+
+        // Assert
+        assert_eq!(
+            get_cached_status("cache-test-sports")
+                .unwrap()
+                .observation_id,
+            201
+        );
+        assert_eq!(
+            get_cached_status("AbCdEfGhI01").unwrap().observation_id,
+            202
+        );
+        assert!(get_cached_status("abcdefghI01").is_none());
+    }
+
     #[test]
     fn should_store_and_retrieve_cached_status_across_channel_and_video_keys() {
         // Arrange
         let status = YouTubeChannelStatus {
+            observation_id: 42,
             channel: "CazeTV".to_string(),
             is_live: true,
             video_id: Some("primary1234".to_string()),
