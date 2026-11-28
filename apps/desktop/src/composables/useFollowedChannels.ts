@@ -6,6 +6,7 @@ export const debugErrors = ref<string[]>([]);
 import { isTauri } from "./useUpdater";
 import { useTwitchAuth } from "./useTwitchAuth";
 import { useLiveStatus } from "./useLiveStatus";
+import { getYouTubeStatus } from "@/lib/youtubeStatus";
 import { useFavorites } from "./useFavorites";
 import { useNetworkStatus } from "./useNetworkStatus";
 import { REFRESH_CONFIG } from "@/config/api";
@@ -101,25 +102,8 @@ const _useFollowedChannels = () => {
     const youtubeFavs = favorites.value.filter((f) => f.platform === "youtube");
     return youtubeFavs
       .flatMap((f) => {
-        const channelClean = f.channel.toLowerCase().replace(/^@+/, "");
-        const key = `youtube:${channelClean}`;
-        let status = statuses.value[key] || statuses.value[`youtube:@${channelClean}`];
-        if (!status || !status.isLive) {
-          const match = Object.entries(statuses.value).find(
-            ([k, s]) =>
-              s.isLive &&
-              k.startsWith("youtube:") &&
-              ((s.handle && s.handle.toLowerCase().replace(/^@+/, "") === channelClean) ||
-                (s.videoId && s.videoId.toLowerCase() === channelClean) ||
-                (s.displayName && s.displayName.toLowerCase() === channelClean) ||
-                k.replace(/^youtube:@?/, "") === channelClean ||
-                s.liveStreams?.some((ls) => ls.videoId.toLowerCase() === channelClean))
-          );
-          if (match) {
-            status = match[1];
-          }
-        }
-        if (!status || !status.isLive) {
+        const status = getYouTubeStatus(statuses.value, f.channel);
+        if (!status?.isLive) {
           return [];
         }
 

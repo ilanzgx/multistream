@@ -224,6 +224,7 @@ const handleAvatarError = (event: Event, displayName: string) => {
       <button
         class="text-gray-500 hover:text-gray-300 transition-colors p-1 -mr-1 rounded-md"
         :class="{ 'pointer-events-none opacity-40': isLoading || !isOnline }"
+        data-testid="refresh-followed-channels"
         :disabled="isLoading || !isOnline"
         :title="!isOnline ? t('network.offlineTooltip') : undefined"
         @click="refresh"
@@ -264,6 +265,7 @@ const handleAvatarError = (event: Event, displayName: string) => {
             <TooltipTrigger as-child>
               <div
                 class="flex items-center gap-2 p-1 rounded-md cursor-pointer group transition-colors"
+                :data-testid="`followed-${channel.platform}-${channel.id}`"
                 @click.stop="onAddClick(channel)"
               >
                 <div class="relative shrink-0">

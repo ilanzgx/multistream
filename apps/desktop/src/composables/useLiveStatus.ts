@@ -13,6 +13,13 @@ import { i18n } from "@/i18n";
 import { isTauri, httpGet, httpPost } from "@/lib/http";
 
 import { API_CONFIG, REFRESH_CONFIG } from "@/config/api";
+import {
+  createYouTubeStatusTracker,
+  getYouTubeStatus,
+  isYouTubeVideoId,
+  type YouTubeObservation,
+  youtubeStatusKey,
+} from "@/lib/youtubeStatus";
 import { CDN_CONFIG } from "@/config/cdn";
 import { SUPPORTED_LANGUAGES, DEFAULT_LOCALE } from "@/config/i18n";
 
@@ -362,74 +369,6 @@ async function checkKickStreams(channels: string[]): Promise<StatusMap | null> {
   return result;
 }
 
-async function checkYouTubeStreams(channels: string[]): Promise<StatusMap | null> {
-  const result: StatusMap = {};
-  if (channels.length === 0) return result;
-
-  try {
-    const rawStatuses = await invoke<any[]>("youtube_check_channels_status", { channels });
-
-    if (!Array.isArray(rawStatuses)) return null;
-    if (channels.length > 0 && rawStatuses.length === 0) return null;
-
-    for (const item of rawStatuses) {
-      if (!item || !item.channel) continue;
-      const vid = item.videoId ?? item.video_id;
-      const handle = item.handle;
-      const displayName = item.displayName ?? item.display_name;
-      const rawStreams = item.liveStreams ?? item.live_streams;
-      const liveStreams: YouTubeLiveStreamInfo[] | undefined =
-        Array.isArray(rawStreams) && rawStreams.length > 0
-          ? rawStreams.map((s: any) => ({
-              videoId: s.videoId ?? s.video_id,
-              title: s.title || "",
-              viewerCount: s.viewerCount ?? s.viewer_count ?? 0,
-              thumbnailUrl:
-                s.thumbnailUrl ??
-                s.thumbnail_url ??
-                (s.videoId || s.video_id
-                  ? `https://i.ytimg.com/vi/${s.videoId || s.video_id}/hqdefault.jpg`
-                  : undefined),
-            }))
-          : undefined;
-
-      const statusObj: LiveStatus = {
-        isLive: Boolean(item.isLive ?? item.is_live),
-        videoId: vid,
-        handle,
-        displayName,
-        viewerCount: item.viewerCount ?? item.viewer_count,
-        title: item.title,
-        avatarUrl: item.avatarUrl ?? item.avatar_url,
-        thumbnailUrl: vid ? `https://i.ytimg.com/vi/${vid}/hqdefault.jpg` : undefined,
-        liveStreams,
-      };
-      const rawChannel = item.channel.toLowerCase();
-      const cleanChannel = rawChannel.replace(/^@+/, "");
-      result[`youtube:${rawChannel}`] = statusObj;
-      result[`youtube:${cleanChannel}`] = statusObj;
-      result[`youtube:@${cleanChannel}`] = statusObj;
-
-      if (handle) {
-        const rawHandle = handle.toLowerCase();
-        const cleanHandle = rawHandle.replace(/^@+/, "");
-        result[`youtube:${rawHandle}`] = statusObj;
-        result[`youtube:${cleanHandle}`] = statusObj;
-        result[`youtube:@${cleanHandle}`] = statusObj;
-      }
-      if (vid) {
-        result[`youtube:${vid.toLowerCase()}`] = statusObj;
-      }
-      if (displayName) {
-        result[`youtube:${displayName.toLowerCase()}`] = statusObj;
-      }
-    }
-    return result;
-  } catch {
-    return null;
-  }
-}
-
 /**
  * @brief Fetch a single page of Kick featured streams
  *
@@ -761,6 +700,32 @@ const _useLiveStatus = () => {
   let suggestionsIntervalId: ReturnType<typeof setInterval> | null = null;
   let activeCheckPromise: Promise<void> | null = null;
 
+  const youtubeTracker = createYouTubeStatusTracker();
+
+  async function refreshYouTubeChannels(channels: string[]): Promise<boolean> {
+    if (!channels.length) return true;
+    try {
+      const results = await invoke<YouTubeObservation[]>("youtube_check_channels_status", {
+        channels,
+      });
+      if (!Array.isArray(results) || !results.length) return false;
+      const updated = { ...statuses.value };
+      for (const item of results) {
+        if (
+          !item?.channel ||
+          !Number.isSafeInteger(item.observationId) ||
+          typeof item.isLive !== "boolean"
+        )
+          continue;
+        youtubeTracker.apply(updated, item);
+      }
+      statuses.value = updated;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   /**
    * @brief Fetches and updates the live status for all tracked streams.
    *
@@ -812,30 +777,26 @@ const _useLiveStatus = () => {
         const kickChannels = [...kickSet];
         const rawYoutubeChannels = [...youtubeSet];
         const youtubeChannels = rawYoutubeChannels.filter((ch) => {
-          const chLower = ch.toLowerCase();
-          const isVideoId = chLower.length === 11 && !chLower.startsWith("@");
+          const isVideoId = isYouTubeVideoId(ch);
           if (!isVideoId) return true;
 
           // If an 11-char videoId from recents is already confirmed offline and is NOT a favorite, skip re-polling
-          const isFav = favorites.value.some(
-            (f) => f.platform === "youtube" && f.channel.toLowerCase() === chLower
-          );
+          const isFav = favorites.value.some((f) => f.platform === "youtube" && f.channel === ch);
           if (!isFav) {
-            const cached = statuses.value[`youtube:${chLower}`];
+            const cached = statuses.value[youtubeStatusKey(ch)];
             if (cached && !cached.isLive) {
               return false;
             }
           }
 
           const matchingStatus = Object.values(statuses.value).find(
-            (s) =>
-              s.videoId?.toLowerCase() === chLower ||
-              s.liveStreams?.some((ls) => ls.videoId.toLowerCase() === chLower)
+            (s) => s.videoId === ch || s.liveStreams?.some((ls) => ls.videoId === ch)
           );
           if (matchingStatus) {
             const handle = matchingStatus.handle?.toLowerCase().replace(/^@+/, "");
             const displayName = matchingStatus.displayName?.toLowerCase();
             const hasParentInBatch = rawYoutubeChannels.some((other) => {
+              if (isYouTubeVideoId(other)) return false;
               const otherClean = other.toLowerCase().replace(/^@+/, "");
               return (
                 (handle && otherClean === handle) || (displayName && otherClean === displayName)
@@ -853,18 +814,16 @@ const _useLiveStatus = () => {
           kickChannels.length === 0 &&
           youtubeChannels.length === 0
         ) {
-          statuses.value = {};
+          if (!rawYoutubeChannels.length) {
+            statuses.value = {};
+            youtubeTracker.clear();
+          }
           return;
         }
 
         isChecking.value = true;
 
-        const youtubePromise = checkYouTubeStreams(youtubeChannels).then((ytData) => {
-          if (ytData !== null) {
-            statuses.value = { ...statuses.value, ...ytData };
-          }
-          return ytData;
-        });
+        const youtubePromise = refreshYouTubeChannels(youtubeChannels);
 
         const [twitchResults, kickResults] = await Promise.allSettled([
           checkTwitchStreams(twitchChannels),
@@ -882,11 +841,11 @@ const _useLiveStatus = () => {
           statuses.value = intermediateStatuses;
         }
 
-        const youtubeData = await youtubePromise;
+        const youtubeSucceeded = await youtubePromise;
 
         // All APIs failed — skip update entirely to avoid poisoning previousStatuses
         // with stale data that would trigger false "went live" notifications on recovery
-        if (twitchData === null && kickData === null && youtubeData === null) {
+        if (twitchData === null && kickData === null && !youtubeSucceeded) {
           if (twitchChannels.length > 0 || kickChannels.length > 0 || youtubeChannels.length > 0) {
             checkConnectivity();
           }
@@ -896,7 +855,6 @@ const _useLiveStatus = () => {
         const newStatuses: StatusMap = { ...statuses.value };
         if (twitchData !== null) Object.assign(newStatuses, twitchData);
         if (kickData !== null) Object.assign(newStatuses, kickData);
-        if (youtubeData !== null) Object.assign(newStatuses, youtubeData);
 
         // Only consider channels for which we received fresh, confirmed data this cycle.
         // This prevents channels that were NOT re-fetched (due to partial API failure)
@@ -904,7 +862,6 @@ const _useLiveStatus = () => {
         const freshKeys = new Set([
           ...Object.keys(twitchData ?? {}),
           ...Object.keys(kickData ?? {}),
-          ...Object.keys(youtubeData ?? {}),
         ]);
 
         // detect offline -> online transitions for favorites
@@ -1036,7 +993,6 @@ const _useLiveStatus = () => {
         // "was live" flag and triggering spurious "went live" notifications on recovery.
         // New channels (not yet tracked) bypass this check and are written immediately.
         const nextPreviousStatuses = { ...previousStatuses.value };
-        const nextStatuses = { ...newStatuses };
 
         for (const key of freshKeys) {
           const newStatus = newStatuses[key];
@@ -1054,16 +1010,7 @@ const _useLiveStatus = () => {
                 offlineCounters.set(key, Date.now());
               }
               const offlineSinceMs = Date.now() - offlineCounters.get(key)!;
-              const confirmationMs = key.startsWith("youtube:") ? 10 * 60 * 1000 : 2 * 60 * 1000;
-
-              if (key.startsWith("youtube:")) {
-                const prevLiveStatus = previousStatuses.value[key];
-                if (prevLiveStatus?.isLive && offlineSinceMs < confirmationMs) {
-                  nextStatuses[key] = prevLiveStatus;
-                }
-              }
-
-              if (offlineSinceMs >= confirmationMs) {
+              if (offlineSinceMs >= 2 * 60 * 1000) {
                 nextPreviousStatuses[key] = newStatus;
                 offlineCounters.delete(key);
               }
@@ -1071,15 +1018,16 @@ const _useLiveStatus = () => {
           }
         }
         previousStatuses.value = nextPreviousStatuses;
-        statuses.value = nextStatuses;
+        statuses.value = newStatuses;
         hasCompletedFirstCheck.value = true;
       } catch (err) {
         console.error("Failed to check live statuses:", err);
       } finally {
         isChecking.value = false;
-        activeCheckPromise = null;
       }
-    })();
+    })().finally(() => {
+      activeCheckPromise = null;
+    });
 
     return activeCheckPromise;
   };
@@ -1095,39 +1043,10 @@ const _useLiveStatus = () => {
    */
   const getStatus = (channel: string, platform: Platform): LiveStatus | null => {
     if (platform !== "twitch" && platform !== "kick" && platform !== "youtube") return null;
+    if (platform === "youtube") return getYouTubeStatus(statuses.value, channel);
     const key = `${platform}:${channel.toLowerCase()}`;
     const direct = statuses.value[key];
     if (direct) return direct;
-
-    if (platform === "youtube") {
-      const channelLower = channel.toLowerCase();
-      const cleanLower = channelLower.replace(/^@+/, "");
-      const match = Object.entries(statuses.value).find(
-        ([k, s]) =>
-          k.startsWith("youtube:") &&
-          ((s.handle && s.handle.toLowerCase().replace(/^@+/, "") === cleanLower) ||
-            (s.videoId && s.videoId.toLowerCase() === channelLower) ||
-            (s.displayName && s.displayName.toLowerCase() === channelLower) ||
-            (s.displayName && s.displayName.toLowerCase().replace(/^@+/, "") === cleanLower) ||
-            k.slice(8).toLowerCase().replace(/^@+/, "") === cleanLower ||
-            s.liveStreams?.some((ls) => ls.videoId.toLowerCase() === channelLower))
-      );
-      if (match) {
-        const foundStream = match[1].liveStreams?.find(
-          (ls) => ls.videoId.toLowerCase() === channelLower
-        );
-        if (foundStream) {
-          return {
-            ...match[1],
-            videoId: foundStream.videoId,
-            title: foundStream.title,
-            viewerCount: foundStream.viewerCount,
-            thumbnailUrl: foundStream.thumbnailUrl || match[1].thumbnailUrl,
-          };
-        }
-        return match[1];
-      }
-    }
 
     if (platform === "twitch" || platform === "kick") {
       const channelLower = channel.toLowerCase();
@@ -1404,6 +1323,7 @@ const _useLiveStatus = () => {
     previousStatuses.value = {};
     hasCompletedFirstCheck.value = false;
     offlineCounters.clear();
+    youtubeTracker.clear();
   };
 
   return {
@@ -1414,6 +1334,7 @@ const _useLiveStatus = () => {
     isLoadingSuggestions,
     isLoadingMoreSuggestions,
     getStatus,
+    refreshYouTubeChannels,
     startPolling,
     stopPolling,
     checkAll,

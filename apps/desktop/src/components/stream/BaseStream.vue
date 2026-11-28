@@ -19,8 +19,7 @@ import { useScreenshot } from "@/composables/useScreenshot";
 import { useI18n } from "vue-i18n";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "@/composables/useToast";
-import { useLiveStatus, type LiveStatus } from "@/composables/useLiveStatus";
-import { invoke } from "@tauri-apps/api/core";
+import { useLiveStatus } from "@/composables/useLiveStatus";
 import { useElementSize } from "@vueuse/core";
 import { useProfilePicture } from "@/composables/useProfilePicture";
 import { useRecording } from "@/composables/useRecording";
@@ -87,7 +86,7 @@ const platformConfig = computed(() => {
 
 const isLoading = ref(true);
 const containerRef = ref<HTMLElement>();
-const { getStatus, checkAll, statuses } = useLiveStatus();
+const { getStatus, checkAll, refreshYouTubeChannels } = useLiveStatus();
 const isCandidateVideoId = (val?: string) =>
   !!val && !val.startsWith("@") && /^[a-zA-Z0-9_-]{11}$/.test(val);
 
@@ -375,36 +374,7 @@ watch(adblockEnabled, () => {
 
 onMounted(() => {
   if (props.platform === "youtube" && !liveStatus.value) {
-    const rawKey = `youtube:${props.channel.toLowerCase()}`;
-    const cleanKey = `youtube:${props.channel.toLowerCase().replace(/^@+/, "")}`;
-    if (!statuses.value[rawKey] && !statuses.value[cleanKey]) {
-      invoke<any[]>("youtube_check_channels_status", {
-        channels: [props.channel],
-      })
-        .then((raw) => {
-          if (Array.isArray(raw) && raw.length > 0 && raw[0]) {
-            const item = raw[0];
-            const vid = item.videoId ?? item.video_id;
-            const handle = item.handle;
-            const displayName = item.displayName ?? item.display_name;
-            const statusObj: LiveStatus = {
-              isLive: Boolean(item.isLive ?? item.is_live),
-              videoId: vid,
-              handle,
-              displayName,
-              viewerCount: item.viewerCount ?? item.viewer_count,
-              title: item.title,
-              avatarUrl: item.avatarUrl ?? item.avatar_url,
-              thumbnailUrl: vid ? `https://i.ytimg.com/vi/${vid}/hqdefault.jpg` : undefined,
-            };
-            statuses.value[`youtube:${props.channel.toLowerCase()}`] = statusObj;
-            if (vid) statuses.value[`youtube:${vid.toLowerCase()}`] = statusObj;
-            if (handle) statuses.value[`youtube:${handle.toLowerCase()}`] = statusObj;
-            if (displayName) statuses.value[`youtube:${displayName.toLowerCase()}`] = statusObj;
-          }
-        })
-        .catch(() => {});
-    }
+    void refreshYouTubeChannels([props.channel]);
   }
 
   setTimeout(() => {
@@ -446,40 +416,12 @@ const handleFavoriteStream = async (_channel: string, platform: Platform) => {
   let displayNameToSave = props.displayName || liveStatus.value?.displayName;
 
   if (platform === "youtube" && !channelToSave.startsWith("@") && !liveStatus.value?.handle) {
-    try {
-      const raw = await invoke<any[]>("youtube_check_channels_status", {
-        channels: [props.channel],
-      });
-      if (Array.isArray(raw) && raw.length > 0 && raw[0]) {
-        const item = raw[0];
-        const vid = item.videoId ?? item.video_id;
-        const handle = item.handle;
-        const displayName = item.displayName ?? item.display_name;
-        const statusObj: LiveStatus = {
-          isLive: Boolean(item.isLive ?? item.is_live),
-          videoId: vid,
-          handle,
-          displayName,
-          viewerCount: item.viewerCount ?? item.viewer_count,
-          title: item.title,
-          avatarUrl: item.avatarUrl ?? item.avatar_url,
-          thumbnailUrl: vid ? `https://i.ytimg.com/vi/${vid}/hqdefault.jpg` : undefined,
-        };
-        statuses.value[`youtube:${props.channel.toLowerCase()}`] = statusObj;
-        if (vid) statuses.value[`youtube:${vid.toLowerCase()}`] = statusObj;
-        if (handle) statuses.value[`youtube:${handle.toLowerCase()}`] = statusObj;
-        if (displayName) statuses.value[`youtube:${displayName.toLowerCase()}`] = statusObj;
-
-        if (handle) {
-          channelToSave = handle.startsWith("@") ? handle : `@${handle}`;
-        }
-        if (displayName) {
-          displayNameToSave = displayName;
-        }
-      }
-    } catch {
-      // silently ignore
+    await refreshYouTubeChannels([props.channel]);
+    const resolved = getStatus(props.channel, "youtube");
+    if (resolved?.handle) {
+      channelToSave = resolved.handle.startsWith("@") ? resolved.handle : "@" + resolved.handle;
     }
+    if (resolved?.displayName) displayNameToSave = resolved.displayName;
   }
 
   const rawDisplayName =
