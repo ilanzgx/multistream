@@ -702,7 +702,10 @@ const _useLiveStatus = () => {
 
   const youtubeTracker = createYouTubeStatusTracker();
 
-  async function refreshYouTubeChannels(channels: string[]): Promise<boolean> {
+  async function refreshYouTubeChannels(
+    channels: string[],
+    verifyOmitted = false
+  ): Promise<boolean> {
     if (!channels.length) return true;
     try {
       const results = await invoke<YouTubeObservation[]>("youtube_check_channels_status", {
@@ -720,6 +723,16 @@ const _useLiveStatus = () => {
         youtubeTracker.apply(updated, item);
       }
       statuses.value = updated;
+      if (verifyOmitted) {
+        const omitted = new Set<string>();
+        for (const item of results) {
+          if (!item?.channel) continue;
+          for (const videoId of youtubeTracker.omittedBroadcasts(updated, item)) {
+            if (!channels.includes(videoId)) omitted.add(videoId);
+          }
+        }
+        if (omitted.size) await refreshYouTubeChannels([...omitted]);
+      }
       return true;
     } catch {
       return false;
@@ -823,7 +836,7 @@ const _useLiveStatus = () => {
 
         isChecking.value = true;
 
-        const youtubePromise = refreshYouTubeChannels(youtubeChannels);
+        const youtubePromise = refreshYouTubeChannels(youtubeChannels, true);
 
         const [twitchResults, kickResults] = await Promise.allSettled([
           checkTwitchStreams(twitchChannels),

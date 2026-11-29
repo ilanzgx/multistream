@@ -30,6 +30,83 @@ describe("YouTube status keys", () => {
 });
 
 describe("createYouTubeStatusTracker", () => {
+  it("rejects a response older than the query even when its handle has an older watermark", () => {
+    // Arrange
+    const tracker = createYouTubeStatusTracker();
+    const statuses: Record<string, LiveStatus> = {};
+    tracker.apply(statuses, { channel, isLive: true, observationId: 1, viewerCount: 10 });
+    tracker.apply(statuses, {
+      channel: "@renamed",
+      isLive: true,
+      observationId: 3,
+      viewerCount: 30,
+    });
+
+    // Act
+    tracker.apply(statuses, {
+      channel: "@renamed",
+      handle: channel,
+      isLive: true,
+      observationId: 2,
+      viewerCount: 20,
+    });
+
+    // Assert
+    expect(getYouTubeStatus(statuses, "@renamed")?.viewerCount).toBe(30);
+    expect(getYouTubeStatus(statuses, channel)?.viewerCount).toBe(10);
+  });
+
+  it("retains unobserved broadcasts during an incomplete discovery until a complete listing", () => {
+    // Arrange
+    const tracker = createYouTubeStatusTracker();
+    const statuses: Record<string, LiveStatus> = {};
+    const live = { channel, isLive: true };
+    tracker.apply(statuses, { ...live, observationId: 1, liveStreams: [game, preview] });
+    const updated = { ...game, viewerCount: 200 };
+
+    // Act
+    tracker.apply(statuses, {
+      ...live,
+      observationId: 2,
+      discoveryComplete: false,
+      liveStreams: [updated],
+    });
+    const incomplete = getYouTubeStatus(statuses, channel);
+    tracker.apply(statuses, {
+      ...live,
+      observationId: 3,
+      discoveryComplete: true,
+      liveStreams: [updated],
+    });
+
+    // Assert
+    expect(incomplete?.liveStreams?.map((stream) => stream.viewerCount)).toEqual([200, 30]);
+    expect(getYouTubeStatus(statuses, channel)?.liveStreams).toHaveLength(1);
+    expect(getYouTubeStatus(statuses, preview.videoId)?.isLive).toBe(false);
+  });
+
+  it("excludes a newer offline video from an older channel listing", () => {
+    // Arrange
+    const tracker = createYouTubeStatusTracker();
+    const statuses: Record<string, LiveStatus> = {};
+    tracker.apply(statuses, { channel: game.videoId, observationId: 3, isLive: false });
+
+    // Act
+    tracker.apply(statuses, {
+      channel,
+      observationId: 2,
+      isLive: true,
+      videoId: game.videoId,
+      liveStreams: [game, preview],
+    });
+
+    // Assert
+    const status = getYouTubeStatus(statuses, channel);
+    expect(status?.liveStreams?.map((stream) => stream.videoId)).toEqual([preview.videoId]);
+    expect(status?.videoId).toBe(preview.videoId);
+    expect(getYouTubeStatus(statuses, game.videoId)?.isLive).toBe(false);
+  });
+
   it("confirms the tenth distinct offline reading across aliases and retires the video", () => {
     // Arrange
     const tracker = createYouTubeStatusTracker();
@@ -119,6 +196,21 @@ describe("createYouTubeStatusTracker", () => {
 });
 
 describe("getYouTubeStatus", () => {
+  it("finds an 11-character display name and prefers an exact video match", () => {
+    // Arrange
+    const named = { displayName: game.videoId, isLive: true };
+    const statuses = { "youtube:@sports": named };
+
+    // Act
+    const byName = getYouTubeStatus(statuses, game.videoId);
+    const exact = { isLive: false, videoId: game.videoId };
+    const byId = getYouTubeStatus({ ...statuses, "youtube:@other": exact }, game.videoId);
+
+    // Assert
+    expect(byName).toEqual(named);
+    expect(byId).toEqual(exact);
+  });
+
   it("prefers the channel's confirmed status over a matching historical video", () => {
     // Arrange
     const historical = { handle: channel, displayName: "Sports TV", isLive: true };

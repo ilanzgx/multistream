@@ -32,6 +32,7 @@ pub struct YouTubeChannelStatus {
     pub observation_id: u64,
     pub channel: String,
     pub is_live: bool,
+    pub discovery_complete: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub video_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]

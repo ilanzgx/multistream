@@ -1803,8 +1803,65 @@ describe("useLiveStatus composable unit tests (Critical Paths)", () => {
         expect(sut.getStatus(alias, "youtube")?.isLive).toBe(false);
         expect(sut.getStatus(alias, "youtube")?.viewerCount).toBeUndefined();
       }
-      await poll([{ ...live, channel: videoId, observationId: 1 }]);
+      vi.mocked(invoke).mockResolvedValueOnce([{ ...live, channel: videoId, observationId: 1 }]);
+      await sut.refreshYouTubeChannels([videoId]);
+      expect(invoke).toHaveBeenLastCalledWith("youtube_check_channels_status", {
+        channels: [videoId],
+      });
       expect(sut.getStatus(videoId, "youtube")?.isLive).toBe(false);
+    });
+
+    it("checks an omitted broadcast directly and retires it without hiding its live sibling", async () => {
+      // Arrange
+      const channel = "@sports";
+      const a = { videoId: "SportsLiveA", title: "Match A", viewerCount: 100 };
+      const b = { videoId: "SportsLiveB", title: "Match B", viewerCount: 200 };
+      mockFavorites.value = [{ channel, platform: "youtube" }];
+      let cycle = 0;
+      let videoObservationId = 0;
+      vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+        if (cmd !== "youtube_check_channels_status") return [];
+        const query = (args as { channels: string[] }).channels[0];
+        if (query === b.videoId) {
+          if (cycle === 2) return [];
+          return [{ channel: b.videoId, observationId: videoObservationId, isLive: false }];
+        }
+        const stream = { ...a, viewerCount: 100 + cycle };
+        return [
+          {
+            channel,
+            observationId: 1 + cycle * 2,
+            isLive: true,
+            discoveryComplete: cycle === 0,
+            videoId: a.videoId,
+            liveStreams: cycle === 0 ? [stream, b] : [stream],
+          },
+        ];
+      });
+
+      // Act
+      await sut.checkAll();
+      for (cycle = 1; cycle <= 11; cycle++) {
+        if (cycle > 3 || cycle === 1) videoObservationId = 2 + cycle * 2;
+        await sut.checkAll();
+      }
+      const before = sut.getStatus(channel, "youtube");
+      videoObservationId = 2 + cycle * 2;
+      await sut.checkAll();
+
+      // Assert
+      expect(invoke).toHaveBeenCalledWith("youtube_check_channels_status", {
+        channels: [b.videoId],
+      });
+      expect(before?.liveStreams?.map((stream) => stream.viewerCount)).toEqual([111, 200]);
+      expect(sut.getStatus(channel, "youtube")?.liveStreams).toMatchObject([
+        { videoId: a.videoId, viewerCount: 112 },
+      ]);
+      expect(sut.getStatus(b.videoId, "youtube")?.isLive).toBe(false);
+      vi.mocked(invoke).mockClear();
+      cycle++;
+      await sut.checkAll();
+      expect(invoke).toHaveBeenCalledTimes(1);
     });
 
     it("resets pending offline readings when one of two broadcasts is still live", async () => {

@@ -34,9 +34,28 @@ fn is_video_id(value: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
 }
 
+fn watch_url_video_id(query: &str) -> Option<String> {
+    let url = reqwest::Url::parse(query).ok()?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return None;
+    }
+    let id = match (url.host_str()?, url.path()) {
+        ("youtube.com" | "www.youtube.com" | "m.youtube.com", "/watch") => url
+            .query_pairs()
+            .find(|(key, _)| key == "v")?
+            .1
+            .into_owned(),
+        ("youtu.be", path) => path.strip_prefix('/')?.to_owned(),
+        _ => return None,
+    };
+    is_video_id(&id).then_some(id)
+}
+
 fn cache_key(query: &str) -> String {
     let query = query.trim();
-    if is_video_id(query) {
+    if let Some(id) = watch_url_video_id(query) {
+        format!("video:{id}")
+    } else if is_video_id(query) {
         format!("video:{query}")
     } else {
         format!("channel:{}", query.trim_start_matches('@').to_lowercase())
@@ -695,6 +714,7 @@ async fn fetch_and_parse_channel_status(
     let mut display_name: Option<String> = None;
     let mut handle: Option<String> = None;
     let mut live_streams: Vec<YouTubeLiveStreamInfo> = Vec::new();
+    let mut discovery_complete = false;
 
     let player_data = extract_yt_initial_player_response(&html);
 
@@ -842,8 +862,15 @@ async fn fetch_and_parse_channel_status(
                 .to_ascii_lowercase()
                 .contains("channel is not currently live")
         });
+    let has_end_timestamp = player_data.as_ref().is_some_and(|player| {
+        player
+            .pointer("/microformat/playerMicroformatRenderer/liveBroadcastDetails/endTimestamp")
+            .and_then(Value::as_str)
+            .is_some_and(|timestamp| !timestamp.is_empty())
+    });
     if !channel_page
         && !offline_reason
+        && !has_end_timestamp
         && matches!(player_status, Some("LOGIN_REQUIRED" | "UNPLAYABLE"))
     {
         return None;
@@ -910,6 +937,8 @@ async fn fetch_and_parse_channel_status(
                 let detected = extract_live_streams_from_initial_data(&streams_json, 25);
                 if !detected.is_empty() {
                     found_in_streams = true;
+                    discovery_complete =
+                        detected.len() < 25 && !streams_html.contains("continuationItemRenderer");
                     for s in detected {
                         if !live_streams
                             .iter()
@@ -1069,6 +1098,7 @@ async fn fetch_and_parse_channel_status(
 
     Some(YouTubeChannelStatus {
         observation_id,
+        discovery_complete,
         channel: channel_or_handle.to_string(),
         is_live,
         video_id,
@@ -1085,7 +1115,9 @@ pub async fn resolve_channel_live_status(
     client: &reqwest::Client,
     channel_or_handle: &str,
 ) -> Option<YouTubeChannelStatus> {
-    let trimmed = channel_or_handle.trim();
+    let input = channel_or_handle.trim();
+    let video_id = watch_url_video_id(input);
+    let trimmed = video_id.as_deref().unwrap_or(input);
     if let Some(cached) = get_cached_status(trimmed) {
         return Some(cached);
     }
@@ -1111,8 +1143,7 @@ pub async fn resolve_channel_live_status(
         format!("https://www.youtube.com/@{}/live", clean)
     };
 
-    let status =
-        fetch_and_parse_channel_status(client, &url, channel_or_handle, video_query).await?;
+    let status = fetch_and_parse_channel_status(client, &url, trimmed, video_query).await?;
     store_cached_status(&status);
     Some(status)
 }
@@ -1126,12 +1157,13 @@ pub async fn check_channels_status_batch(
     let mut results = Vec::new();
 
     for ch in channels {
-        let trimmed = ch.trim().to_string();
-        if !trimmed.is_empty() && seen.insert(cache_key(&trimmed)) {
-            if let Some(cached) = get_cached_status(&trimmed) {
+        let trimmed = ch.trim();
+        let normalized = watch_url_video_id(trimmed).unwrap_or_else(|| trimmed.to_owned());
+        if !normalized.is_empty() && seen.insert(cache_key(&normalized)) {
+            if let Some(cached) = get_cached_status(&normalized) {
                 results.push(cached);
             } else {
-                unique_channels.push(trimmed);
+                unique_channels.push(normalized);
             }
         }
     }
@@ -1824,6 +1856,12 @@ mod tests {
             (404, "", 1, Some(false)),
             (
                 200,
+                r#"var ytInitialPlayerResponse = {"playabilityStatus":{"status":"UNPLAYABLE"},"microformat":{"playerMicroformatRenderer":{"liveBroadcastDetails":{"endTimestamp":"2026-09-16T17:00:00Z"}}}};"#,
+                1,
+                Some(false),
+            ),
+            (
+                200,
                 r#"var ytInitialPlayerResponse = {"playabilityStatus":{"status":"ENDED"}};"#,
                 1,
                 Some(false),
@@ -1837,11 +1875,14 @@ mod tests {
         ] {
             let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
             let url = format!("http://{}/@sports/live", listener.local_addr().unwrap());
-            let server = tokio::spawn(async move {
+            let requests = Arc::new(AtomicU64::new(0));
+            let server_requests = Arc::clone(&requests);
+            let mut server = tokio::spawn(async move {
                 for _ in 0..attempts {
                     let (mut socket, _) = listener.accept().await.unwrap();
                     let mut buf = [0; 4096];
                     socket.read(&mut buf).await.unwrap();
+                    server_requests.fetch_add(1, Ordering::Relaxed);
                     let response = format!("HTTP/1.1 {code} Test\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
                     socket.write_all(response.as_bytes()).await.unwrap();
                 }
@@ -1852,8 +1893,32 @@ mod tests {
 
             // Assert
             assert_eq!(status.map(|s| s.is_live), expected, "{code}: {body}");
-            server.await.unwrap();
+            if let Ok(result) = tokio::time::timeout(Duration::from_secs(2), &mut server).await {
+                result.unwrap();
+            } else {
+                server.abort();
+                panic!(
+                    "HTTP {code}: observed {} of {attempts} requests",
+                    requests.load(Ordering::Relaxed)
+                );
+            }
+            assert_eq!(requests.load(Ordering::Relaxed), attempts);
         }
+    }
+
+    #[test]
+    fn watch_urls_use_the_same_case_sensitive_cache_key_as_video_ids() {
+        // Arrange
+        let watch = "https://www.youtube.com/watch?feature=share&v=AbCdEfGhI01";
+        let short = "https://youtu.be/AbCdEfGhI01?t=10";
+        let unrelated = "https://example.com/watch?v=AbCdEfGhI01";
+
+        // Act
+        let keys = [cache_key(watch), cache_key(short), cache_key("AbCdEfGhI01")];
+
+        // Assert
+        assert_eq!(keys, ["video:AbCdEfGhI01"; 3]);
+        assert!(watch_url_video_id(unrelated).is_none());
     }
 
     #[test]
@@ -1865,6 +1930,12 @@ mod tests {
             handle: Some("@cache-test-sports".into()),
             video_id: Some("AbCdEfGhI01".into()),
             is_live: true,
+            live_streams: vec![YouTubeLiveStreamInfo {
+                video_id: "AbCdEfGhI02".into(),
+                title: "Sibling".into(),
+                viewer_count: 321,
+                thumbnail_url: None,
+            }],
             ..Default::default()
         };
         store_cached_status(&channel);
@@ -1877,7 +1948,6 @@ mod tests {
 
         // Act
         store_cached_status(&ended);
-        store_cached_status(&channel);
 
         // Assert
         assert_eq!(
@@ -1891,6 +1961,16 @@ mod tests {
             202
         );
         assert!(get_cached_status("abcdefghI01").is_none());
+        let sibling = get_cached_status("AbCdEfGhI02").unwrap();
+        assert_eq!(sibling.video_id.as_deref(), Some("AbCdEfGhI02"));
+        assert_eq!(sibling.viewer_count, Some(321));
+        assert!(sibling.is_live);
+
+        store_cached_status(&channel);
+        assert_eq!(
+            get_cached_status("AbCdEfGhI01").unwrap().observation_id,
+            202
+        );
     }
 
     #[test]
@@ -1898,6 +1978,7 @@ mod tests {
         // Arrange
         let status = YouTubeChannelStatus {
             observation_id: 42,
+            discovery_complete: true,
             channel: "CazeTV".to_string(),
             is_live: true,
             video_id: Some("primary1234".to_string()),
