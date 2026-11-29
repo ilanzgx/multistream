@@ -9,14 +9,11 @@ YouTube does not provide a public, unauthenticated WebSocket or push API for rea
 1. **Zero Push Notifications for YouTube**:
    - Unlike Twitch (IRC/GQL) and Kick (Pusher WebSocket / API), YouTube stream scraping over raw HTML lacks sub-second determinism. Due to YouTube's CDN edge caching, geo-distributed servers, and recommendation sidebar shifts, transient status oscillations can occur.
    - Consequently, **desktop push notifications are explicitly disabled for YouTube channels**. YouTube live state is strictly reflected within the in-app UI (the sidebar badge, live indicator, and channel list in `FollowedChannelsSidebar.vue`).
-2. **Fast-Path for Offline Channels**:
-   - Scraping offline channels bypasses deserialization and traversal of the ~1MB `ytInitialData` JSON AST, extracting metadata in sub-millisecond time via HTML `<meta>` tags.
-3. **Timestamp-Based Offline Confirmation (10-Minute Window)**:
-   - To eliminate UI flickering and prevent channels from dropping out during transient CDN glitches or stream end transitions, YouTube channels utilize a timestamp-based confirmation window (`offlineSinceMs >= 10 * 60 * 1000`). A channel requires 10 continuous minutes of offline readings before being confirmed offline and removed from the sidebar. Any live poll immediately resets the timer, and previous confirmed live state is defensively preserved via `previousStatuses.value[key]`.
+2. **Offline evidence**: A completed broadcast, an explicit offline player response, a recognized offline channel page or HTTP 404 produces an offline observation. Transport failures, exhausted HTTP 429 retries, challenges and unrecognized pages are omitted from the status batch.
+3. **Offline confirmation**: A previously live channel leaves the sidebar on the tenth distinct offline observation. A new live observation resets the count and refreshes each broadcast’s audience. Skipped checks and repeated cache reads preserve the current count.
 4. **Global Scraping Rate-Limiting & Concurrency Control**:
    - To prevent HTTP 429 ("Too Many Requests") rate limits from YouTube's anti-scraping perimeter while enabling fast multi-channel checking, all outgoing YouTube HTTP requests across all application components are gated through a process-wide global static semaphore (`Semaphore::new(4)`).
-5. **Global In-Memory 45-Second Multi-Key TTL Cache & Offline Fallbacks**:
-   - All live channel scrape results are cached for 45 seconds in an in-memory `RwLock<HashMap<String, (Instant, YouTubeChannelStatus)>>`. Caches are indexed across `@handle`, clean handle, display name, primary `videoId`, and all discovered sub-stream `videoId`s. Queries matching sub-streams dynamically clone and update `res.video_id` to preserve distinct stream IDs. Furthermore, channels and video IDs that return 404 or offline are also cached with `is_live: false` for 45 seconds to prevent repeated slow scrape attempts.
+5. **Global 45-second status cache**: A channel scrape is indexed by its query, handle and active video IDs. A video-only scrape updates its own ID. Each entry retains the observation ID allocated when its request began, including on cache hits.
 6. **Optimized Two-Tier Phase 2 Multiplexing**:
    - Instead of blindly fetching both `/streams` and the Channel Home page simultaneously on every live check, Phase 2 queries `/@{handle}/streams` first with a 4s timeout (and 6s base client timeout). If active live broadcasts are found, the Home page request is skipped entirely (saving 50% bandwidth). The Home page is queried only if `/streams` returns 0 live broadcasts (defeating the 30-item upcoming pagination trap).
 
@@ -98,7 +95,7 @@ YouTube responses contain two major JavaScript data islands injected into the HT
                                              ▼
                          ┌───────────────────────────────────────┐
                          │ Frontend Composable (useLiveStatus)   │
-                         │ - 10-min timestamp confirmation window│
+                         │ - 10 distinct offline observations    │
                          │ - Resilient against CDN/poll jitter   │
                          │ - Populates status.liveStreams        │
                          └───────────────────┬───────────────────┘
@@ -186,24 +183,15 @@ YouTube broadcasts exist in multiple subtle states. The scraper classifies them 
   - While the `/streams` tab is cluttered with future schedules, YouTube's Channel Home page **always pins active live broadcasts to the prominent "Live Now" ("Ao Vivo Agora") shelf** at the very top of the initial HTML.
   - Active streams found across either tab are merged and deduplicated by canonical 11-character `videoId`.
 
-### 4.7 Cycle-Counting Flaws & Transition to Timestamp-Based Offline Confirmation (Fixed)
-- **Problem**: Earlier iterations tracked offline channels using an in-memory integer count of consecutive offline poll cycles (`count < maxGraceCycles`). Because polling intervals can vary due to OS throttling, app visibility changes, network delays, or manual refreshes, cycle counting caused unpredictable timing. Channels would either drop prematurely or linger erratically. Furthermore, reading `statuses.value[key]` directly during grace cycles risked reading stale or unconfirmed reactive state.
-- **Consequence**: Channels that ended a broadcast could get stuck in the sidebar with old viewer counts, or channels experiencing brief network blips would flicker out of the sidebar.
-- **Remedy**:
-  - Replaced cycle counting with **monotonic timestamp tracking**: `offlineCounters.set(key, Date.now())`.
-  - Enforced a strict **10-minute continuous offline confirmation window** (`offlineSinceMs >= 10 * 60 * 1000`) for YouTube channels (2 minutes for other platforms).
-  - Any poll that returns `isLive: true` immediately deletes the counter and resets the timer completely.
-  - While within the confirmation window, the composable defensively pulls confirmed state from `previousStatuses.value[key]`, ensuring no reactive state degradation or UI flicker occurs before the 10-minute window completes.
+### 4.7 Offline confirmation and the sidebar
 
----
+Both polling and player lookups feed the same YouTube status tracker. It keeps the last displayed live snapshot through nine distinct offline observations. The tenth retires the channel and its video entries together. A fresh live snapshot immediately replaces the previous list of broadcasts and their audiences. Cache hits and out-of-order responses carry their original observation IDs, so they cannot advance the count or restore an older live.
 
 ## 5. Performance, Concurrency & Rate-Limiting Architecture
 
-### 5.1 Fast-Path for Offline Channels
-Channels that are offline represent >80% of checks in typical usage. Parsing `ytInitialData` for every offline channel consumed noticeable CPU during polling:
-1. **Pre-Check**: If `player_data` is `None` and the raw HTML does not contain `"style":"LIVE"` or `"BADGE_STYLE_TYPE_LIVE_NOW"`, the channel is guaranteed offline.
-2. **Bypass**: The engine skips deserializing `ytInitialData` entirely.
-3. **Metadata Extraction**: Display name and avatar are parsed in $< 0.1\text{ ms}$ using standard `<meta property="og:title">` and targeted channel avatar patterns.
+### 5.1 Offline channels
+
+The first phase recognizes offline evidence before requesting the streams tab or channel home. A failed or unrecognized response leaves that channel out of the batch so other channels can update independently.
 
 ### 5.2 Global Static Semaphore (Anti-429 Rate Limiting)
 YouTube's perimeter blocks aggressive bursts of concurrent HTTP requests with HTTP 429 ("Too Many Requests").
@@ -267,7 +255,7 @@ The YouTube architecture is verified across backend and frontend test suites:
 2. **Frontend Composables (`apps/desktop/src/composables/__tests__/`)**:
    - `should_ignore_custom_or_youtube_favorites_for_desktop_notifications`: Guarantees YouTube favorites never trigger desktop OS notifications.
    - `should_still_send_desktop_notifications_for_twitch_and_kick_favorites`: Verifies Twitch and Kick push notifications remain fully functional.
-   - `should_retain_youtube_live_status_in_ui_statuses_map_during_offline_confirmation_window_and_confirm_offline_after_10_minutes`: Verifies that a channel remains visible in the UI during the 10-minute confirmation window and transitions to offline strictly after 10 continuous minutes without live signals.
+   - The offline regression tests cover ten distinct observations, cache replays, missing results, recovery and stale video aliases.
    - `should_correctly_populate_avatarUrl_thumbnailUrl_and_real_time_viewerCount_for_YouTube_channels`: Verifies correct avatar, thumbnail, and concurrent viewer count mapping from IPC into frontend reactive state.
    - `useFollowedChannels.spec.ts`: Validates 1:N expansion of multiple concurrent YouTube live streams into distinct sidebar items with direct `videoId` targets.
 
@@ -414,7 +402,7 @@ In Multistream, users favorite a **channel** (e.g. `@CazeTV`), but expect to see
 4. **ALWAYS reject items with upcoming indicators**: Scheduled streams and premieres must not appear in the active live sidebar.
 5. **DO NOT trigger push notifications for YouTube**: Maintain the architectural decision of zero OS push notifications for scraped YouTube feeds due to CDN caching characteristics.
 6. **ALWAYS prioritize `/@{handle}/streams` in Phase 2 and query Channel Home only on fallback**: Checking `/streams` first with a 10-second timeout avoids redundant requests and rate-limiting, while falling back to Home guarantees capturing live streams that were pushed beyond index 30 by heavy upcoming schedules.
-7. **ALWAYS use timestamp-based confirmation for offline transitions**: Cycle counting causes timing jitter across varied polling and background states. Use `Date.now()` and a 10-minute continuous window for YouTube.
+7. **Count distinct offline observations**: Confirm offline on the tenth consecutive conclusive offline reading. Ignore replayed, older and inconclusive readings.
 8. **ALWAYS gate YouTube HTTP requests through the global semaphore**: Use `GLOBAL_SCRAPE_SEMAPHORE` (`Semaphore::new(2)`) to strictly prevent HTTP 429 rate-limiting from YouTube's edge infrastructure.
 9. **ALWAYS preserve distinct `videoId`s in cache resolution**: When retrieving from `GLOBAL_CACHE`, if the query key matches a sub-stream in `live_streams`, dynamically set `res.video_id = Some(sub.video_id.clone())` so multiple concurrent streams from the same channel retain their individual playback IDs.
 

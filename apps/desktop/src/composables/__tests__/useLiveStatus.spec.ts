@@ -836,6 +836,7 @@ describe("useLiveStatus composable unit tests (Critical Paths)", () => {
       vi.mocked(invoke).mockResolvedValueOnce([
         {
           channel: "@casimiro",
+          observationId: 1,
           isLive: true,
           videoId: "dQw4w9WgXcQ",
           viewerCount: 15000,
@@ -1510,23 +1511,17 @@ describe("useLiveStatus composable unit tests (Critical Paths)", () => {
 
       // Cycle 1: live — first check, welcome toast fires
       fetchSpy.mockResolvedValueOnce(liveResponse);
-      let p = sut.checkAll();
-      await vi.advanceTimersByTimeAsync(500);
-      await p;
+      await sut.checkAll();
       vi.mocked(toast.info).mockClear();
       vi.mocked(invoke as any).mockClear();
 
       // Cycle 2: API glitch — stream:null (single bad read)
       fetchSpy.mockResolvedValueOnce(offlineResponse);
-      p = sut.checkAll();
-      await vi.advanceTimersByTimeAsync(500);
-      await p;
+      await sut.checkAll();
 
       // Cycle 3: API recovers — gaules is live again
       fetchSpy.mockResolvedValueOnce(liveResponse);
-      p = sut.checkAll();
-      await vi.advanceTimersByTimeAsync(500);
-      await p;
+      await sut.checkAll();
 
       // Assert — no "went live" notification: previousStatuses debounce prevented
       // the single bad read from resetting the "was live" flag
@@ -1547,6 +1542,7 @@ describe("useLiveStatus composable unit tests (Critical Paths)", () => {
       const liveYouTubeStatus = [
         {
           channel: "batzera1",
+          observationId: 3,
           isLive: true,
           videoId: "abc12345678",
           handle: "batzera1",
@@ -1593,6 +1589,7 @@ describe("useLiveStatus composable unit tests (Critical Paths)", () => {
       const liveStatus = [
         {
           channel: "kaicenat",
+          observationId: 3,
           isLive: true,
           videoId: "live_vid_123",
           handle: "@kaicenat",
@@ -1605,6 +1602,7 @@ describe("useLiveStatus composable unit tests (Critical Paths)", () => {
       const flakyOfflineStatus = [
         {
           channel: "kaicenat",
+          observationId: 4,
           isLive: false,
           videoId: null,
           handle: "@kaicenat",
@@ -1627,7 +1625,7 @@ describe("useLiveStatus composable unit tests (Critical Paths)", () => {
       await p;
 
       // Cycle 3: Scraper recovers and reports live again
-      vi.mocked(invoke).mockResolvedValueOnce(liveStatus);
+      vi.mocked(invoke).mockResolvedValueOnce([{ ...liveStatus[0], observationId: 5 }]);
       p = sut.checkAll();
       await vi.advanceTimersByTimeAsync(500);
       await p;
@@ -1649,6 +1647,7 @@ describe("useLiveStatus composable unit tests (Critical Paths)", () => {
       const liveStatusWithAt = [
         {
           channel: "@ufc",
+          observationId: 3,
           isLive: true,
           videoId: "ufc_live_999",
           handle: "@ufc",
@@ -1677,10 +1676,11 @@ describe("useLiveStatus composable unit tests (Critical Paths)", () => {
       mockFavorites.value = [{ channel: "cazetv", platform: "youtube", displayName: "CazéTV" }];
       mockStreams.value = [];
 
-      const initialOffline = [{ channel: "cazetv", isLive: false }];
+      const initialOffline = [{ channel: "cazetv", observationId: 1, isLive: false }];
       const liveStatus = [
         {
           channel: "cazetv",
+          observationId: 3,
           isLive: true,
           videoId: "live_50k_stream",
           displayName: "CazéTV",
@@ -1767,54 +1767,129 @@ describe("useLiveStatus composable unit tests (Critical Paths)", () => {
       fetchSpy.mockRestore();
     });
 
-    it("should retain youtube live status in UI statuses map during offline confirmation window and confirm offline after 10 minutes", async () => {
+    it("confirms YouTube offline after ten distinct observations and retires the previous video", async () => {
       // Arrange
-      mockFavorites.value = [{ channel: "cazetv", platform: "youtube" }];
-      vi.mocked(invoke).mockImplementation(async (cmd: string) => {
-        if (cmd === "youtube_check_channels_status") {
-          return [
-            {
-              channel: "cazetv",
-              is_live: true,
-              video_id: "vid123",
-              title: "Live Game",
-              viewer_count: 50000,
-            },
-          ];
+      const videoId = "OldStream01";
+      mockFavorites.value = [{ channel: "@cazetv", platform: "youtube" }];
+      mockRecents.value = [{ channel: videoId, platform: "youtube" }];
+      const live = {
+        channel: "@cazetv",
+        handle: "@CazeTV",
+        displayName: "CazéTV",
+        isLive: true,
+        videoId,
+        viewerCount: 50000,
+      };
+      const offline = { channel: "@cazetv", isLive: false };
+      const poll = async (results: unknown[]) => {
+        vi.mocked(invoke).mockResolvedValueOnce(results);
+        await sut.checkAll();
+      };
+      await poll([{ ...live, observationId: 1 }]);
+
+      // Act
+      for (let id = 2; id <= 10; id++) await poll([{ ...offline, observationId: id }]);
+      await poll([]);
+      await poll([{ ...offline, observationId: 10 }]);
+      await poll([{ ...live, observationId: 1 }]);
+
+      // Assert
+      expect(sut.getStatus("cazetv", "youtube")).toMatchObject({
+        isLive: true,
+        viewerCount: 50000,
+      });
+      await poll([{ ...offline, observationId: 11 }]);
+      for (const alias of ["cazetv", "@CazeTV", "CazéTV", videoId]) {
+        expect(sut.getStatus(alias, "youtube")?.isLive).toBe(false);
+        expect(sut.getStatus(alias, "youtube")?.viewerCount).toBeUndefined();
+      }
+      vi.mocked(invoke).mockResolvedValueOnce([{ ...live, channel: videoId, observationId: 1 }]);
+      await sut.refreshYouTubeChannels([videoId]);
+      expect(invoke).toHaveBeenLastCalledWith("youtube_check_channels_status", {
+        channels: [videoId],
+      });
+      expect(sut.getStatus(videoId, "youtube")?.isLive).toBe(false);
+    });
+
+    it("checks an omitted broadcast directly and retires it without hiding its live sibling", async () => {
+      // Arrange
+      const channel = "@sports";
+      const a = { videoId: "SportsLiveA", title: "Match A", viewerCount: 100 };
+      const b = { videoId: "SportsLiveB", title: "Match B", viewerCount: 200 };
+      mockFavorites.value = [{ channel, platform: "youtube" }];
+      let cycle = 0;
+      let videoObservationId = 0;
+      vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+        if (cmd !== "youtube_check_channels_status") return [];
+        const query = (args as { channels: string[] }).channels[0];
+        if (query === b.videoId) {
+          if (cycle === 2) return [];
+          return [{ channel: b.videoId, observationId: videoObservationId, isLive: false }];
         }
-        return [];
+        const stream = { ...a, viewerCount: 100 + cycle };
+        return [
+          {
+            channel,
+            observationId: 1 + cycle * 2,
+            isLive: true,
+            discoveryComplete: cycle === 0,
+            videoId: a.videoId,
+            liveStreams: cycle === 0 ? [stream, b] : [stream],
+          },
+        ];
       });
 
-      // Act — Flush initial debounce and complete Cycle 1 (channel online)
-      await vi.advanceTimersByTimeAsync(1500);
+      // Act
+      await sut.checkAll();
+      for (cycle = 1; cycle <= 11; cycle++) {
+        if (cycle > 3 || cycle === 1) videoObservationId = 2 + cycle * 2;
+        await sut.checkAll();
+      }
+      const before = sut.getStatus(channel, "youtube");
+      videoObservationId = 2 + cycle * 2;
+      await sut.checkAll();
 
-      // Assert — channel visible
-      expect(sut.getStatus("cazetv", "youtube")?.isLive).toBe(true);
-
-      // Switch backend to return offline
-      vi.mocked(invoke).mockImplementation(async (cmd: string) => {
-        if (cmd === "youtube_check_channels_status") {
-          return [{ channel: "cazetv", is_live: false }];
-        }
-        return [];
+      // Assert
+      expect(invoke).toHaveBeenCalledWith("youtube_check_channels_status", {
+        channels: [b.videoId],
       });
-
-      // Act — Cycle 2: first offline reading, timer starts. Channel must stay live.
+      expect(before?.liveStreams?.map((stream) => stream.viewerCount)).toEqual([111, 200]);
+      expect(sut.getStatus(channel, "youtube")?.liveStreams).toMatchObject([
+        { videoId: a.videoId, viewerCount: 112 },
+      ]);
+      expect(sut.getStatus(b.videoId, "youtube")?.isLive).toBe(false);
+      vi.mocked(invoke).mockClear();
+      cycle++;
       await sut.checkAll();
-      expect(sut.getStatus("cazetv", "youtube")?.isLive).toBe(true);
-      expect(sut.getStatus("cazetv", "youtube")?.videoId).toBe("vid123");
+      expect(invoke).toHaveBeenCalledTimes(1);
+    });
 
-      // Act — Advance 5 minutes (halfway through 10-min window) and poll again
-      await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
-      await sut.checkAll();
-      expect(sut.getStatus("cazetv", "youtube")?.isLive).toBe(true);
+    it("resets pending offline readings when one of two broadcasts is still live", async () => {
+      // Arrange
+      const channel = "@sports";
+      const a = { videoId: "SportsLiveA", title: "Match A", viewerCount: 100 };
+      const b = { videoId: "SportsLiveB", title: "Match B", viewerCount: 200 };
+      const poll = async (observationId: number, fields: object) => {
+        vi.mocked(invoke).mockResolvedValueOnce([{ channel, observationId, ...fields }]);
+        await sut.refreshYouTubeChannels([channel]);
+      };
+      await poll(1, { isLive: true, liveStreams: [a, b] });
+      for (let id = 2; id <= 10; id++) await poll(id, { isLive: false });
 
-      // Act — Advance past the 10-minute confirmation window and poll
-      await vi.advanceTimersByTimeAsync(5 * 60 * 1000 + 1000);
-      await sut.checkAll();
+      // Act
+      await poll(11, {
+        isLive: true,
+        videoId: b.videoId,
+        liveStreams: [{ ...b, viewerCount: 300 }],
+      });
+      for (let id = 12; id <= 20; id++) await poll(id, { isLive: false });
 
-      // Assert — channel confirmed offline after 10+ continuous minutes
-      expect(sut.getStatus("cazetv", "youtube")?.isLive).toBe(false);
+      // Assert
+      expect(sut.getStatus(a.videoId, "youtube")?.isLive).toBe(false);
+      expect(sut.getStatus(b.videoId, "youtube")?.viewerCount).toBe(300);
+      expect(sut.getStatus(channel, "youtube")?.liveStreams).toHaveLength(1);
+      await poll(21, { isLive: false });
+      expect(sut.getStatus(channel, "youtube")?.isLive).toBe(false);
     });
 
     it("should correctly populate avatarUrl, thumbnailUrl, and real-time viewerCount for YouTube channels", async () => {
@@ -1825,11 +1900,12 @@ describe("useLiveStatus composable unit tests (Critical Paths)", () => {
           return [
             {
               channel: "ufc",
-              is_live: true,
-              video_id: "ufc_live_123",
+              observationId: 1,
+              isLive: true,
+              videoId: "ufc_live_123",
               title: "UFC Live 24/7",
-              viewer_count: 3200,
-              avatar_url: "https://yt3.ggpht.com/ufc_avatar=s176-c-k-c0x00ffffff-no-rj",
+              viewerCount: 3200,
+              avatarUrl: "https://yt3.ggpht.com/ufc_avatar=s176-c-k-c0x00ffffff-no-rj",
             },
           ];
         }
@@ -1859,11 +1935,12 @@ describe("useLiveStatus composable unit tests (Critical Paths)", () => {
             {
               channel: "CazeTV",
               handle: "@CazeTV",
-              is_live: true,
-              video_id: "TmwEk5lnQpo",
-              live_streams: [
-                { video_id: "Zm5YJptWpa4", title: "Game 1", viewer_count: 50000 },
-                { video_id: "TmwEk5lnQpo", title: "Game 2", viewer_count: 30000 },
+              observationId: 1,
+              isLive: true,
+              videoId: "TmwEk5lnQpo",
+              liveStreams: [
+                { videoId: "Zm5YJptWpa4", title: "Game 1", viewerCount: 50000 },
+                { videoId: "TmwEk5lnQpo", title: "Game 2", viewerCount: 30000 },
               ],
             },
           ];
@@ -1880,6 +1957,25 @@ describe("useLiveStatus composable unit tests (Critical Paths)", () => {
       expect(checkedChannels).not.toContain("Zm5YJptWpa4");
     });
 
+    it("keeps polling a video-only favorite when the scraper cannot resolve its owner", async () => {
+      // Arrange
+      const channel = "OldStream01";
+      mockFavorites.value = [{ channel, platform: "youtube" }];
+      vi.mocked(invoke).mockResolvedValueOnce([
+        { channel, observationId: 1, isLive: true, videoId: channel, handle: "@" + channel },
+      ]);
+      await sut.checkAll();
+      vi.mocked(invoke).mockClear();
+      vi.mocked(invoke).mockResolvedValueOnce([{ channel, observationId: 2, isLive: false }]);
+
+      // Act
+      await sut.checkAll();
+
+      // Assert
+      expect(invoke).toHaveBeenCalledWith("youtube_check_channels_status", { channels: [channel] });
+      expect(sut.getStatus(channel, "youtube")?.isLive).toBe(true);
+    });
+
     it("should skip polling offline non-favorite videoId from recents on subsequent checks", async () => {
       // Arrange
       mockFavorites.value = [{ channel: "CazeTV", platform: "youtube" }];
@@ -1890,8 +1986,8 @@ describe("useLiveStatus composable unit tests (Critical Paths)", () => {
         if (cmd === "youtube_check_channels_status") {
           checkedChannels = args?.channels || [];
           return [
-            { channel: "CazeTV", is_live: true, video_id: "live_vid_123" },
-            { channel: "dQw4w9WgXcQ", is_live: false },
+            { channel: "CazeTV", observationId: 1, isLive: true, videoId: "live_vid_123" },
+            { channel: "dQw4w9WgXcQ", observationId: 2, isLive: false },
           ];
         }
         return [];
