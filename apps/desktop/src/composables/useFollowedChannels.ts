@@ -126,21 +126,27 @@ const _useFollowedChannels = () => {
         const handle = rawHandle.replace(/^@+/, "");
 
         if (status.liveStreams && status.liveStreams.length > 0) {
-          return status.liveStreams.map((stream) => ({
-            id: stream.videoId,
-            platform: "youtube" as const,
-            displayName,
-            handle,
-            avatarUrl: status?.avatarUrl ?? "",
-            isLive: true,
-            viewerCount: stream.viewerCount,
-            title: stream.title || status?.title,
-            game: status?.category,
-            thumbnailUrl:
-              stream.thumbnailUrl || `https://i.ytimg.com/vi/${stream.videoId}/hqdefault.jpg`,
-            isFavorite: true,
-            videoId: stream.videoId,
-          }));
+          return status.liveStreams.map((stream) => {
+            const video = statuses.value["youtube:" + stream.videoId];
+            const metadata = video?.isLive ? video : undefined;
+            return {
+              id: stream.videoId,
+              platform: "youtube" as const,
+              displayName,
+              handle,
+              avatarUrl: status?.avatarUrl ?? "",
+              isLive: true,
+              viewerCount: metadata?.viewerCount ?? stream.viewerCount,
+              title: metadata?.title || stream.title || status.title,
+              game: status?.category,
+              thumbnailUrl:
+                metadata?.thumbnailUrl ||
+                stream.thumbnailUrl ||
+                `https://i.ytimg.com/vi/${stream.videoId}/hqdefault.jpg`,
+              isFavorite: true,
+              videoId: stream.videoId,
+            };
+          });
         }
 
         return [

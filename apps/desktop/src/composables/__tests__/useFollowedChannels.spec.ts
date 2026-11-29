@@ -3,6 +3,7 @@ import { useFollowedChannels } from "../useFollowedChannels";
 import type { FavoriteChannel } from "../useFavorites";
 import { ref, nextTick } from "vue";
 import { invoke } from "@tauri-apps/api/core";
+import { createYouTubeStatusTracker } from "@/lib/youtubeStatus";
 
 // Mock Tauri invoke
 vi.mock("@tauri-apps/api/core", () => ({
@@ -567,6 +568,44 @@ describe("useFollowedChannels", () => {
     expect(channels.value[2]?.displayName).toBe("CazéTV");
     expect(channels.value[2]?.title).toBe("Mesa Redonda Pós-Jogo");
     expect(channels.value[2]?.viewerCount).toBe(25000);
+  });
+
+  it("refreshes an omitted YouTube card from direct video metadata and ignores older metadata", () => {
+    // Arrange
+    const channel = "@sports";
+    const a = { videoId: "SportsLiveA", title: "Match A", viewerCount: 100 };
+    const b = { videoId: "SportsLiveB", title: "Old title", viewerCount: 200 };
+    mockFavorites.favorites.value = [{ channel, platform: "youtube", addedAt: 1 }];
+    const tracker = createYouTubeStatusTracker();
+    const statuses = mockLiveStatus.statuses.value;
+    tracker.apply(statuses, { channel, observationId: 1, isLive: true, liveStreams: [a, b] });
+    const { channels } = useFollowedChannels();
+    const before = channels.value.find((card) => card.id === b.videoId);
+
+    // Act
+    tracker.apply(statuses, {
+      channel,
+      observationId: 2,
+      isLive: true,
+      discoveryComplete: false,
+      liveStreams: [a],
+    });
+    tracker.apply(statuses, {
+      channel: b.videoId,
+      videoId: b.videoId,
+      observationId: 4,
+      isLive: true,
+      title: "New title",
+      viewerCount: 450,
+    });
+    tracker.apply(statuses, { channel, observationId: 3, isLive: true, liveStreams: [a, b] });
+
+    // Assert
+    expect(before).toMatchObject({ title: "Old title", viewerCount: 200 });
+    expect(channels.value).toMatchObject([
+      { id: b.videoId, title: "New title", viewerCount: 450 },
+      { id: a.videoId, title: "Match A", viewerCount: 100 },
+    ]);
   });
 
   it("should not set isLoading to true during background polling when isChecking is active", async () => {
