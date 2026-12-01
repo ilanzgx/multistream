@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use std::time::Instant;
@@ -41,16 +41,22 @@ pub struct RecordingEntry {
     pub stop_reason: Option<StopReason>,
 }
 
+#[derive(Default)]
+pub struct OrphanState {
+    pub records: Vec<OrphanRecording>,
+    pub recovering: HashSet<PathBuf>,
+}
+
 pub struct RecordingManager {
     pub entries: Mutex<HashMap<String, RecordingEntry>>,
-    pub orphans: Mutex<Vec<OrphanRecording>>,
+    pub orphans: Mutex<OrphanState>,
 }
 
 impl RecordingManager {
     pub fn new() -> Self {
         Self {
             entries: Mutex::new(HashMap::new()),
-            orphans: Mutex::new(Vec::new()),
+            orphans: Mutex::new(OrphanState::default()),
         }
     }
 }

@@ -341,6 +341,37 @@ describe("useRecording", () => {
       scope.stop();
     });
 
+    it("keeps a recovering orphan visible after a rescan and permits retry on failure", async () => {
+      // Arrange
+      const scope = effectScope();
+      const { orphans, recoverOrphan, checkDependencies } = scope.run(() => useRecording())!;
+      const orphan = { id: "orphan1", channel: "test", filename: "test.ts", sizeBytes: 100 };
+      orphans.value = [orphan];
+      vi.mocked(invoke).mockImplementation(async (command) => {
+        if (command === "recording_check_dependencies") return true;
+        if (command === "scan_orphans") return [{ ...orphan, isRecovering: true }];
+        return null;
+      });
+
+      // Act
+      await recoverOrphan(orphan.id);
+      await checkDependencies();
+      const recoveringStatus = orphans.value[0]?.isRecovering;
+      await recoverOrphan(orphan.id);
+      getListener("recording:remux-failed")?.({ payload: { streamId: orphan.id, error: "remux" } });
+      const failedStatus = orphans.value[0]?.isRecovering;
+      await recoverOrphan(orphan.id);
+
+      // Assert
+      expect(recoveringStatus).toBe(true);
+      expect(failedStatus).toBe(false);
+      expect(orphans.value.map((entry) => entry.id)).toEqual([orphan.id]);
+      expect(
+        vi.mocked(invoke).mock.calls.filter(([command]) => command === "recover_orphan_recording")
+      ).toHaveLength(2);
+      scope.stop();
+    });
+
     it("should handle recording:remux-failed", async () => {
       // Arrange
       const scope = effectScope();

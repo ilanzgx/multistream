@@ -81,13 +81,10 @@ pub async fn start_recording(
         return Err(RecordingError::UnsupportedOs);
     }
 
-    {
-        let entries = state.entries.lock().await;
-        if entries.contains_key(&stream_id) {
-            return Err(RecordingError::AlreadyRecording);
-        }
+    let mut entries = state.entries.lock().await;
+    if entries.contains_key(&stream_id) {
+        return Err(RecordingError::AlreadyRecording);
     }
-
     let ts_path = temp_path(&platform, &channel, output_dir)?;
     check_disk_space(ts_path.parent().unwrap_or(&ts_path))?;
     let mp4_path = final_path(&ts_path);
@@ -115,29 +112,36 @@ pub async fn start_recording(
         cmd.process_group(0);
     }
 
+    if capture_path_is_reserved(
+        &ts_path,
+        entries.values().map(|entry| entry.temp_path.as_path()),
+    )? || ts_path
+        .try_exists()
+        .map_err(|error| RecordingError::PathError(error.to_string()))?
+    {
+        return Err(RecordingError::AlreadyRecording);
+    }
     let mut child = cmd
         .spawn()
         .map_err(|e| RecordingError::SpawnFailed(e.to_string()))?;
 
     let pid = child.id();
 
-    {
-        let mut entries = state.entries.lock().await;
-        entries.insert(
-            stream_id.clone(),
-            RecordingEntry {
-                stream_id: stream_id.clone(),
-                platform: platform.clone(),
-                channel: channel.clone(),
-                status: RecordingStatus::Recording,
-                temp_path: ts_path.clone(),
-                output_path: mp4_path.clone(),
-                started_at: std::time::Instant::now(),
-                streamlink_pid: pid,
-                stop_reason: None,
-            },
-        );
-    }
+    entries.insert(
+        stream_id.clone(),
+        RecordingEntry {
+            stream_id: stream_id.clone(),
+            platform: platform.clone(),
+            channel: channel.clone(),
+            status: RecordingStatus::Recording,
+            temp_path: ts_path.clone(),
+            output_path: mp4_path.clone(),
+            started_at: std::time::Instant::now(),
+            streamlink_pid: pid,
+            stop_reason: None,
+        },
+    );
+    drop(entries);
 
     let _ = app.emit(
         "recording:started",
@@ -301,6 +305,32 @@ pub async fn is_recording(
         .unwrap_or(false))
 }
 
+fn capture_path_is_reserved<'a>(
+    proposed: &std::path::Path,
+    mut active: impl Iterator<Item = &'a std::path::Path>,
+) -> Result<bool, RecordingError> {
+    let (Some(parent), Some(filename)) = (proposed.parent(), proposed.file_name()) else {
+        return Err(RecordingError::PathError("Invalid capture path".into()));
+    };
+    let directory = parent
+        .canonicalize()
+        .map_err(|error| RecordingError::PathError(error.to_string()))?;
+    Ok(active.any(|path| {
+        let same_name = if cfg!(windows) {
+            path.file_name().is_some_and(|name| {
+                name.to_string_lossy().to_lowercase() == filename.to_string_lossy().to_lowercase()
+            })
+        } else {
+            path.file_name() == Some(filename)
+        };
+        same_name
+            && path
+                .parent()
+                .and_then(|parent| parent.canonicalize().ok())
+                .is_some_and(|parent| parent == directory)
+    }))
+}
+
 #[tauri::command]
 pub async fn scan_orphans(
     _app: AppHandle,
@@ -311,14 +341,38 @@ pub async fn scan_orphans(
 
     let active_paths: std::collections::HashSet<std::path::PathBuf> = {
         let entries = state.entries.lock().await;
-        entries.values().map(|e| e.temp_path.clone()).collect()
+        entries
+            .values()
+            .filter_map(|e| e.temp_path.canonicalize().ok())
+            .collect()
     };
 
     orphans.retain(|orphan| !active_paths.contains(&orphan.full_path));
 
     {
         let mut guard = state.orphans.lock().await;
-        *guard = orphans.clone();
+        for orphan in &mut orphans {
+            orphan.is_recovering = guard.recovering.contains(&orphan.full_path);
+            if let Some(previous) = guard
+                .records
+                .iter()
+                .find(|previous| previous.full_path == orphan.full_path)
+            {
+                orphan.id.clone_from(&previous.id);
+            }
+        }
+        let mut records = orphans.clone();
+        records.extend(
+            guard
+                .records
+                .iter()
+                .filter(|orphan| {
+                    guard.recovering.contains(&orphan.full_path)
+                        && !orphans.iter().any(|listed| listed.id == orphan.id)
+                })
+                .cloned(),
+        );
+        guard.records = records;
     }
     Ok(orphans)
 }
@@ -362,12 +416,27 @@ pub async fn recover_orphan_recording(
     validate_orphan_id(&orphan_id)?;
 
     let orphan = {
-        let orphans = state.orphans.lock().await;
-        orphans
+        let entries = state.entries.lock().await;
+        let mut orphans = state.orphans.lock().await;
+        let orphan = orphans
+            .records
             .iter()
-            .find(|o| o.id == orphan_id)
+            .find(|orphan| orphan.id == orphan_id)
             .cloned()
-            .ok_or(RecordingError::NotRecording)?
+            .ok_or(RecordingError::NotRecording)?;
+        orphan
+            .revalidate()
+            .map_err(|error| RecordingError::PathError(error.to_string()))?;
+        if entries.values().any(|entry| {
+            entry
+                .temp_path
+                .canonicalize()
+                .is_ok_and(|path| path == orphan.full_path)
+        }) || !orphans.recovering.insert(orphan.full_path.clone())
+        {
+            return Err(RecordingError::AlreadyRecording);
+        }
+        orphan
     };
 
     let ts_path = orphan.full_path.clone();
@@ -384,9 +453,20 @@ pub async fn recover_orphan_recording(
     let oid = orphan_id.clone();
     tokio::spawn(async move {
         let result = run_ffmpeg_remux(&app_clone, &oid, &ts_path, &mp4_path).await;
+        let succeeded = result.is_ok();
+        if succeeded {
+            let _ = fs::remove_file(&ts_path);
+        }
+        {
+            let state_ref = app_clone.state::<RecordingManager>();
+            let mut orphans = state_ref.orphans.lock().await;
+            orphans.recovering.remove(&ts_path);
+            if succeeded {
+                orphans.records.retain(|o| o.id != oid);
+            }
+        }
         match result {
             Ok(()) => {
-                let _ = fs::remove_file(&ts_path);
                 let _ = app_clone.emit(
                     "recording:remux-finished",
                     RecordingIdPayload {
@@ -404,9 +484,6 @@ pub async fn recover_orphan_recording(
                 );
             }
         }
-        let state_ref = app_clone.state::<RecordingManager>();
-        let mut orphans = state_ref.orphans.lock().await;
-        orphans.retain(|o| o.id != oid);
     });
 
     Ok(())
@@ -418,11 +495,29 @@ pub async fn dismiss_orphan_recording(
     orphan_id: String,
 ) -> Result<(), RecordingError> {
     validate_orphan_id(&orphan_id)?;
+    let entries = state.entries.lock().await;
     let mut orphans = state.orphans.lock().await;
-    if let Some(orphan) = orphans.iter().find(|o| o.id == orphan_id) {
-        let _ = fs::remove_file(&orphan.full_path);
+    if let Some(orphan) = orphans.records.iter().find(|o| o.id == orphan_id) {
+        if orphans.recovering.contains(&orphan.full_path)
+            || entries.values().any(|entry| {
+                entry
+                    .temp_path
+                    .canonicalize()
+                    .is_ok_and(|path| path == orphan.full_path)
+            })
+        {
+            return Err(RecordingError::AlreadyRecording);
+        }
+        let removal = orphan
+            .revalidate()
+            .and_then(|()| fs::remove_file(&orphan.full_path));
+        if let Err(error) = removal {
+            if error.kind() != std::io::ErrorKind::NotFound {
+                return Err(RecordingError::PathError(error.to_string()));
+            }
+        }
     }
-    orphans.retain(|o| o.id != orphan_id);
+    orphans.records.retain(|o| o.id != orphan_id);
     Ok(())
 }
 
@@ -557,7 +652,17 @@ async fn run_ffmpeg_remux(
 
     let ffmpeg_exe =
         crate::recording::installer::get_ffmpeg_exe(app).map_err(RecordingError::SpawnFailed)?;
-    let args = ffmpeg_remux_args(ts_path, mp4_path);
+    let temporary = tempfile::Builder::new()
+        .prefix(".multistream-remux-")
+        .suffix(".mp4")
+        .tempfile_in(
+            mp4_path
+                .parent()
+                .unwrap_or_else(|| std::path::Path::new(".")),
+        )
+        .map_err(|error| RecordingError::PathError(error.to_string()))?
+        .into_temp_path();
+    let args = ffmpeg_remux_args(ts_path, &temporary);
     let (mut rx, child) = app
         .shell()
         .command(ffmpeg_exe.to_string_lossy().to_string())
@@ -597,7 +702,7 @@ async fn run_ffmpeg_remux(
                 }
                 CommandEvent::Terminated(payload) => {
                     return if payload.code == Some(0) {
-                        Ok(())
+                        publish_remux(temporary, mp4_path)
                     } else {
                         Err(RecordingError::SpawnFailed(format!(
                             "ffmpeg exited with code {:?}",
@@ -613,4 +718,109 @@ async fn run_ffmpeg_remux(
     Err(RecordingError::SpawnFailed(
         "ffmpeg terminated without reporting an exit status".into(),
     ))
+}
+
+fn publish_remux(
+    mut temporary: tempfile::TempPath,
+    destination: &std::path::Path,
+) -> Result<(), RecordingError> {
+    let size = fs::metadata(&temporary)
+        .map_err(|error| RecordingError::PathError(error.to_string()))?
+        .len();
+    if size == 0 {
+        return Err(RecordingError::SpawnFailed(
+            "FFmpeg produced an empty file".into(),
+        ));
+    }
+    let stem = destination
+        .file_stem()
+        .unwrap_or_default()
+        .to_string_lossy();
+    let mut candidate = destination.to_owned();
+    let mut attempt = 1;
+    loop {
+        match temporary.persist_noclobber(&candidate) {
+            Ok(()) => return Ok(()),
+            Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => {
+                temporary = error.path;
+                let suffix = if attempt == 1 {
+                    String::new()
+                } else {
+                    format!("-{attempt}")
+                };
+                candidate.set_file_name(format!("{stem}-recovered{suffix}.mp4"));
+                attempt += 1;
+            }
+            Err(error) => return Err(RecordingError::PathError(error.error.to_string())),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reserves_a_capture_path_before_the_process_creates_the_file() {
+        // Arrange
+        let root = tempfile::tempdir().unwrap();
+        let active = root.path().join("capture.ts");
+        let alias = root.path().join("./capture.ts");
+        assert!(!active.exists());
+
+        // Act
+        let is_reserved = capture_path_is_reserved(&alias, [active.as_path()].into_iter()).unwrap();
+
+        // Assert
+        assert!(is_reserved);
+    }
+
+    #[test]
+    fn refuses_to_publish_an_empty_remux() {
+        // Arrange
+        let directory = tempfile::tempdir().unwrap();
+        let destination = directory.path().join("recording.mp4");
+        let source = destination.with_extension("ts");
+        fs::write(&source, b"capture").unwrap();
+        let temporary = tempfile::NamedTempFile::new_in(directory.path())
+            .unwrap()
+            .into_temp_path();
+        let temporary_path = temporary.to_path_buf();
+
+        // Act
+        let result = publish_remux(temporary, &destination);
+
+        // Assert
+        assert!(result.is_err());
+        assert!(!destination.exists());
+        assert!(!temporary_path.exists());
+        assert_eq!(fs::read(&source).unwrap(), b"capture");
+    }
+
+    #[test]
+    fn publishes_in_a_copy_without_overwriting_existing_mp4s() {
+        // Arrange
+        let directory = tempfile::tempdir().unwrap();
+        let destination = directory.path().join("recording.mp4");
+        fs::write(&destination, b"original").unwrap();
+        fs::write(
+            directory.path().join("recording-recovered.mp4"),
+            b"previous",
+        )
+        .unwrap();
+        let temporary = tempfile::NamedTempFile::new_in(directory.path())
+            .unwrap()
+            .into_temp_path();
+        fs::write(&temporary, b"recovered").unwrap();
+
+        // Act
+        publish_remux(temporary, &destination).unwrap();
+
+        // Assert
+        assert_eq!(fs::read(&destination).unwrap(), b"original");
+        assert_eq!(
+            fs::read(directory.path().join("recording-recovered-2.mp4")).unwrap(),
+            b"recovered"
+        );
+    }
 }
