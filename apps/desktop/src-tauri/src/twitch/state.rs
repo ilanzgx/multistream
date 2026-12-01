@@ -61,6 +61,7 @@ pub struct TwitchAuthInfo {
 
 #[derive(Debug, Clone)]
 pub struct OutboundIrcMessage {
+    pub local_message_id: String,
     pub channel: String,
     pub text: String,
     pub reply_parent_msg_id: Option<String>,
@@ -277,6 +278,7 @@ mod tests {
     #[test]
     fn outbound_irc_message_construction() {
         let msg = OutboundIrcMessage {
+            local_message_id: "local-test".to_owned(),
             channel: "gaules".to_string(),
             text: "Hello world!".to_string(),
             reply_parent_msg_id: None,
@@ -289,6 +291,7 @@ mod tests {
     #[test]
     fn outbound_irc_message_clone() {
         let msg = OutboundIrcMessage {
+            local_message_id: "local-test".to_owned(),
             channel: "gaules".to_string(),
             text: "Hello!".to_string(),
             reply_parent_msg_id: None,
@@ -302,6 +305,7 @@ mod tests {
     #[test]
     fn outbound_irc_message_debug() {
         let msg = OutboundIrcMessage {
+            local_message_id: "local-test".to_owned(),
             channel: "gaules".to_string(),
             text: "Hello!".to_string(),
             reply_parent_msg_id: None,

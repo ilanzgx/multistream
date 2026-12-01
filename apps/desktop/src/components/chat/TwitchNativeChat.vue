@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { ref, computed, onMounted, onUnmounted, nextTick } from "vue";
+import { ref, computed, onMounted, onUnmounted, nextTick, watch } from "vue";
 import { Send, WifiOff, RefreshCw, ArrowDown, X, CornerDownRight } from "@lucide/vue";
 import {
   useUnifiedChat,
@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import ChatRichInput from "./ChatRichInput.vue";
 import UnifiedChatMessage from "./UnifiedChatMessage.vue";
+import { isTauri } from "@/composables/useUpdater";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { toast } from "@/composables/useToast";
 import { useTwitchAuth } from "@/composables/useTwitchAuth";
@@ -24,10 +25,10 @@ const {
   connectionState,
   channelColor,
   channelAvatars,
+  ensureInitialized,
   sendMessage,
-  removeLastLocalMessage,
 } = useUnifiedChat();
-const { username } = useTwitchAuth();
+const { authenticated, username } = useTwitchAuth();
 const { t } = useI18n();
 const { getEmoteDictionary, loadChannelEmotes } = useEmotes();
 const { isOnline } = useNetworkStatus();
@@ -38,8 +39,37 @@ const channelEmotes = computed(() => getEmoteDictionary(props.channel, "twitch")
 
 const newMessage = ref("");
 const isSending = ref(false);
+const isListeningForErrors = ref(false);
+const canSend = computed(
+  () =>
+    authenticated.value &&
+    isOnline.value &&
+    connectionState.value === "connected" &&
+    !isSending.value &&
+    isListeningForErrors.value
+);
 const activeReply = ref<ChatMessage | null>(null);
-let lastSentReply: ChatMessage | null = null;
+let draftRevision = 0;
+let pendingDraft: { id: string; text: string; reply: ChatMessage | null; revision: number } | null =
+  null;
+
+watch(
+  [newMessage, activeReply],
+  () => {
+    draftRevision++;
+  },
+  { flush: "sync" }
+);
+
+function restoreDraft(id: string) {
+  const draft = pendingDraft;
+  if (draft?.id !== id) return;
+  pendingDraft = null;
+  if (draft.revision === draftRevision) {
+    newMessage.value = draft.text;
+    activeReply.value = draft.reply;
+  }
+}
 const isInitializing = ref(true);
 const inputRef = ref<InstanceType<typeof ChatRichInput> | null>(null);
 
@@ -61,17 +91,43 @@ function scrollToBottom() {
 
 async function handleSend() {
   const text = newMessage.value.trim();
-  if (!text) return;
+  const author = username.value;
+  if (!text || !author || !canSend.value) return;
 
+  const id = `local-${crypto.randomUUID()}`;
+  const reply = activeReply.value;
+  const draft = { id, text: newMessage.value, reply, revision: draftRevision };
+  newMessage.value = "";
+  activeReply.value = null;
+  draft.revision = draftRevision;
+  pendingDraft = draft;
   isSending.value = true;
+
   try {
-    const reply = activeReply.value;
-    await sendMessage(props.channel, text, reply?.id);
-    lastSentReply = reply;
-    activeReply.value = null;
-    newMessage.value = "";
-  } catch (error) {
-    console.error("Failed to send message", error);
+    await sendMessage(props.channel, text, reply?.id, {
+      id,
+      channel: props.channel,
+      username: author,
+      display_name: author,
+      message: text,
+      timestamp_ms: Date.now(),
+      color: null,
+      badges: [],
+      emotes: null,
+      platform: "twitch",
+      isPending: true,
+      reply: reply
+        ? {
+            parent_msg_id: reply.id,
+            parent_username: reply.username,
+            parent_display_name: reply.display_name,
+            parent_message: reply.message,
+          }
+        : undefined,
+    });
+  } catch {
+    restoreDraft(id);
+    toast.error(t("chat.sendError"), { position: "bottom-right" });
   } finally {
     isSending.value = false;
   }
@@ -107,45 +163,42 @@ function handleMention(username: string) {
 let isDisposed = false;
 let unlistenError: UnlistenFn | null = null;
 let initTimer: ReturnType<typeof setTimeout> | null = null;
+let listenerRetry: ReturnType<typeof setTimeout> | undefined;
 
-onMounted(async () => {
+async function registerErrorListener() {
+  if (!isTauri()) return;
   try {
-    await loadChannelEmotes(props.channel);
-  } catch (e) {
-    console.error("Failed to load Twitch channel emotes", e);
-  }
-  if (isDisposed) return;
-
-  try {
-    const unlisten = await listen<{ channel: string; message: string }>(
-      "twitch-chat-error",
-      (event) => {
-        const { channel, message } = event.payload;
-        if (channel.toLowerCase() === props.channel.toLowerCase()) {
-          if (username.value) {
-            const lastText = removeLastLocalMessage(channel, username.value);
-            if (lastText) {
-              toast.error(message, { position: "bottom-right" });
-              newMessage.value = lastText;
-              if (!activeReply.value) {
-                activeReply.value = lastSentReply;
-              }
-            }
-          }
-        }
+    await ensureInitialized();
+    if (isDisposed) return;
+    const unlisten = await listen<{
+      channel: string;
+      message: string;
+      localMessageId?: string | null;
+    }>("twitch-chat-error", ({ payload }) => {
+      if (payload.channel.toLowerCase() === props.channel.toLowerCase()) {
+        if (payload.localMessageId) restoreDraft(payload.localMessageId);
+        toast.error(payload.message, { position: "bottom-right" });
       }
-    );
+    });
 
     if (isDisposed) {
       unlisten();
     } else {
       unlistenError = unlisten;
+      isListeningForErrors.value = true;
     }
   } catch (e) {
+    if (isDisposed) return;
     console.error("Failed to setup twitch-chat-error listener", e);
+    listenerRetry = setTimeout(registerErrorListener, 1000);
   }
+}
 
-  if (isDisposed) return;
+onMounted(() => {
+  void loadChannelEmotes(props.channel).catch((error) => {
+    console.error("Failed to load Twitch channel emotes", error);
+  });
+  void registerErrorListener();
   initTimer = setTimeout(() => {
     isInitializing.value = false;
   }, 800);
@@ -153,6 +206,8 @@ onMounted(async () => {
 
 onUnmounted(() => {
   isDisposed = true;
+  clearTimeout(listenerRetry);
+  pendingDraft = null;
   if (initTimer) {
     clearTimeout(initTimer);
     initTimer = null;
@@ -272,7 +327,7 @@ onUnmounted(() => {
           v-model="newMessage"
           :emotes="channelEmotes"
           :placeholder="!isOnline ? t('network.offline') : t('chat.sendPlaceholder')"
-          :disabled="!isOnline || connectionState !== 'connected' || isSending"
+          :disabled="!canSend"
           class="focus:ring-[#9146FF]"
           @submit="handleSend"
         />
@@ -281,9 +336,7 @@ onUnmounted(() => {
           size="icon"
           :aria-label="t('chat.sendPlaceholder')"
           class="shrink-0 h-9.5 w-9.5 bg-[#9146FF] hover:bg-[#a970ff] text-white disabled:opacity-50"
-          :disabled="
-            !isOnline || !newMessage.trim() || connectionState !== 'connected' || isSending
-          "
+          :disabled="!canSend || !newMessage.trim()"
         >
           <Send class="w-4 h-4" />
         </Button>
