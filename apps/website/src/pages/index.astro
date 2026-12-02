@@ -14,11 +14,19 @@
     <link rel="canonical" href={new URL("/en/", Astro.site)} />
     <script is:inline>
       const lang = navigator.language || navigator.userLanguage;
-      if (lang && lang.toLowerCase().startsWith("pt")) {
-        window.location.replace("/pt-br/");
-      } else {
-        window.location.replace("/en/");
+      const target = new URL(
+        lang?.toLowerCase().startsWith("pt") ? "/pt-br/" : "/en/",
+        location.origin
+      );
+      const params = new URLSearchParams(location.search);
+      if (params.get("action") === "share") {
+        target.searchParams.set("action", "share");
+        const streams = params.get("streams");
+        const custom = params.get("c");
+        if (streams) target.searchParams.set("streams", streams);
+        if (custom) target.searchParams.set("c", custom.replaceAll(" ", "+"));
       }
+      location.replace(target.href);
     </script>
     <meta http-equiv="refresh" content="0; url=/en/" />
   </head>
