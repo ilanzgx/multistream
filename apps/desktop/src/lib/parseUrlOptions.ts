@@ -45,7 +45,7 @@ export function parseUrlOptions(queryString: string): ParsedStream[] | null {
   if (customParam) {
     let raw: any[];
     try {
-      raw = JSON.parse(decodeBase64(customParam));
+      raw = JSON.parse(decodeBase64(customParam.replaceAll(" ", "+")));
     } catch {
       throw new Error("Invalid custom streams payload");
     }

@@ -63,7 +63,7 @@ export function buildShareUrl({
       n: s.channel,
       u: s.iframeUrl || "",
     }));
-    params.push(`c=${encodeBase64(JSON.stringify(customData))}`);
+    params.push(`c=${encodeURIComponent(encodeBase64(JSON.stringify(customData)))}`);
   }
 
   return `${url}?${params.join("&")}`;

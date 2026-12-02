@@ -67,7 +67,11 @@ export function useDeepLink() {
           const code = params.get("code");
           const state = params.get("state");
           if (code && state) {
-            await invoke("kick_handle_callback", { code, oauthState: state });
+            try {
+              await invoke("kick_handle_callback", { code, oauthState: state });
+            } catch {
+              console.error("Kick OAuth callback failed");
+            }
           }
         }
       } catch (e) {
