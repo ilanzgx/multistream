@@ -223,6 +223,7 @@ pub async fn twitch_send_message(
     channel: String,
     text: String,
     reply_parent_msg_id: Option<String>,
+    local_message_id: Option<String>,
 ) -> Result<(), TwitchError> {
     if let Some(id) = reply_parent_msg_id.as_deref() {
         if !is_valid_reply_parent_id(id) {
@@ -232,13 +233,25 @@ pub async fn twitch_send_message(
 
     let tx = state.irc_outbound_tx.lock().await.clone();
     if let Some(tx) = tx {
-        tx.send(OutboundIrcMessage {
+        let permit = tx
+            .reserve()
+            .await
+            .map_err(|_| TwitchError::WebSocket("Failed to send message".to_owned()))?;
+        let publish_to_frontend = local_message_id.is_none();
+        let id = local_message_id.unwrap_or_else(|| format!("local-{}", uuid::Uuid::new_v4()));
+        if id
+            .strip_prefix("local-")
+            .and_then(|value| uuid::Uuid::parse_str(value).ok())
+            .is_none()
+        {
+            return Err(TwitchError::Internal("Invalid local message ID".to_owned()));
+        }
+        let outbound = OutboundIrcMessage {
+            local_message_id: id.clone(),
             channel: channel.clone(),
             text: text.clone(),
             reply_parent_msg_id: reply_parent_msg_id.clone(),
-        })
-        .await
-        .map_err(|_| TwitchError::WebSocket("Failed to send message".to_owned()))?;
+        };
 
         let username = state
             .auth
@@ -248,7 +261,7 @@ pub async fn twitch_send_message(
             .map(|a| a.username.clone())
             .unwrap_or_default();
         let message = UnifiedChatMessage {
-            id: format!("local-{}", rand::random::<u64>()),
+            id,
             channel: channel.clone(),
             username: username.clone(),
             display_name: username,
@@ -276,7 +289,10 @@ pub async fn twitch_send_message(
         buf.push_back(message.clone());
         drop(buf);
 
-        let _ = app.emit("unified-chat-message", message);
+        if publish_to_frontend {
+            let _ = app.emit("unified-chat-message", message);
+        }
+        permit.send(outbound);
     } else {
         return Err(TwitchError::WebSocket("Not connected to IRC".to_owned()));
     }
@@ -984,6 +1000,7 @@ mod tests {
     #[test]
     fn outbound_irc_message_construction() {
         let msg = OutboundIrcMessage {
+            local_message_id: "local-test".to_owned(),
             channel: "gaules".to_string(),
             text: "Hello world!".to_string(),
             reply_parent_msg_id: None,

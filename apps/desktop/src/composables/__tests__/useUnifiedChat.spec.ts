@@ -152,7 +152,7 @@ describe("useUnifiedChat", () => {
     expect(invoke).not.toHaveBeenCalledWith("twitch_set_channels", expect.anything());
 
     // Act
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 5; i++) {
       pending.shift()?.();
       await vi.advanceTimersByTimeAsync(0);
     }
@@ -176,7 +176,7 @@ describe("useUnifiedChat", () => {
     // Act
     mockStreams.value = [{ id: "4", channel: "newchannel", platform: "twitch" }];
     await vi.advanceTimersByTimeAsync(0);
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 5; i++) {
       pending.shift()?.();
       await vi.advanceTimersByTimeAsync(0);
     }
@@ -202,14 +202,14 @@ describe("useUnifiedChat", () => {
 
     // Act
     scope.stop();
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 5; i++) {
       pending.shift()?.();
       await vi.advanceTimersByTimeAsync(0);
     }
 
     // Assert
     expect(invoke).not.toHaveBeenCalledWith("twitch_set_channels", expect.anything());
-    expect(unlisten).toHaveBeenCalledTimes(4);
+    expect(unlisten).toHaveBeenCalledTimes(5);
   });
 
   it("cleans up partial initialization and retries when channels change", async () => {
@@ -230,7 +230,7 @@ describe("useUnifiedChat", () => {
 
     // Assert
     expect(invoke).toHaveBeenCalledWith("twitch_set_channels", { channels: ["newchannel"] });
-    expect(listen).toHaveBeenCalledTimes(6);
+    expect(listen).toHaveBeenCalledTimes(7);
     log.mockRestore();
   });
 
@@ -355,6 +355,77 @@ describe("useUnifiedChat", () => {
       channel: "gaules",
       text: "Hello Twitch",
     });
+  });
+
+  it("removes an optimistic send rejected before its IPC resolves", async () => {
+    // Arrange
+    const chat = scope.run(useUnifiedChat)!;
+    await vi.advanceTimersByTimeAsync(0);
+    let resolve!: () => void;
+    vi.mocked(invoke).mockReturnValueOnce(
+      new Promise<void>((done) => {
+        resolve = done;
+      })
+    );
+    const message = {
+      id: "local-test",
+      channel: "gaules",
+      username: "user",
+      display_name: "User",
+      message: "hello",
+      timestamp_ms: 100,
+      color: null,
+      badges: [],
+      emotes: null,
+      platform: "twitch" as const,
+      isPending: true,
+    };
+
+    // Act
+    const sent = chat.sendMessage("gaules", "hello", undefined, message);
+    const initiallyVisible = chat.channelMessagesMap.value.gaules?.[0];
+    listenerCallbacks["twitch-chat-error"]?.({
+      payload: { channel: "Gaules", localMessageId: message.id },
+    });
+    resolve();
+    await sent;
+    await vi.advanceTimersByTimeAsync(1050);
+
+    // Assert
+    expect(initiallyVisible).toEqual(message);
+    expect(chat.channelMessagesMap.value.gaules).toEqual([]);
+    expect(chat.messages.value.map((entry) => entry.id)).toEqual(["m1"]);
+    expect(invoke).toHaveBeenCalledWith("twitch_send_message", {
+      channel: "gaules",
+      text: "hello",
+      localMessageId: message.id,
+    });
+  });
+
+  it("throws when sending an optimistic message while unauthenticated", async () => {
+    // Arrange
+    mockAuth.value = false;
+    const chat = scope.run(useUnifiedChat)!;
+    await vi.advanceTimersByTimeAsync(0);
+    const message = {
+      id: "local-unauth",
+      channel: "gaules",
+      username: "user",
+      display_name: "User",
+      message: "hello",
+      timestamp_ms: 100,
+      color: null,
+      badges: [],
+      emotes: null,
+      platform: "twitch" as const,
+      isPending: true,
+    };
+
+    // Act & Assert
+    await expect(chat.sendMessage("gaules", "hello", undefined, message)).rejects.toThrow(
+      "Not authenticated to send Twitch messages"
+    );
+    expect(invoke).not.toHaveBeenCalledWith("twitch_send_message", expect.anything());
   });
 
   it("sendMessage forwards replyParentMsgId when replying", async () => {

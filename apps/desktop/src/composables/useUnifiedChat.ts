@@ -104,6 +104,8 @@ const _useUnifiedChat = () => {
   );
 
   let disposed = false;
+  const optimisticTimers = new Set<ReturnType<typeof setTimeout>>();
+  let unlistenTwitchError: UnlistenFn | null = null;
   let unlistenMessage: UnlistenFn | null = null;
   let unlistenKickMessage: UnlistenFn | null = null;
   let unlistenState: UnlistenFn | null = null;
@@ -145,11 +147,59 @@ const _useUnifiedChat = () => {
     }
   }
 
-  async function sendMessage(channel: string, text: string, replyParentMsgId?: string) {
-    if (!isTauri() || !authenticated.value) return;
+  function removeLocalMessage(id: string, channel: string) {
+    messages.value = messages.value.filter((message) => message.id !== id);
+    const key = channel.toLowerCase();
+    channelMessagesMap.value = {
+      ...channelMessagesMap.value,
+      [key]: (channelMessagesMap.value[key] || []).filter((message) => message.id !== id),
+    };
+  }
+
+  async function sendMessage(
+    channel: string,
+    text: string,
+    replyParentMsgId?: string,
+    optimistic?: UnifiedChatMessage
+  ) {
+    if (!isTauri() || !authenticated.value) {
+      if (optimistic) throw new Error("Not authenticated to send Twitch messages");
+      return;
+    }
     try {
-      await invoke("twitch_send_message", { channel, text, replyParentMsgId });
+      if (optimistic) {
+        const key = channel.toLowerCase();
+        messages.value = [optimistic, ...messages.value].slice(0, MAX_FRONTEND_MESSAGES);
+        channelMessagesMap.value = {
+          ...channelMessagesMap.value,
+          [key]: [optimistic, ...(channelMessagesMap.value[key] || [])].slice(
+            0,
+            MAX_FRONTEND_MESSAGES
+          ),
+        };
+      }
+      await invoke("twitch_send_message", {
+        channel,
+        text,
+        replyParentMsgId,
+        ...(optimistic && { localMessageId: optimistic.id }),
+      });
+      if (optimistic && !disposed) {
+        const timer = setTimeout(() => {
+          optimisticTimers.delete(timer);
+          const settle = (message: UnifiedChatMessage) =>
+            message.id === optimistic.id ? { ...message, isPending: false } : message;
+          messages.value = messages.value.map(settle);
+          const key = channel.toLowerCase();
+          channelMessagesMap.value = {
+            ...channelMessagesMap.value,
+            [key]: (channelMessagesMap.value[key] || []).map(settle),
+          };
+        }, 1000);
+        optimisticTimers.add(timer);
+      }
     } catch (e) {
+      if (optimistic) removeLocalMessage(optimistic.id, channel);
       console.error("[useUnifiedChat] failed to send Twitch message", e);
       throw e;
     }
@@ -390,12 +440,21 @@ const _useUnifiedChat = () => {
         connectionState.value = "disconnected";
       });
 
+      const localUnlistenTwitchError = await register<{
+        channel: string;
+        localMessageId?: string | null;
+      }>("twitch-chat-error", ({ payload }) => {
+        if (payload.localMessageId) removeLocalMessage(payload.localMessageId, payload.channel);
+      });
+
       if (disposed) {
+        localUnlistenTwitchError();
         localUnlistenMessage();
         localUnlistenKickMessage();
         localUnlistenState();
         localUnlistenAuthExpired();
       } else {
+        unlistenTwitchError = localUnlistenTwitchError;
         unlistenMessage = localUnlistenMessage;
         unlistenKickMessage = localUnlistenKickMessage;
         unlistenState = localUnlistenState;
@@ -456,6 +515,9 @@ const _useUnifiedChat = () => {
 
   onScopeDispose(() => {
     disposed = true;
+    optimisticTimers.forEach((timer) => clearTimeout(timer));
+    optimisticTimers.clear();
+    unlistenTwitchError?.();
     unlistenMessage?.();
     unlistenKickMessage?.();
     unlistenState?.();
@@ -556,6 +618,7 @@ const _useUnifiedChat = () => {
     channelAvatars,
     twitchChannels,
     kickChannels,
+    ensureInitialized,
     sendMessage,
     sendKickMessage,
     removeLastLocalMessage,

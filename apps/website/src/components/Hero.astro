@@ -17,10 +17,11 @@ const getUrl = (ext: string, incl: string = "") =>
   (() => {
     const params = new URLSearchParams(window.location.search);
     const action = params.get("action");
-    const streams = params.get("streams");
+    const streams = params.get("streams")?.replace(/[^a-zA-Z0-9,/_:@.-]/g, "");
+    const custom = params.get("c")?.replaceAll(" ", "+");
     const code = params.get("code");
     const oauthState = params.get("state");
-    if (action === "share" && streams) {
+    if (action === "share" && (streams || custom)) {
       document.documentElement.classList.add("has-deeplink");
     } else if (code && oauthState && action !== "share") {
       document.documentElement.classList.add("has-kick-callback");
@@ -470,47 +471,46 @@ const getUrl = (ext: string, incl: string = "") =>
       }
     }
 
-    // 1. Deep link logic com sanitização estrita
     const params = new URLSearchParams(window.location.search);
     const action = params.get("action");
-    const streams = params.get("streams");
+    const streams = params.get("streams")?.replace(/[^a-zA-Z0-9,/_:@.-]/g, "");
+    const custom = params.get("c")?.replaceAll(" ", "+");
 
-    if (action === "share" && streams) {
-      // Validação estrita: apenas caracteres alfanuméricos, barras, vírgulas, dois-pontos, hífens, arroba e pontos
-      const sanitizedStreams = streams.replace(/[^a-zA-Z0-9,/_:@.-]/g, "");
+    if (action === "share" && (streams || custom)) {
+      const hero = document.getElementById("hero-content");
+      const deeplink = document.getElementById("deep-link-content");
+      const btn = document.getElementById("deep-link-btn");
+      const cancelBtn = document.getElementById("deep-link-cancel-btn");
+      const logo = document.getElementById("header-logo");
 
-      if (sanitizedStreams.length > 0) {
-        const hero = document.getElementById("hero-content");
-        const deeplink = document.getElementById("deep-link-content");
-        const btn = document.getElementById("deep-link-btn");
-        const cancelBtn = document.getElementById("deep-link-cancel-btn");
+      if (hero && deeplink && btn) {
+        const deepLink = new URL("multistream://share");
+        if (streams) deepLink.searchParams.set("streams", streams);
+        if (custom) deepLink.searchParams.set("c", custom);
+        deeplink.classList.remove("hidden");
+        btn.setAttribute("href", deepLink.href);
 
-        if (hero && deeplink && btn) {
-          document.documentElement.classList.add("has-deeplink");
-          hero.style.display = "none";
-          hero.classList.add("hidden");
-          deeplink.classList.remove("hidden");
-          const deepLinkUrl = `multistream://share?streams=${encodeURIComponent(sanitizedStreams)}`;
-          btn.setAttribute("href", deepLinkUrl);
+        const timer = window.setTimeout(() => {
+          window.location.href = deepLink.href;
+        }, 500);
+        const cancelAutoOpen = () => window.clearTimeout(timer);
 
-          setTimeout(() => {
-            window.location.href = deepLinkUrl;
-          }, 500);
+        const resetView = () => {
+          cancelAutoOpen();
+          logo?.removeEventListener("click", resetFromLogo);
+          document.documentElement.classList.remove("has-deeplink");
+          deeplink.classList.add("hidden");
+          hero.classList.remove("hidden");
+          window.history.replaceState({}, document.title, window.location.pathname);
+        };
+        const resetFromLogo = (event: Event) => {
+          event.preventDefault();
+          resetView();
+        };
 
-          const resetView = () => {
-            document.documentElement.classList.remove("has-deeplink");
-            deeplink.classList.add("hidden");
-            hero.style.display = "";
-            hero.classList.remove("hidden");
-            window.history.replaceState({}, document.title, window.location.pathname);
-          };
-
-          cancelBtn?.addEventListener("click", resetView);
-          document.getElementById("header-logo")?.addEventListener("click", (e) => {
-            e.preventDefault();
-            resetView();
-          });
-        }
+        btn.addEventListener("click", cancelAutoOpen);
+        cancelBtn?.addEventListener("click", resetView);
+        logo?.addEventListener("click", resetFromLogo);
       }
     }
 
@@ -526,9 +526,8 @@ const getUrl = (ext: string, incl: string = "") =>
         hero.style.display = "none";
         hero.classList.add("hidden");
         kickCallback.classList.remove("hidden");
-        window.history.replaceState({}, document.title, window.location.pathname);
       }
-
+      window.history.replaceState({}, document.title, window.location.pathname);
       window.location.href = `multistream://kick-callback?code=${encodeURIComponent(code)}&state=${encodeURIComponent(oauthState)}`;
     }
 

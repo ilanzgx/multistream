@@ -105,20 +105,35 @@ const jsonLd = {
         }
       })();
     </script>
-    <!-- Umami Analytics (Only in Production) -->
-    {import.meta.env.PROD && (
-      <script
-        is:inline
-        defer
-        src="https://cloud.umami.is/script.js"
-        data-website-id="d0fd532e-457c-4fad-8f2a-16fb3f857ba7"
-      />
-    )}
   </head>
   <body class="min-h-screen flex flex-col font-sans antialiased selection:bg-indigo-500/20">
     <slot />
-    <Analytics />
-    <SpeedInsights />
+    <template
+      id="site-analytics"
+      data-umami-id={import.meta.env.PROD ? "d0fd532e-457c-4fad-8f2a-16fb3f857ba7" : undefined}
+    >
+      <Analytics />
+      <SpeedInsights />
+    </template>
+    <script is:inline>
+      (() => {
+        const params = new URLSearchParams(window.location.search);
+        if (
+          /^\/(en|pt-br)\/?$/.test(window.location.pathname) &&
+          ["code", "state", "error"].some((key) => params.has(key))
+        )
+          return;
+
+        const template = document.getElementById("site-analytics");
+        document.body.append(document.importNode(template.content, true));
+        if (template.dataset.umamiId) {
+          const script = document.createElement("script");
+          script.src = "https://cloud.umami.is/script.js";
+          script.dataset.websiteId = template.dataset.umamiId;
+          document.head.append(script);
+        }
+      })();
+    </script>
   </body>
 </html>
 

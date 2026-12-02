@@ -64,6 +64,51 @@ fn parse_reply(tags: &HashMap<String, String>) -> Option<ReplyInfo> {
     })
 }
 
+const PENDING_SEND_TIMEOUT: Duration = Duration::from_secs(8);
+
+struct PendingSend {
+    channel: String,
+    id: String,
+    sent_at: tokio::time::Instant,
+}
+
+fn take_rejected_send(pending: &mut Vec<PendingSend>, channel: &str) -> Option<String> {
+    pending.retain(|send| send.sent_at.elapsed() < PENDING_SEND_TIMEOUT);
+    let index = pending
+        .iter()
+        .rposition(|send| send.channel.eq_ignore_ascii_case(channel))?;
+    Some(pending.remove(index).id)
+}
+
+async fn reject_local_send(app: &AppHandle, channel: &str, message: &str, id: Option<String>) {
+    if let Some(ref local_id) = id {
+        let state = app.state::<TwitchState>();
+        state
+            .messages
+            .lock()
+            .await
+            .retain(|entry| entry.id != *local_id);
+    }
+
+    #[derive(serde::Serialize, Clone)]
+    #[serde(rename_all = "camelCase")]
+    struct TwitchChatErrorEvent<'a> {
+        channel: &'a str,
+        message: &'a str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        local_message_id: Option<String>,
+    }
+
+    let _ = app.emit(
+        "twitch-chat-error",
+        TwitchChatErrorEvent {
+            channel,
+            message,
+            local_message_id: id,
+        },
+    );
+}
+
 pub fn build_privmsg_line(out: &OutboundIrcMessage) -> String {
     match &out.reply_parent_msg_id {
         Some(id) => format!(
@@ -379,6 +424,7 @@ async fn connect_irc(
     let mut total_outbound_sent: u64 = 0;
     let mut total_notices_received: u64 = 0;
 
+    let mut pending_sends = Vec::new();
     loop {
         loop_iteration += 1;
         tokio::select! {
@@ -483,19 +529,8 @@ async fn connect_irc(
                                                 .unwrap_or("");
                                             let notice_text = &line[colon_idx + 2..];
 
-                                            #[derive(serde::Serialize, Clone)]
-                                            struct TwitchChatErrorEvent {
-                                                channel: String,
-                                                message: String,
-                                            }
-
-                                            let _ = app.emit(
-                                                "twitch-chat-error",
-                                                TwitchChatErrorEvent {
-                                                    channel: channel.to_string(),
-                                                    message: notice_text.to_string(),
-                                                },
-                                            );
+                                            let rejected_id = take_rejected_send(&mut pending_sends, channel);
+                                            reject_local_send(app, channel, notice_text, rejected_id).await;
                                         }
                                     }
                                 }
@@ -588,10 +623,15 @@ async fn connect_irc(
                         );
                         let line = build_privmsg_line(&out_msg);
                         if let Err(e) = write.send(Message::Text(line)).await {
-                            log::error!(
-                                "[twitch-irc] outbound write failed at iteration={loop_iteration}, \
-                                 outbound #{total_outbound_sent}: {e}"
-                            );
+                            log::error!("[twitch-irc] outbound write failed: {e}");
+                            reject_local_send(app, &out_msg.channel, &e.to_string(), Some(out_msg.local_message_id)).await;
+                        } else {
+                            pending_sends.retain(|send: &PendingSend| send.sent_at.elapsed() < PENDING_SEND_TIMEOUT);
+                            pending_sends.push(PendingSend {
+                                channel: out_msg.channel,
+                                id: out_msg.local_message_id,
+                                sent_at: tokio::time::Instant::now(),
+                            });
                         }
                     }
                     None => {
@@ -1151,9 +1191,51 @@ mod reply_tests {
     }
 
     #[test]
+    fn rejects_the_newest_recent_send_in_the_notified_channel() {
+        // Arrange
+        let now = tokio::time::Instant::now();
+        let mut pending = vec![
+            PendingSend {
+                channel: "first".into(),
+                id: "expired".into(),
+                sent_at: now - PENDING_SEND_TIMEOUT,
+            },
+            PendingSend {
+                channel: "first".into(),
+                id: "previous".into(),
+                sent_at: now,
+            },
+            PendingSend {
+                channel: "other".into(),
+                id: "different-channel".into(),
+                sent_at: now,
+            },
+            PendingSend {
+                channel: "first".into(),
+                id: "newest".into(),
+                sent_at: now,
+            },
+        ];
+
+        // Act
+        let rejected = take_rejected_send(&mut pending, "FIRST");
+
+        // Assert
+        assert_eq!(rejected.as_deref(), Some("newest"));
+        assert_eq!(
+            pending
+                .iter()
+                .map(|send| send.id.as_str())
+                .collect::<Vec<_>>(),
+            ["previous", "different-channel"]
+        );
+    }
+
+    #[test]
     fn should_build_plain_privmsg_line_without_reply() {
         // Arrange
         let out = OutboundIrcMessage {
+            local_message_id: "local-test".to_owned(),
             channel: "gaules".to_owned(),
             text: "hi".to_owned(),
             reply_parent_msg_id: None,
@@ -1170,6 +1252,7 @@ mod reply_tests {
     fn should_prefix_reply_tag_when_replying() {
         // Arrange
         let out = OutboundIrcMessage {
+            local_message_id: "local-test".to_owned(),
             channel: "gaules".to_owned(),
             text: "hi".to_owned(),
             reply_parent_msg_id: Some("abc-123".to_owned()),

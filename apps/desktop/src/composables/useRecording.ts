@@ -24,12 +24,15 @@ export interface OrphanRecording {
   channel: string;
   filename: string;
   sizeBytes: number;
+  isRecovering?: boolean;
 }
 
 export const remuxProgressMap = reactive(new Map<string, { bytes: number; totalBytes: number }>());
 
 const recordings = reactive(new Map<string, RecordingState>());
 const orphans = ref<OrphanRecording[]>([]);
+let orphanScanVersion = 0;
+let orphanScanRequest = 0;
 
 const isDependenciesInstalled = ref(false);
 const isDownloadingDependencies = ref(false);
@@ -60,6 +63,7 @@ function stopTickerIfIdle() {
 export function __test_resetState() {
   recordings.clear();
   orphans.value = [];
+  orphanScanRequest++;
   remuxProgressMap.clear();
   isDependenciesInstalled.value = false;
   isDownloadingDependencies.value = false;
@@ -110,7 +114,11 @@ const _useRecording = () => {
       channelName = entry.channel;
     } else {
       const orphan = orphans.value.find((o) => o.id === payload.streamId);
-      if (orphan) channelName = orphan.channel;
+      if (orphan) {
+        orphan.isRecovering = true;
+        orphanScanVersion++;
+        channelName = orphan.channel;
+      }
     }
 
     remuxProgressMap.set(payload.streamId, { bytes: 0, totalBytes: 0 });
@@ -145,6 +153,7 @@ const _useRecording = () => {
 
     recordings.delete(payload.streamId);
     remuxProgressMap.delete(payload.streamId);
+    orphanScanVersion++;
     orphans.value = orphans.value.filter((o) => o.id !== payload.streamId);
     stopTickerIfIdle();
 
@@ -176,7 +185,11 @@ const _useRecording = () => {
         recordings.delete(payload.streamId);
       } else {
         const orphan = orphans.value.find((o) => o.id === payload.streamId);
-        if (orphan) channelName = orphan.channel;
+        orphanScanVersion++;
+        if (orphan) {
+          orphan.isRecovering = false;
+          channelName = orphan.channel;
+        }
       }
 
       remuxProgressMap.delete(payload.streamId);
@@ -333,9 +346,16 @@ const _useRecording = () => {
   }
 
   async function recoverOrphan(orphanId: string): Promise<void> {
+    const orphan = orphans.value.find((entry) => entry.id === orphanId);
+    if (orphan?.isRecovering) return;
+    if (orphan) orphan.isRecovering = true;
+    orphanScanVersion++;
     try {
       await invoke("recover_orphan_recording", { orphanId });
     } catch (e) {
+      const current = orphans.value.find((entry) => entry.id === orphanId);
+      if (current) current.isRecovering = false;
+      orphanScanVersion++;
       toast.error(String(e));
     }
   }
@@ -343,6 +363,7 @@ const _useRecording = () => {
   async function dismissOrphan(orphanId: string): Promise<void> {
     try {
       await invoke("dismiss_orphan_recording", { orphanId });
+      orphanScanVersion++;
       orphans.value = orphans.value.filter((o) => o.id !== orphanId);
     } catch (e) {
       toast.error(String(e));
@@ -354,9 +375,17 @@ const _useRecording = () => {
       isDependenciesInstalled.value = await invoke<boolean>("recording_check_dependencies");
       if (isDependenciesInstalled.value) {
         const { recordingPath } = usePreferences();
-        orphans.value = await invoke<OrphanRecording[]>("scan_orphans", {
-          outputDir: recordingPath.value || null,
-        });
+        const request = ++orphanScanRequest;
+        let version: number;
+        let scanned: OrphanRecording[];
+        do {
+          version = orphanScanVersion;
+          scanned = await invoke<OrphanRecording[]>("scan_orphans", {
+            outputDir: recordingPath.value || null,
+          });
+          if (request !== orphanScanRequest) return isDependenciesInstalled.value;
+        } while (version !== orphanScanVersion);
+        orphans.value = scanned;
       }
       return isDependenciesInstalled.value;
     } catch (e) {
@@ -386,6 +415,7 @@ const _useRecording = () => {
     try {
       await invoke("recording_uninstall_dependencies");
       isDependenciesInstalled.value = false;
+      orphanScanRequest++;
       orphans.value = [];
       toast.success(
         t("settings.recording.uninstallSuccess", "Dependencies uninstalled successfully")

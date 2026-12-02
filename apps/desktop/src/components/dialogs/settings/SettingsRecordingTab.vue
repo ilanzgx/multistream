@@ -364,6 +364,7 @@ watch(
                 <Button
                   size="sm"
                   class="bg-white text-black hover:bg-gray-200 text-xs h-8 font-medium select-none transition-all duration-150 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-white/20"
+                  :disabled="orphan.isRecovering"
                   @click="recoverOrphan(orphan.id)"
                 >
                   {{ $t("settings.recording.orphanConvert") }}
@@ -372,6 +373,7 @@ watch(
                   size="sm"
                   variant="outline"
                   class="border-[#2a2d33] bg-transparent text-gray-400 hover:text-red-400 hover:border-red-500/30 hover:bg-[#2a2d33]/50 text-xs h-8 select-none transition-all duration-150 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-red-400/20"
+                  :disabled="orphan.isRecovering"
                   @click="requestDismiss(orphan.id)"
                 >
                   {{ $t("settings.recording.orphanDismiss") }}
