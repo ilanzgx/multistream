@@ -530,7 +530,7 @@ async fn connect_irc(
                                             let notice_text = &line[colon_idx + 2..];
 
                                             let rejected_id = take_rejected_send(&mut pending_sends, channel);
-                                            reject_local_send(&app, channel, notice_text, rejected_id).await;
+                                            reject_local_send(app, channel, notice_text, rejected_id).await;
                                         }
                                     }
                                 }
@@ -624,7 +624,7 @@ async fn connect_irc(
                         let line = build_privmsg_line(&out_msg);
                         if let Err(e) = write.send(Message::Text(line)).await {
                             log::error!("[twitch-irc] outbound write failed: {e}");
-                            reject_local_send(&app, &out_msg.channel, &e.to_string(), Some(out_msg.local_message_id)).await;
+                            reject_local_send(app, &out_msg.channel, &e.to_string(), Some(out_msg.local_message_id)).await;
                         } else {
                             pending_sends.retain(|send: &PendingSend| send.sent_at.elapsed() < PENDING_SEND_TIMEOUT);
                             pending_sends.push(PendingSend {
