@@ -210,6 +210,21 @@
       "streamError": "录制错误：{error}",
       "customNotSupported": "自定义流不支持录制。",
       "orphanFound": "发现 {count} 个不完整的录制"
+    },
+    "hardwareAcceleration": {
+      "title": "硬件加速（实验性）",
+      "description": "在 Linux 上使用 GPU 渲染（DMA-BUF）以提升 4K 和 HiDPI 显示器性能。启动失败时会自动回退。",
+      "envOverrideHint": "当前由外部环境变量 WEBKIT_DISABLE_DMABUF_RENDERER 控制。",
+      "restartNotice": "重启 Multistream 以应用此图形更改。",
+      "restartButton": "立即重启",
+      "manualRestartNotice": "设置已保存。请手动关闭并重新打开 Multistream 以生效。",
+      "saveError": "保存图形设置失败。",
+      "confirmTitle": "确认硬件加速",
+      "confirmDescription": "GPU 硬件加速已启用。如果显示正常请保留此设置，否则将在 {seconds} 秒后自动回退并重启。",
+      "keepButton": "保持启用",
+      "revertButton": "回退并重启",
+      "confirmedToast": "硬件加速已确认并保存",
+      "autoRevertedToast": "已自动禁用硬件加速以保持 Multistream 稳定运行。"
     }
   },
   "share": {
