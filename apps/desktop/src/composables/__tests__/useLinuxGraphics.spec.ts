@@ -76,6 +76,24 @@ describe("useLinuxGraphics", () => {
     scope.stop();
   });
 
+  it("should fallback to default unsupported status when invoke resolves to undefined", async () => {
+    // Arrange
+    vi.mocked(invoke).mockResolvedValueOnce(undefined);
+    const scope = effectScope();
+    const sut = scope.run(() => useLinuxGraphics())!;
+
+    // Act
+    await sut.initLinuxGraphics();
+
+    // Assert
+    expect(sut.isSupported.value).toBe(false);
+    expect(sut.hardwareAcceleration.value).toBe(false);
+    expect(sut.needsConfirmation.value).toBe(false);
+    expect(sut.wasAutoReverted.value).toBe(false);
+    expect(sut.isLoaded.value).toBe(true);
+    scope.stop();
+  });
+
   it("should load Linux graphics status from backend", async () => {
     // Arrange
     const expected = makeStatus({

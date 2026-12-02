@@ -300,6 +300,7 @@ mod platform {
             .create(true)
             .read(true)
             .write(true)
+            .truncate(false)
             .open(&path)
         else {
             return false;

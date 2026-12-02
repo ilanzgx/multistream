@@ -26,6 +26,13 @@ const DEFAULT_STATUS: LinuxGraphicsStatus = {
   restartRequired: false,
 };
 
+function normalizeStatus(raw: unknown): LinuxGraphicsStatus {
+  if (!raw || typeof raw !== "object") {
+    return { ...DEFAULT_STATUS };
+  }
+  return { ...DEFAULT_STATUS, ...(raw as Partial<LinuxGraphicsStatus>) };
+}
+
 const _useLinuxGraphics = () => {
   const { t } = useI18n();
 
@@ -50,8 +57,8 @@ const _useLinuxGraphics = () => {
     }
 
     try {
-      const fetched = await invoke<LinuxGraphicsStatus>("linux_get_graphics_status");
-      status.value = fetched;
+      const fetched = await invoke<LinuxGraphicsStatus | undefined>("linux_get_graphics_status");
+      status.value = normalizeStatus(fetched);
     } catch (err) {
       console.warn("Failed to load Linux graphics status:", err);
       status.value = { ...DEFAULT_STATUS };
@@ -65,11 +72,14 @@ const _useLinuxGraphics = () => {
 
     isUpdating.value = true;
     try {
-      const updated = await invoke<LinuxGraphicsStatus>("linux_set_hardware_acceleration", {
-        enabled,
-        autoReverted,
-      });
-      status.value = updated;
+      const updated = await invoke<LinuxGraphicsStatus | undefined>(
+        "linux_set_hardware_acceleration",
+        {
+          enabled,
+          autoReverted,
+        }
+      );
+      status.value = normalizeStatus(updated);
       return true;
     } catch (err) {
       console.error("Failed to update Linux hardware acceleration setting:", err);
@@ -85,8 +95,10 @@ const _useLinuxGraphics = () => {
 
     isUpdating.value = true;
     try {
-      const updated = await invoke<LinuxGraphicsStatus>("linux_confirm_hardware_acceleration");
-      status.value = updated;
+      const updated = await invoke<LinuxGraphicsStatus | undefined>(
+        "linux_confirm_hardware_acceleration"
+      );
+      status.value = normalizeStatus(updated);
       toast.success(t("settings.hardwareAcceleration.confirmedToast"), {
         duration: 3000,
       });
