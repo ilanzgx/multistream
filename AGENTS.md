@@ -19,7 +19,7 @@ A primary, ongoing mission of the project is to eliminate the need for users to 
 - AVOID unnecessary comments. Match the surrounding file's conventions: naming, comment density, module structure. Comments explain why, never restate what.
 - NEVER run the backend or frontend manually. The human is already doing this.
 - NEVER run standard 'cargo test' (it is extremely slow). ALWAYS test rust backend changes by running 'cargo check', and if you modify any business logic or important commands, run 'bun run desktop:test:backend'.
-- ALWAYS test frontend changes by running Playwright MCP.
+- ALWAYS test desktop UI/frontend changes using the **Tauri MCP** (`driver_session` → `start` on `127.0.0.1:9223`, then `webview_screenshot` / `webview_interact` / `webview_execute_js`) instead of Playwright MCP. This requires the Tauri dev app (`bun run desktop:tauri:dev`) to be running with `tauri-plugin-mcp-bridge` (active in debug builds); never start it yourself — if `driver_session` cannot connect, inform the user that the dev app must be running so they can start it.
 - ALWAYS follow the current design system and minimalist aesthetics of the application. Do not invent new visual patterns, do not introduce jarring colors, and strictly respect the dark/neutral color palette (e.g., bg-[#0f1115], text-gray-400) used across the app.
 - ALWAYS profile before suggesting architectural performance changes. Do not recommend virtualization, caching, memoization, background workers, or other advanced optimizations unless there is evidence they address the actual bottleneck.
 - NEVER write a text hardcoded ALWAYS write following i18n pattern (on frontend)
