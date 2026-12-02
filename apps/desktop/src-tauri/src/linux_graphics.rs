@@ -236,16 +236,33 @@ fn load_config_from(path: &Path) -> LinuxGraphicsConfig {
 
 #[cfg(any(target_os = "linux", test))]
 fn save_config_to(path: &Path, config: &LinuxGraphicsConfig) -> Result<(), String> {
+    use std::io::Write;
+
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
     let json = serde_json::to_vec(config).map_err(|e| e.to_string())?;
     let tmp_path = path.with_extension("json.tmp");
-    std::fs::write(&tmp_path, &json).map_err(|e| e.to_string())?;
+    let write_res = (|| -> std::io::Result<()> {
+        let mut file = std::fs::File::create(&tmp_path)?;
+        file.write_all(&json)?;
+        file.sync_all()
+    })();
+    if let Err(err) = write_res {
+        let _ = std::fs::remove_file(&tmp_path);
+        return Err(err.to_string());
+    }
     std::fs::rename(&tmp_path, path).map_err(|e| {
         let _ = std::fs::remove_file(&tmp_path);
         e.to_string()
-    })
+    })?;
+    #[cfg(unix)]
+    if let Some(parent) = path.parent() {
+        std::fs::File::open(parent)
+            .and_then(|dir| dir.sync_all())
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }
 
 #[cfg(target_os = "linux")]
@@ -253,16 +270,18 @@ mod platform {
     use super::*;
     use std::fs::{File, OpenOptions};
     use std::os::unix::io::AsRawFd;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Mutex, OnceLock};
 
     #[derive(Debug, Clone, Copy)]
     pub struct RuntimeState {
         pub active_for_session: bool,
         pub overridden_by_env: bool,
-        pub was_confirmed_on_startup: bool,
+        pub owns_config: bool,
     }
 
     static RUNTIME_STATE: OnceLock<RuntimeState> = OnceLock::new();
+    static SESSION_CONFIRMED: AtomicBool = AtomicBool::new(false);
     static INSTANCE_LOCK: Mutex<Option<File>> = Mutex::new(None);
     /// Serializes read-modify-write operations on `linux_graphics.json` across Tokio worker threads.
     static CONFIG_IO_LOCK: Mutex<()> = Mutex::new(());
@@ -349,7 +368,7 @@ mod platform {
             let _ = RUNTIME_STATE.set(RuntimeState {
                 active_for_session: !is_dmabuf_currently_disabled_by_env(),
                 overridden_by_env: true,
-                was_confirmed_on_startup: false,
+                owns_config: false,
             });
             return;
         }
@@ -361,7 +380,7 @@ mod platform {
             let _ = RUNTIME_STATE.set(RuntimeState {
                 active_for_session: false,
                 overridden_by_env: false,
-                was_confirmed_on_startup: false,
+                owns_config: false,
             });
             return;
         }
@@ -388,15 +407,22 @@ mod platform {
             clear_dmabuf_disabled_env();
         }
 
+        if !disable_dmabuf && current.trial_state == TrialState::Confirmed {
+            SESSION_CONFIRMED.store(true, Ordering::Release);
+        }
+
         let _ = RUNTIME_STATE.set(RuntimeState {
             active_for_session: !disable_dmabuf,
             overridden_by_env: false,
-            was_confirmed_on_startup: !disable_dmabuf
-                && current.trial_state == TrialState::Confirmed,
+            owns_config: true,
         });
     }
 
     pub fn mark_boot_healthy() {
+        let owns_config = RUNTIME_STATE.get().map(|r| r.owns_config).unwrap_or(false);
+        if !owns_config {
+            return;
+        }
         with_config_lock(|| {
             let path = config_path();
             let current = load_config_from(&path);
@@ -408,18 +434,19 @@ mod platform {
         });
     }
 
-    pub fn was_confirmed_on_startup() -> bool {
-        RUNTIME_STATE
-            .get()
-            .map(|r| r.was_confirmed_on_startup)
-            .unwrap_or(false)
+    pub fn is_session_confirmed() -> bool {
+        SESSION_CONFIRMED.load(Ordering::Acquire)
+    }
+
+    pub fn mark_session_confirmed() {
+        SESSION_CONFIRMED.store(true, Ordering::Release);
     }
 
     pub fn build_status(config: &LinuxGraphicsConfig) -> LinuxGraphicsStatus {
         let runtime = RUNTIME_STATE.get().copied().unwrap_or(RuntimeState {
             active_for_session: false,
             overridden_by_env: false,
-            was_confirmed_on_startup: false,
+            owns_config: false,
         });
 
         let needs_confirmation = !runtime.overridden_by_env
@@ -489,7 +516,7 @@ pub fn linux_set_hardware_acceleration(
                 &current,
                 enabled,
                 auto_reverted.unwrap_or(false),
-                platform::was_confirmed_on_startup(),
+                platform::is_session_confirmed(),
             );
             save_config_to(&path, &next)?;
             Ok(platform::build_status(&next))
@@ -511,6 +538,9 @@ pub fn linux_confirm_hardware_acceleration() -> Result<LinuxGraphicsStatus, Stri
             let current = load_config_from(&path);
             let next = apply_confirm_hardware_acceleration(&current);
             save_config_to(&path, &next)?;
+            if next.hardware_acceleration && next.trial_state == TrialState::Confirmed {
+                platform::mark_session_confirmed();
+            }
             Ok(platform::build_status(&next))
         })
     }
