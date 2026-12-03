@@ -56,6 +56,7 @@ const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/
 
 const SCREENSHOT_SCRIPT: &str = include_str!("core/screenshot_capture.js");
 const KEYBOARD_SCRIPT: &str = include_str!("core/keyboard_shortcuts.js");
+const TAB_AUDIO_SCRIPT: &str = include_str!("core/tab_audio.js");
 
 const STREAM_FILTER_SCRIPT: &str = include_str!("core/stream_filter.js");
 
@@ -374,6 +375,7 @@ pub fn run() {
                 .additional_browser_args(browser_args)
                 .initialization_script_for_all_frames(STREAM_FILTER_SCRIPT)
                 .initialization_script_for_all_frames(graveyard_script)
+                .initialization_script_for_all_frames(TAB_AUDIO_SCRIPT)
                 .initialization_script_for_all_frames(SCREENSHOT_SCRIPT)
                 .initialization_script_for_all_frames(KEYBOARD_SCRIPT)
                 .build()?;
