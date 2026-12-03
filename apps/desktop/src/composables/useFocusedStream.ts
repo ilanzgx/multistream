@@ -1,33 +1,21 @@
-import { useStorage, createSharedComposable } from "@vueuse/core";
+import { computed } from "vue";
+import { createSharedComposable } from "@vueuse/core";
+import { useTabs } from "./useTabs";
 
 const _useFocusedStream = () => {
-  const focusedStreamId = useStorage<string | null>("multistream-focused-id", null);
+  const { activeTab, setActiveTabFocusedStreamId } = useTabs();
 
-  /**
-   * @brief Toggle focus on a stream
-   *
-   * If the stream is already focused, it unfocuses it (returns to normal grid).
-   * Otherwise, it sets the given stream as the focused one.
-   *
-   * @param id The stream ID to focus/unfocus
-   */
+  const focusedStreamId = computed<string | null>({
+    get: () => activeTab.value.focusedStreamId,
+    set: (next) => setActiveTabFocusedStreamId(next),
+  });
+
   const toggleFocus = (id: string) => {
     focusedStreamId.value = focusedStreamId.value === id ? null : id;
   };
 
-  /**
-   * @brief Check if a stream is focused
-   *
-   * @param id The stream ID to check
-   * @returns true if the stream is the currently focused one
-   */
   const isFocused = (id: string) => focusedStreamId.value === id;
 
-  /**
-   * @brief Clear focus
-   *
-   * Resets focus, returning to the normal grid layout.
-   */
   const clearFocus = () => {
     focusedStreamId.value = null;
   };

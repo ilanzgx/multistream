@@ -11,9 +11,11 @@ const _useImmersiveMode = () => {
   const isFullscreen = ref(false);
   const isLeftPanelRevealed = ref(false);
   const isRightPanelRevealed = ref(false);
+  const isTopBarRevealed = ref(false);
 
   let leftHideTimer: ReturnType<typeof setTimeout> | null = null;
   let rightHideTimer: ReturnType<typeof setTimeout> | null = null;
+  let topHideTimer: ReturnType<typeof setTimeout> | null = null;
 
   const clearLeftTimer = () => {
     if (leftHideTimer) {
@@ -26,6 +28,13 @@ const _useImmersiveMode = () => {
     if (rightHideTimer) {
       clearTimeout(rightHideTimer);
       rightHideTimer = null;
+    }
+  };
+
+  const clearTopTimer = () => {
+    if (topHideTimer) {
+      clearTimeout(topHideTimer);
+      topHideTimer = null;
     }
   };
 
@@ -55,11 +64,26 @@ const _useImmersiveMode = () => {
     }, delayMs);
   };
 
+  const revealTopBar = () => {
+    clearTopTimer();
+    isTopBarRevealed.value = true;
+  };
+
+  const scheduleHideTopBar = (delayMs = HIDE_DELAY_MS) => {
+    clearTopTimer();
+    topHideTimer = setTimeout(() => {
+      isTopBarRevealed.value = false;
+      topHideTimer = null;
+    }, delayMs);
+  };
+
   const hideAllPanels = () => {
     clearLeftTimer();
     clearRightTimer();
+    clearTopTimer();
     isLeftPanelRevealed.value = false;
     isRightPanelRevealed.value = false;
+    isTopBarRevealed.value = false;
   };
 
   const syncFullscreenState = async () => {
@@ -115,7 +139,7 @@ const _useImmersiveMode = () => {
   };
 
   const handleEscape = async () => {
-    if (isLeftPanelRevealed.value || isRightPanelRevealed.value) {
+    if (isLeftPanelRevealed.value || isRightPanelRevealed.value || isTopBarRevealed.value) {
       hideAllPanels();
       return;
     }
@@ -134,10 +158,13 @@ const _useImmersiveMode = () => {
     isFullscreen,
     isLeftPanelRevealed,
     isRightPanelRevealed,
+    isTopBarRevealed,
     revealLeftPanel,
     scheduleHideLeftPanel,
     revealRightPanel,
     scheduleHideRightPanel,
+    revealTopBar,
+    scheduleHideTopBar,
     hideAllPanels,
     syncFullscreenState,
     toggleFullscreen,

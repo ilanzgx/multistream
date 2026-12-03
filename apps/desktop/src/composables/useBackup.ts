@@ -25,6 +25,8 @@ export interface BackupData {
     recordingPath?: string;
     nativePlayerEnabled?: boolean;
     immersiveModeEnabled?: boolean;
+    alwaysShowTabBar?: boolean;
+    backgroundTabAudioEnabled?: boolean;
   };
   watchHistory?: Record<string, number>;
 }
@@ -88,6 +90,13 @@ export const validateBackupData = (data: any): data is BackupData => {
     return false;
   if (prefs.immersiveModeEnabled !== undefined && typeof prefs.immersiveModeEnabled !== "boolean")
     return false;
+  if (prefs.alwaysShowTabBar !== undefined && typeof prefs.alwaysShowTabBar !== "boolean")
+    return false;
+  if (
+    prefs.backgroundTabAudioEnabled !== undefined &&
+    typeof prefs.backgroundTabAudioEnabled !== "boolean"
+  )
+    return false;
 
   // Validate watchHistory
   if (data.watchHistory !== undefined) {
@@ -143,6 +152,8 @@ const _useBackup = () => {
     recordingPath,
     nativePlayerEnabled,
     immersiveModeEnabled,
+    alwaysShowTabBar,
+    backgroundTabAudioEnabled,
   } = usePreferences();
 
   // Retrieve locale from vue-i18n. If called outside standard Vue setup, fallback gracefully.
@@ -256,6 +267,8 @@ const _useBackup = () => {
         recordingPath: recordingPath.value,
         nativePlayerEnabled: nativePlayerEnabled.value,
         immersiveModeEnabled: immersiveModeEnabled.value,
+        alwaysShowTabBar: alwaysShowTabBar.value,
+        backgroundTabAudioEnabled: backgroundTabAudioEnabled.value,
         ...(locale && { locale: locale.value }),
       },
       watchHistory: watchHistory.value,
@@ -340,6 +353,9 @@ const _useBackup = () => {
       nativePlayerEnabled.value = prefs.nativePlayerEnabled;
     if (prefs.immersiveModeEnabled !== undefined)
       immersiveModeEnabled.value = prefs.immersiveModeEnabled;
+    if (prefs.alwaysShowTabBar !== undefined) alwaysShowTabBar.value = prefs.alwaysShowTabBar;
+    if (prefs.backgroundTabAudioEnabled !== undefined)
+      backgroundTabAudioEnabled.value = prefs.backgroundTabAudioEnabled;
 
     if (prefs.locale) {
       if (locale) locale.value = prefs.locale;

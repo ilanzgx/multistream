@@ -1,0 +1,367 @@
+import { computed, effectScope, onScopeDispose, getCurrentScope, type EffectScope } from "vue";
+import { useStorage } from "@vueuse/core";
+import type { Platform, Stream } from "./useStreams";
+
+export const MAX_TABS = 12;
+export const MAX_GLOBAL_STREAMS = 12;
+
+export interface StreamTab {
+  id: string;
+  name: string | null;
+  streams: Stream[];
+  focusedStreamId: string | null;
+  selectedChat: string;
+}
+
+export const isMatchingStream = (
+  stream: Stream,
+  channel: string,
+  platform: Platform,
+  iframeUrl?: string
+): boolean => {
+  if (stream.platform !== platform) return false;
+  if (platform === "custom" && (iframeUrl || stream.iframeUrl)) {
+    return stream.iframeUrl?.toLowerCase() === (iframeUrl || "").toLowerCase();
+  }
+  return stream.channel.toLowerCase() === channel.toLowerCase();
+};
+
+const createEmptyTab = (overrides: Partial<StreamTab> = {}): StreamTab => ({
+  id: crypto.randomUUID(),
+  name: null,
+  streams: [],
+  focusedStreamId: null,
+  selectedChat: "",
+  ...overrides,
+});
+
+const readLegacyStreams = (): Stream[] => {
+  if (typeof localStorage === "undefined") return [];
+  const raw = localStorage.getItem("streams");
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is Stream =>
+        Boolean(item) &&
+        typeof item === "object" &&
+        typeof (item as Stream).id === "string" &&
+        typeof (item as Stream).channel === "string" &&
+        typeof (item as Stream).platform === "string"
+    );
+  } catch {
+    return [];
+  }
+};
+
+const readLegacyFocusedId = (streams: Stream[]): string | null => {
+  if (typeof localStorage === "undefined") return null;
+  const raw = localStorage.getItem("multistream-focused-id");
+  if (!raw || raw === "null") return null;
+  return streams.some((s) => s.id === raw) ? raw : null;
+};
+
+const readLegacySelectedChat = (): string => {
+  if (typeof localStorage === "undefined") return "";
+  return localStorage.getItem("preferences.selectedChat") || "";
+};
+
+const _useTabs = () => {
+  const tabs = useStorage<StreamTab[]>("multistream.tabs", []);
+  const activeTabId = useStorage<string>("multistream.activeTabId", "");
+
+  const ensureValidState = () => {
+    if (tabs.value.length === 0) {
+      const legacyStreams = readLegacyStreams();
+      const initialTab = createEmptyTab({
+        streams: legacyStreams,
+        focusedStreamId: readLegacyFocusedId(legacyStreams),
+        selectedChat: readLegacySelectedChat(),
+      });
+      tabs.value = [initialTab];
+      activeTabId.value = initialTab.id;
+      return;
+    }
+
+    if (!tabs.value.some((tab) => tab.id === activeTabId.value)) {
+      const first = tabs.value[0];
+      if (first) activeTabId.value = first.id;
+    }
+  };
+
+  ensureValidState();
+
+  const activeTab = computed<StreamTab>(() => {
+    const found = tabs.value.find((tab) => tab.id === activeTabId.value);
+    if (found) return found;
+    ensureValidState();
+    return tabs.value[0]!;
+  });
+
+  const allStreams = computed<Stream[]>(() => tabs.value.flatMap((tab) => tab.streams));
+
+  const hasMultipleTabs = computed(() => tabs.value.length > 1);
+
+  const getTabById = (tabId: string): StreamTab | undefined =>
+    tabs.value.find((tab) => tab.id === tabId);
+
+  const getTabIdForStream = (streamId: string): string | null => {
+    const owner = tabs.value.find((tab) => tab.streams.some((s) => s.id === streamId));
+    return owner ? owner.id : null;
+  };
+
+  const isInActiveTab = (streamId: string): boolean =>
+    activeTab.value.streams.some((s) => s.id === streamId);
+
+  const findTabByStream = (
+    channel: string,
+    platform: Platform,
+    iframeUrl?: string
+  ): StreamTab | undefined =>
+    tabs.value.find((tab) =>
+      tab.streams.some((s) => isMatchingStream(s, channel, platform, iframeUrl))
+    );
+
+  const updateTab = (tabId: string, updater: (tab: StreamTab) => StreamTab) => {
+    tabs.value = tabs.value.map((tab) => (tab.id === tabId ? updater(tab) : tab));
+  };
+
+  const setActiveTabStreams = (nextStreams: Stream[]) => {
+    const currentId = activeTab.value.id;
+    updateTab(currentId, (tab) => ({
+      ...tab,
+      streams: nextStreams,
+      focusedStreamId:
+        tab.focusedStreamId && nextStreams.some((s) => s.id === tab.focusedStreamId)
+          ? tab.focusedStreamId
+          : null,
+    }));
+  };
+
+  const setActiveTabFocusedStreamId = (focusedId: string | null) => {
+    const currentId = activeTab.value.id;
+    updateTab(currentId, (tab) => ({ ...tab, focusedStreamId: focusedId }));
+  };
+
+  const setActiveTabSelectedChat = (chatId: string) => {
+    const currentId = activeTab.value.id;
+    updateTab(currentId, (tab) => ({ ...tab, selectedChat: chatId }));
+  };
+
+  const createTab = (
+    options: { name?: string | null; switchTo?: boolean; initialStreams?: Stream[] } = {}
+  ): StreamTab | null => {
+    if (tabs.value.length >= MAX_TABS) return null;
+
+    const newTab = createEmptyTab({
+      name: options.name ?? null,
+      streams: options.initialStreams ? [...options.initialStreams] : [],
+    });
+
+    tabs.value = [...tabs.value, newTab];
+
+    if (options.switchTo !== false) {
+      activeTabId.value = newTab.id;
+    }
+
+    return newTab;
+  };
+
+  const switchTab = (tabId: string): boolean => {
+    if (activeTabId.value === tabId) return true;
+    if (!tabs.value.some((tab) => tab.id === tabId)) return false;
+    activeTabId.value = tabId;
+    return true;
+  };
+
+  const cycleTab = (direction: 1 | -1) => {
+    if (tabs.value.length <= 1) return;
+    const currentIndex = tabs.value.findIndex((tab) => tab.id === activeTabId.value);
+    const safeIndex = currentIndex === -1 ? 0 : currentIndex;
+    const nextIndex = (safeIndex + direction + tabs.value.length) % tabs.value.length;
+    const target = tabs.value[nextIndex];
+    if (target) activeTabId.value = target.id;
+  };
+
+  const switchTabByIndex = (index: number): boolean => {
+    if (index < 0 || index >= tabs.value.length) return false;
+    const target = tabs.value[index];
+    if (!target) return false;
+    activeTabId.value = target.id;
+    return true;
+  };
+
+  const closeTab = (tabId: string): Stream[] | null => {
+    if (tabs.value.length <= 1) return null;
+    const index = tabs.value.findIndex((tab) => tab.id === tabId);
+    if (index === -1) return null;
+
+    const removedTab = tabs.value[index]!;
+    const remaining = tabs.value.filter((tab) => tab.id !== tabId);
+
+    if (activeTabId.value === tabId) {
+      const nextActive = remaining[Math.min(index, remaining.length - 1)] || remaining[0];
+      if (nextActive) activeTabId.value = nextActive.id;
+    }
+
+    tabs.value = remaining;
+    return removedTab.streams;
+  };
+
+  const renameTab = (tabId: string, name: string | null) => {
+    const trimmed = name ? name.trim() : "";
+    updateTab(tabId, (tab) => ({
+      ...tab,
+      name: trimmed.length > 0 ? trimmed : null,
+    }));
+  };
+
+  const reorderTabs = (fromIndex: number, toIndex: number) => {
+    if (
+      fromIndex === toIndex ||
+      fromIndex < 0 ||
+      toIndex < 0 ||
+      fromIndex >= tabs.value.length ||
+      toIndex >= tabs.value.length
+    ) {
+      return;
+    }
+
+    const next = [...tabs.value];
+    const [moved] = next.splice(fromIndex, 1);
+    if (!moved) return;
+    next.splice(toIndex, 0, moved);
+    tabs.value = next;
+  };
+
+  const moveStreamToTab = (streamId: string, targetTabId: string): boolean => {
+    const sourceTab = tabs.value.find((tab) => tab.streams.some((s) => s.id === streamId));
+    const targetTab = tabs.value.find((tab) => tab.id === targetTabId);
+    if (!sourceTab || !targetTab || sourceTab.id === targetTab.id) return false;
+
+    const stream = sourceTab.streams.find((s) => s.id === streamId);
+    if (!stream) return false;
+
+    tabs.value = tabs.value.map((tab) => {
+      if (tab.id === sourceTab.id) {
+        return {
+          ...tab,
+          streams: tab.streams.filter((s) => s.id !== streamId),
+          focusedStreamId: tab.focusedStreamId === streamId ? null : tab.focusedStreamId,
+        };
+      }
+      if (tab.id === targetTab.id) {
+        return {
+          ...tab,
+          streams: [...tab.streams, stream],
+        };
+      }
+      return tab;
+    });
+
+    return true;
+  };
+
+  const moveStreamToNewTab = (streamId: string): StreamTab | null => {
+    if (tabs.value.length >= MAX_TABS) return null;
+    const sourceTab = tabs.value.find((tab) => tab.streams.some((s) => s.id === streamId));
+    if (!sourceTab) return null;
+
+    const stream = sourceTab.streams.find((s) => s.id === streamId);
+    if (!stream) return null;
+
+    const newTab = createEmptyTab({ streams: [stream] });
+
+    tabs.value = [
+      ...tabs.value.map((tab) =>
+        tab.id === sourceTab.id
+          ? {
+              ...tab,
+              streams: tab.streams.filter((s) => s.id !== streamId),
+              focusedStreamId: tab.focusedStreamId === streamId ? null : tab.focusedStreamId,
+            }
+          : tab
+      ),
+      newTab,
+    ];
+
+    activeTabId.value = newTab.id;
+    return newTab;
+  };
+
+  const removeStreamFromAnyTab = (streamId: string): Stream | null => {
+    const owner = tabs.value.find((tab) => tab.streams.some((s) => s.id === streamId));
+    if (!owner) return null;
+    const stream = owner.streams.find((s) => s.id === streamId) || null;
+    if (!stream) return null;
+
+    updateTab(owner.id, (tab) => ({
+      ...tab,
+      streams: tab.streams.filter((s) => s.id !== streamId),
+      focusedStreamId: tab.focusedStreamId === streamId ? null : tab.focusedStreamId,
+    }));
+
+    return stream;
+  };
+
+  const resetTabs = () => {
+    const freshTab = createEmptyTab();
+    tabs.value = [freshTab];
+    activeTabId.value = freshTab.id;
+  };
+
+  return {
+    tabs,
+    activeTabId,
+    activeTab,
+    allStreams,
+    hasMultipleTabs,
+    getTabById,
+    getTabIdForStream,
+    isInActiveTab,
+    findTabByStream,
+    setActiveTabStreams,
+    setActiveTabFocusedStreamId,
+    setActiveTabSelectedChat,
+    createTab,
+    switchTab,
+    cycleTab,
+    switchTabByIndex,
+    closeTab,
+    renameTab,
+    reorderTabs,
+    moveStreamToTab,
+    moveStreamToNewTab,
+    removeStreamFromAnyTab,
+    resetTabs,
+  };
+};
+
+type TabsComposable = ReturnType<typeof _useTabs>;
+
+let sharedSubscribers = 0;
+let sharedState: TabsComposable | undefined;
+let sharedScope: EffectScope | undefined;
+
+const disposeSharedTabs = () => {
+  sharedSubscribers -= 1;
+  if (sharedScope && sharedSubscribers <= 0) {
+    sharedScope.stop();
+    sharedState = undefined;
+    sharedScope = undefined;
+    sharedSubscribers = 0;
+  }
+};
+
+export const useTabs = (): TabsComposable => {
+  sharedSubscribers += 1;
+  if (!sharedScope) {
+    sharedScope = effectScope(true);
+    sharedState = sharedScope.run(() => _useTabs());
+  }
+  if (getCurrentScope()) {
+    onScopeDispose(disposeSharedTabs);
+  }
+  return sharedState!;
+};

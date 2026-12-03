@@ -13,6 +13,8 @@ export interface Preferences {
   nativePlayerEnabled: boolean;
   adblockEnabled: boolean;
   immersiveModeEnabled: boolean;
+  alwaysShowTabBar: boolean;
+  backgroundTabAudioEnabled: boolean;
 }
 
 const defaultPreferences: Preferences = {
@@ -28,6 +30,8 @@ const defaultPreferences: Preferences = {
   nativePlayerEnabled: false,
   adblockEnabled: true,
   immersiveModeEnabled: false,
+  alwaysShowTabBar: false,
+  backgroundTabAudioEnabled: false,
 };
 
 const _usePreferences = () => {
@@ -101,6 +105,16 @@ const _usePreferences = () => {
     defaultPreferences.immersiveModeEnabled
   );
 
+  const alwaysShowTabBar = useStorage<boolean>(
+    "preferences.alwaysShowTabBar",
+    defaultPreferences.alwaysShowTabBar
+  );
+
+  const backgroundTabAudioEnabled = useStorage<boolean>(
+    "preferences.backgroundTabAudioEnabled",
+    defaultPreferences.backgroundTabAudioEnabled
+  );
+
   /**
    * @brief Set the selected chat
    *
@@ -129,6 +143,14 @@ const _usePreferences = () => {
 
   const toggleImmersiveMode = () => {
     immersiveModeEnabled.value = !immersiveModeEnabled.value;
+  };
+
+  const setAlwaysShowTabBar = (enabled: boolean) => {
+    alwaysShowTabBar.value = enabled;
+  };
+
+  const setBackgroundTabAudioEnabled = (enabled: boolean) => {
+    backgroundTabAudioEnabled.value = enabled;
   };
 
   /**
@@ -201,6 +223,8 @@ const _usePreferences = () => {
     nativePlayerEnabled.value = defaultPreferences.nativePlayerEnabled;
     adblockEnabled.value = defaultPreferences.adblockEnabled;
     immersiveModeEnabled.value = defaultPreferences.immersiveModeEnabled;
+    alwaysShowTabBar.value = defaultPreferences.alwaysShowTabBar;
+    backgroundTabAudioEnabled.value = defaultPreferences.backgroundTabAudioEnabled;
   };
 
   return {
@@ -217,6 +241,8 @@ const _usePreferences = () => {
     nativePlayerEnabled,
     adblockEnabled,
     immersiveModeEnabled,
+    alwaysShowTabBar,
+    backgroundTabAudioEnabled,
 
     // actions
     setSelectedChat,
@@ -231,6 +257,8 @@ const _usePreferences = () => {
     setAdblockEnabled,
     setImmersiveModeEnabled,
     toggleImmersiveMode,
+    setAlwaysShowTabBar,
+    setBackgroundTabAudioEnabled,
     resetPreferences,
   };
 };

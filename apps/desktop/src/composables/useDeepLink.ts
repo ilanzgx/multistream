@@ -2,6 +2,7 @@ import { onMounted, onUnmounted } from "vue";
 import { onOpenUrl, getCurrent } from "@tauri-apps/plugin-deep-link";
 import { invoke } from "@tauri-apps/api/core";
 import { useStreams } from "./useStreams";
+import { useTabs } from "./useTabs";
 import { useLiveStatus } from "./useLiveStatus";
 import { parseUrlOptions } from "../lib/parseUrlOptions";
 import { resolveStream } from "../lib/streamResolver";
@@ -9,7 +10,8 @@ import { toast } from "@/composables/useToast";
 import { i18n } from "../i18n";
 
 export function useDeepLink() {
-  const { addStream, clearStreams } = useStreams();
+  const { streams, addStream, clearStreams } = useStreams();
+  const { createTab } = useTabs();
   const { getStatus } = useLiveStatus();
   let unlisten: (() => void) | null = null;
   let isUnmounted = false;
@@ -25,7 +27,14 @@ export function useDeepLink() {
           if (parsedStreams && parsedStreams.length > 0) {
             const isAppend = url.host === "add" || url.searchParams.get("mode") === "append";
             if (!isAppend) {
-              clearStreams();
+              if ((streams?.value?.length ?? 0) > 0) {
+                const opened = createTab({ switchTo: true });
+                if (!opened) {
+                  clearStreams();
+                }
+              } else {
+                clearStreams();
+              }
             }
             const hasYoutube = parsedStreams.some((s) => s.platform === "youtube");
             if (hasYoutube) {
