@@ -7,12 +7,14 @@ import TranscriptionOverlay from "./TranscriptionOverlay.vue";
 import { GripVertical } from "@lucide/vue";
 import { useDragAndDrop } from "@/composables/useDragAndDrop";
 import { useStreams, type Stream } from "@/composables/useStreams";
+import { useTabs } from "@/composables/useTabs";
 import { useFocusedStream } from "@/composables/useFocusedStream";
 import { usePreferences } from "@/composables/usePreferences";
 import { computed, watch, nextTick, ref } from "vue";
 import { useEventListener } from "@vueuse/core";
 
-const { streams, gridClass, isLeaving, getStreamKey } = useStreams();
+const { streams, allStreams, gridClass, isLeaving, getStreamKey } = useStreams();
+const { activeTabId, isInActiveTab } = useTabs();
 const { focusedStreamId, isFocused } = useFocusedStream();
 const {
   draggingId,
@@ -24,7 +26,7 @@ const {
   onMouseUp,
   onGlobalMouseUp,
 } = useDragAndDrop();
-const { setSelectedChat, nativePlayerEnabled } = usePreferences();
+const { setSelectedChat, nativePlayerEnabled, backgroundTabAudioEnabled } = usePreferences();
 
 watch(nativePlayerEnabled, () => {
   // Immediately purge dead Twitch streams from the graveyard when Twitch player mode changes
@@ -48,8 +50,44 @@ const pauseIframe = (id: string) => {
   }
 };
 
+const sendTabAudioState = (id: string, backgroundMuted: boolean) => {
+  const iframe = document.querySelector(`[data-stream-id="${id}"] iframe`) as HTMLIFrameElement;
+  if (iframe && iframe.contentWindow) {
+    iframe.contentWindow.postMessage({ type: "MULTISTREAM_TAB_AUDIO", backgroundMuted }, "*");
+  }
+};
+
+const isStreamBackgroundMuted = (streamId: string): boolean => {
+  if (backgroundTabAudioEnabled.value) return false;
+  return !isInActiveTab(streamId);
+};
+
+const syncAllTabAudio = () => {
+  domStreams.value.forEach((ds) => {
+    if (ds._isDead) return;
+    sendTabAudioState(ds.id, isStreamBackgroundMuted(ds.id));
+  });
+};
+
+useEventListener(window, "multistream-iframe-loaded", (e: Event) => {
+  const detail = (e as CustomEvent<{ id?: string }>).detail;
+  if (!detail?.id) return;
+  if (isStreamBackgroundMuted(detail.id)) {
+    sendTabAudioState(detail.id, true);
+  }
+});
+
 watch(
-  streams,
+  [activeTabId, backgroundTabAudioEnabled, allStreams],
+  async () => {
+    await nextTick();
+    syncAllTabAudio();
+  },
+  { flush: "post" }
+);
+
+watch(
+  allStreams,
   (newStreams) => {
     const nextStreams = [...domStreams.value];
 
@@ -100,13 +138,32 @@ watch(focusedStreamId, async (newId) => {
     setSelectedChat(`${stream.platform}:${stream.channel}`);
 });
 
+let suppressFlipOnTabSwitch = false;
+
+watch(
+  activeTabId,
+  () => {
+    suppressFlipOnTabSwitch = true;
+    void nextTick(() => {
+      suppressFlipOnTabSwitch = false;
+    });
+  },
+  { flush: "sync" }
+);
+
 // FLIP animation: streams physically slide to their new focus positions
 watch(focusedStreamId, async () => {
-  // 1. FIRST: capture current bounding rect of every stream element
+  // Skip FLIP when focus changed due to switching tabs
+  if (suppressFlipOnTabSwitch) return;
+
+  // 1. FIRST: capture current bounding rect of every visible stream element
   const elements = document.querySelectorAll<HTMLElement>("[data-stream-id]");
   const prevRects = new Map<string, DOMRect>();
   elements.forEach((el) => {
-    prevRects.set(el.dataset.streamId!, el.getBoundingClientRect());
+    const rect = el.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) {
+      prevRects.set(el.dataset.streamId!, rect);
+    }
   });
 
   // 2. Let Vue apply the new grid layout
@@ -119,6 +176,7 @@ watch(focusedStreamId, async () => {
     if (!prev) return;
 
     const next = el.getBoundingClientRect();
+    if (next.width === 0 || next.height === 0) return;
     const dx = prev.left - next.left;
     const dy = prev.top - next.top;
     const scaleX = prev.width / (next.width || 1);
@@ -215,7 +273,7 @@ const getStreamClass = (streamId: string) => {
   >
     <div
       v-for="stream in domStreams"
-      v-show="!stream._isDead"
+      v-show="!stream._isDead && isInActiveTab(stream.id)"
       :key="getStreamKey(stream)"
       :data-stream-id="stream.id"
       :data-testid="`stream-item-${stream.channel}`"
@@ -253,7 +311,9 @@ const getStreamClass = (streamId: string) => {
         <GripVertical class="size-4 pointer-events-none" />
       </div>
 
-      <TranscriptionOverlay v-if="isFocused(stream.id) || streams.length === 1" />
+      <TranscriptionOverlay
+        v-if="isInActiveTab(stream.id) && (isFocused(stream.id) || streams.length === 1)"
+      />
 
       <KickStream
         v-if="stream.platform === 'kick'"
@@ -264,6 +324,7 @@ const getStreamClass = (streamId: string) => {
         v-else-if="stream.platform === 'twitch'"
         :channel="stream.channel"
         :channelid="stream.id"
+        :background-muted="isStreamBackgroundMuted(stream.id)"
       />
       <YoutubeStream
         v-else-if="stream.platform === 'youtube'"

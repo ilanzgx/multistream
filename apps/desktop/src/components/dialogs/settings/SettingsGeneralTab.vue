@@ -18,6 +18,8 @@ import {
   Download,
   RefreshCw,
   HelpCircle,
+  PanelTop,
+  Volume2,
 } from "@lucide/vue";
 
 const emit = defineEmits<{
@@ -25,7 +27,13 @@ const emit = defineEmits<{
 }>();
 
 const { locale, t } = useI18n();
-const { notificationsEnabled, nativePlayerEnabled, adblockEnabled } = usePreferences();
+const {
+  notificationsEnabled,
+  nativePlayerEnabled,
+  adblockEnabled,
+  alwaysShowTabBar,
+  backgroundTabAudioEnabled,
+} = usePreferences();
 const { checkForUpdates, isChecking } = useUpdater();
 const {
   isSupported: isLinuxGraphicsSupported,
@@ -286,6 +294,52 @@ watch(adblockEnabled, (enabled) => {
           </div>
         </div>
       </template>
+
+      <!-- Always Show Tab Bar -->
+      <div class="flex items-center justify-between gap-4">
+        <div class="flex items-center gap-2.5 px-0.5 min-w-0 flex-1">
+          <PanelTop class="size-4 text-gray-400 shrink-0" aria-hidden="true" />
+          <div class="min-w-0 flex-1">
+            <h3 class="text-white text-sm font-medium">
+              {{ $t("settings.tabs.alwaysShowTitle") }}
+            </h3>
+            <p class="text-gray-400 text-xs mt-0.5">
+              {{ $t("settings.tabs.alwaysShowDescription") }}
+            </p>
+          </div>
+        </div>
+        <div class="shrink-0">
+          <Switch
+            id="always-show-tab-bar-switch"
+            v-model:checked="alwaysShowTabBar"
+            data-testid="always-show-tab-bar-switch"
+            :aria-label="$t('settings.tabs.alwaysShowTitle')"
+          />
+        </div>
+      </div>
+
+      <!-- Background Tab Audio -->
+      <div class="flex items-center justify-between gap-4">
+        <div class="flex items-center gap-2.5 px-0.5 min-w-0 flex-1">
+          <Volume2 class="size-4 text-gray-400 shrink-0" aria-hidden="true" />
+          <div class="min-w-0 flex-1">
+            <h3 class="text-white text-sm font-medium">
+              {{ $t("settings.tabs.backgroundAudioTitle") }}
+            </h3>
+            <p class="text-gray-400 text-xs mt-0.5">
+              {{ $t("settings.tabs.backgroundAudioDescription") }}
+            </p>
+          </div>
+        </div>
+        <div class="shrink-0">
+          <Switch
+            id="background-tab-audio-switch"
+            v-model:checked="backgroundTabAudioEnabled"
+            data-testid="background-tab-audio-switch"
+            :aria-label="$t('settings.tabs.backgroundAudioTitle')"
+          />
+        </div>
+      </div>
 
       <!-- Help / Onboarding Tour -->
       <div class="flex items-center justify-between gap-4">
