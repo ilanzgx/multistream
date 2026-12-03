@@ -74,7 +74,8 @@ watch(
 );
 
 const { streams, allStreams, addStream, clearStreams } = useStreams();
-const { hasMultipleTabs, createTab, cycleTab, switchTabByIndex } = useTabs();
+const { activeTabId, hasMultipleTabs, createTab, switchTab, cycleTab, switchTabByIndex } =
+  useTabs();
 const {
   sidebarOpen,
   setSelectedChat,
@@ -370,9 +371,11 @@ onMounted(async () => {
       }
     } else {
       clearStreams();
+      const startupTabId = activeTabId.value;
       for (const s of parsedStreams) {
         const resolved = await resolveStream(s);
         if (resolved) {
+          if (!switchTab(startupTabId)) break;
           addStream(
             resolved.channel,
             resolved.platform,
@@ -384,6 +387,7 @@ onMounted(async () => {
           toast.error(t("toasts.youtube.offline"));
         }
       }
+      switchTab(startupTabId);
       window.history.replaceState({}, "", window.location.pathname);
     }
   } catch {

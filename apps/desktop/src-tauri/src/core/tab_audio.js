@@ -296,4 +296,10 @@
     stopObserver();
     restoreAll();
   });
+
+  try {
+    window.parent.postMessage({ type: "MULTISTREAM_TAB_AUDIO_QUERY" }, "*");
+  } catch (_err) {
+    // ignore cross-origin postMessage errors during frame teardown
+  }
 })();

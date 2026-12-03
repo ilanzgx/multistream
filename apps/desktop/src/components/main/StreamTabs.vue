@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, nextTick, onMounted, onUnmounted } from "vue";
+import { ref, computed, watch, nextTick, onMounted, onUnmounted } from "vue";
 import { useI18n } from "vue-i18n";
 import { Plus, X, Layers } from "@lucide/vue";
 import { useTabs, MAX_TABS, type StreamTab } from "@/composables/useTabs";
@@ -47,6 +47,7 @@ const draggedTabIndex = ref<number | null>(null);
 const dragOverTabIndex = ref<number | null>(null);
 const pendingCloseTabId = ref<string | null>(null);
 const showCloseConfirm = ref(false);
+const isPointerInsideBar = ref(false);
 const scrollContainerRef = ref<HTMLElement | null>(null);
 
 const shouldShowTabBar = computed(
@@ -173,21 +174,31 @@ const onTabDragEnd = () => {
 };
 
 const onWheelScroll = (e: WheelEvent) => {
-  if (!scrollContainerRef.value || e.deltaY === 0) return;
-  scrollContainerRef.value.scrollLeft += e.deltaY;
+  if (!scrollContainerRef.value) return;
+  const delta = e.deltaX !== 0 ? e.deltaX : e.deltaY;
+  if (delta === 0) return;
+  scrollContainerRef.value.scrollLeft += delta;
 };
 
 const onBarMouseEnter = () => {
+  isPointerInsideBar.value = true;
   if (immersiveModeEnabled.value) {
     revealTopBar();
   }
 };
 
 const onBarMouseLeave = () => {
+  isPointerInsideBar.value = false;
   if (immersiveModeEnabled.value && !editingTabId.value && !showCloseConfirm.value) {
     scheduleHideTopBar();
   }
 };
+
+watch([editingTabId, showCloseConfirm], ([editing, confirming]) => {
+  if (!editing && !confirming && immersiveModeEnabled.value && !isPointerInsideBar.value) {
+    scheduleHideTopBar();
+  }
+});
 
 const handleCloseActiveTabEvent = () => {
   requestCloseTab(activeTabId.value);
@@ -208,13 +219,15 @@ onUnmounted(() => {
     data-testid="stream-tabs-bar"
     role="tablist"
     :aria-label="$t('tabs.barLabel')"
-    :inert="immersiveModeEnabled && !isTopBarRevealed"
+    :inert="immersiveModeEnabled && !isTopBarRevealed && !isDragging"
     :class="[
       'h-8 bg-[#14161a] border-b border-[#2a2d33] flex items-center select-none shrink-0',
       immersiveModeEnabled
         ? [
             'fixed top-0 inset-x-0 z-50 shadow-2xl shadow-black/80 transition-transform duration-250 ease-out',
-            isTopBarRevealed ? 'translate-y-0' : '-translate-y-full pointer-events-none',
+            isTopBarRevealed || isDragging
+              ? 'translate-y-0'
+              : '-translate-y-full pointer-events-none',
           ]
         : 'relative z-20',
     ]"
@@ -316,7 +329,7 @@ onUnmounted(() => {
           :data-testid="`close-tab-${index}`"
           :aria-label="$t('tabs.closeTab')"
           :class="[
-            'ml-auto -mr-1 size-4 rounded flex items-center justify-center transition-opacity cursor-pointer text-gray-400 hover:text-white hover:bg-white/10 shrink-0',
+            'ml-auto -mr-1 size-4 rounded flex items-center justify-center transition-opacity cursor-pointer text-gray-400 hover:text-white hover:bg-white/10 shrink-0 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/30',
             tab.id === activeTabId
               ? 'opacity-60 hover:opacity-100'
               : 'opacity-0 group-hover/tab:opacity-70 hover:opacity-100',

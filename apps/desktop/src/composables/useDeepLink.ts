@@ -11,7 +11,7 @@ import { i18n } from "../i18n";
 
 export function useDeepLink() {
   const { streams, addStream, clearStreams } = useStreams();
-  const { createTab, switchTab, closeTab, getTabById } = useTabs();
+  const { activeTabId, createTab, switchTab, closeTab, getTabById } = useTabs();
   const { getStatus } = useLiveStatus();
   let unlisten: (() => void) | null = null;
   let isUnmounted = false;
@@ -26,7 +26,8 @@ export function useDeepLink() {
           const parsedStreams = parseUrlOptions(url.search);
           if (parsedStreams && parsedStreams.length > 0) {
             const isAppend = url.host === "add" || url.searchParams.get("mode") === "append";
-            let openedTabId: string | null = null;
+            let targetTabId: string | null = null;
+            let createdNewTab = false;
             if (!isAppend) {
               if ((streams?.value?.length ?? 0) > 0) {
                 const opened = createTab({ switchTo: true });
@@ -34,9 +35,11 @@ export function useDeepLink() {
                   toast.warning(i18n.global.t("tabs.maxTabs", { max: MAX_TABS }));
                   continue;
                 }
-                openedTabId = opened.id;
+                targetTabId = opened.id;
+                createdNewTab = true;
               } else {
                 clearStreams();
+                targetTabId = activeTabId.value;
               }
             }
             const hasYoutube = parsedStreams.some((s) => s.platform === "youtube");
@@ -51,8 +54,8 @@ export function useDeepLink() {
               for (const s of parsedStreams) {
                 const resolved = await resolveStream(s, getStatus);
                 if (resolved) {
-                  if (openedTabId) {
-                    switchTab(openedTabId);
+                  if (targetTabId && !switchTab(targetTabId)) {
+                    break;
                   }
                   addStream(
                     resolved.channel,
@@ -71,12 +74,12 @@ export function useDeepLink() {
                 toast.dismiss("yt-detecting");
               }
             }
-            if (openedTabId) {
-              const createdTab = getTabById(openedTabId);
-              if (createdTab && createdTab.streams.length === 0) {
-                closeTab(openedTabId);
-              } else {
-                switchTab(openedTabId);
+            if (targetTabId) {
+              const targetTab = getTabById(targetTabId);
+              if (createdNewTab && targetTab && targetTab.streams.length === 0) {
+                closeTab(targetTabId);
+              } else if (targetTab) {
+                switchTab(targetTabId);
               }
             }
             if (addedCount > 0) {

@@ -77,6 +77,20 @@ useEventListener(window, "multistream-iframe-loaded", (e: Event) => {
   }
 });
 
+useEventListener(window, "message", (e: MessageEvent) => {
+  if (e.data?.type !== "MULTISTREAM_TAB_AUDIO_QUERY" || !e.source) return;
+  for (const ds of domStreams.value) {
+    if (ds._isDead) continue;
+    const iframe = document.querySelector(
+      `[data-stream-id="${ds.id}"] iframe`
+    ) as HTMLIFrameElement | null;
+    if (iframe && iframe.contentWindow === e.source) {
+      sendTabAudioState(ds.id, isStreamBackgroundMuted(ds.id));
+      return;
+    }
+  }
+});
+
 watch(
   [activeTabId, backgroundTabAudioEnabled, allStreams],
   async () => {
@@ -130,31 +144,31 @@ watch(
   { deep: true, immediate: true }
 );
 
-// auto-select the chat of the focused stream
-watch(focusedStreamId, async (newId) => {
-  if (!newId) return;
-  const stream = streams.value.find((s) => s.id === newId);
-  if (stream && stream.platform !== "custom")
-    setSelectedChat(`${stream.platform}:${stream.channel}`);
-});
-
-let suppressFlipOnTabSwitch = false;
+let suppressTabSwitchSideEffects = false;
 
 watch(
   activeTabId,
   () => {
-    suppressFlipOnTabSwitch = true;
+    suppressTabSwitchSideEffects = true;
     void nextTick(() => {
-      suppressFlipOnTabSwitch = false;
+      suppressTabSwitchSideEffects = false;
     });
   },
   { flush: "sync" }
 );
 
+// auto-select the chat of the focused stream (skip when restoring focus on tab switch)
+watch(focusedStreamId, async (newId) => {
+  if (!newId || suppressTabSwitchSideEffects) return;
+  const stream = streams.value.find((s) => s.id === newId);
+  if (stream && stream.platform !== "custom")
+    setSelectedChat(`${stream.platform}:${stream.channel}`);
+});
+
 // FLIP animation: streams physically slide to their new focus positions
 watch(focusedStreamId, async () => {
   // Skip FLIP when focus changed due to switching tabs
-  if (suppressFlipOnTabSwitch) return;
+  if (suppressTabSwitchSideEffects) return;
 
   // 1. FIRST: capture current bounding rect of every visible stream element
   const elements = document.querySelectorAll<HTMLElement>("[data-stream-id]");
