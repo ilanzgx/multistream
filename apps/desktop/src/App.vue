@@ -12,6 +12,7 @@ import { useRecording } from "./composables/useRecording";
 import { useDeepLink } from "./composables/useDeepLink";
 import { useNetworkStatus } from "./composables/useNetworkStatus";
 import { useImmersiveMode } from "./composables/useImmersiveMode";
+import { useLinuxGraphics } from "./composables/useLinuxGraphics";
 import ToastProvider from "./components/ui/toast/ToastProvider.vue";
 import FollowedChannelsSidebar from "./components/main/FollowedChannelsSidebar.vue";
 import SidebarPanel from "./components/main/SidebarPanel.vue";
@@ -21,6 +22,7 @@ import OnboardingTour from "./components/dialogs/OnboardingTour.vue";
 import TwitchAuthDialog from "./components/dialogs/TwitchAuthDialog.vue";
 import KickAuthDialog from "./components/dialogs/KickAuthDialog.vue";
 import ChangelogDialog from "./components/dialogs/ChangelogDialog.vue";
+import HardwareAccelerationConfirmDialog from "./components/dialogs/HardwareAccelerationConfirmDialog.vue";
 
 import { toast } from "@/composables/useToast";
 import { useI18n } from "vue-i18n";
@@ -93,6 +95,12 @@ const {
   toggleFullscreen,
   handleEscape,
 } = useImmersiveMode();
+const {
+  needsConfirmation: needsGraphicsConfirmation,
+  wasAutoReverted: wasGraphicsAutoReverted,
+  initLinuxGraphics,
+  acknowledgeRevert: acknowledgeGraphicsRevert,
+} = useLinuxGraphics();
 
 function isModalDialogOpen(): boolean {
   return (
@@ -287,6 +295,17 @@ onMounted(async () => {
   checkVideoCodecs();
   checkDependencies();
 
+  if (isTauri()) {
+    void initLinuxGraphics().then(() => {
+      if (wasGraphicsAutoReverted.value) {
+        toast.warning(t("settings.hardwareAcceleration.autoRevertedToast"), {
+          duration: 6000,
+        });
+        void acknowledgeGraphicsRevert();
+      }
+    });
+  }
+
   // start polling favorites live status (every 30s)
   startPolling();
 
@@ -432,5 +451,6 @@ onUnmounted(() => {
     <TwitchAuthDialog v-if="hasOpenedTwitchAuth" v-model:open="showTwitchAuth" />
     <KickAuthDialog v-if="hasOpenedKickAuth" v-model:open="showKickAuth" />
     <ChangelogDialog v-if="hasOpenedChangelog" v-model:open="showChangelog" />
+    <HardwareAccelerationConfirmDialog v-if="needsGraphicsConfirmation" />
   </div>
 </template>

@@ -1,16 +1,18 @@
 <script setup lang="ts">
-import { watch } from "vue";
+import { computed, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { TabsContent } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { useUpdater, isTauri } from "@/composables/useUpdater";
 import { usePreferences } from "@/composables/usePreferences";
+import { useLinuxGraphics } from "@/composables/useLinuxGraphics";
 import { toast } from "@/composables/useToast";
 import { SUPPORTED_LANGUAGES } from "@/config/i18n";
 import {
   Globe,
   Bell,
+  Cpu,
   FlaskConical,
   ShieldCheck,
   Download,
@@ -25,6 +27,25 @@ const emit = defineEmits<{
 const { locale, t } = useI18n();
 const { notificationsEnabled, nativePlayerEnabled, adblockEnabled } = usePreferences();
 const { checkForUpdates, isChecking } = useUpdater();
+const {
+  isSupported: isLinuxGraphicsSupported,
+  hardwareAcceleration,
+  activeForSession: linuxGraphicsActiveForSession,
+  overriddenByEnv,
+  restartRequired,
+  isUpdating: isLinuxGraphicsUpdating,
+  isRestarting,
+  setHardwareAcceleration,
+  restartApp,
+} = useLinuxGraphics();
+
+const effectiveHardwareAcceleration = computed(() =>
+  overriddenByEnv.value ? linuxGraphicsActiveForSession.value : hardwareAcceleration.value
+);
+
+const handleHardwareAccelerationChange = async (enabled: boolean | undefined) => {
+  await setHardwareAcceleration(Boolean(enabled));
+};
 
 const isRunningInTauri = isTauri();
 const languages = Object.values(SUPPORTED_LANGUAGES);
@@ -179,6 +200,60 @@ watch(adblockEnabled, (enabled) => {
               v-model:checked="adblockEnabled"
               :aria-label="$t('settings.adblock.title')"
             />
+          </div>
+        </div>
+
+        <!-- Hardware Acceleration (Linux only) -->
+        <div v-if="isLinuxGraphicsSupported" class="space-y-2.5">
+          <div class="flex items-center justify-between gap-4">
+            <div class="flex items-center gap-2.5 px-0.5 min-w-0 flex-1">
+              <Cpu class="size-4 text-gray-400 shrink-0" aria-hidden="true" />
+              <div class="min-w-0 flex-1">
+                <h3 class="text-white text-sm font-medium">
+                  {{ $t("settings.hardwareAcceleration.title") }}
+                </h3>
+                <p class="text-gray-400 text-xs mt-0.5">
+                  {{ $t("settings.hardwareAcceleration.description") }}
+                </p>
+                <p v-if="overriddenByEnv" class="text-gray-500 text-xs mt-1">
+                  {{ $t("settings.hardwareAcceleration.envOverrideHint") }}
+                </p>
+              </div>
+            </div>
+            <div class="shrink-0">
+              <Switch
+                id="linux-hardware-acceleration-switch"
+                data-testid="linux-hardware-acceleration-switch"
+                :checked="effectiveHardwareAcceleration"
+                :disabled="overriddenByEnv || isLinuxGraphicsUpdating || isRestarting"
+                :aria-label="$t('settings.hardwareAcceleration.title')"
+                @update:checked="handleHardwareAccelerationChange"
+              />
+            </div>
+          </div>
+
+          <div
+            v-if="restartRequired"
+            class="flex items-center justify-between gap-3 rounded-lg border border-[#2a2d33] bg-[#1a1d22] px-3 py-2"
+          >
+            <p class="text-xs text-gray-300">
+              {{ $t("settings.hardwareAcceleration.restartNotice") }}
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              class="shrink-0 border-[#2a2d33] bg-[#1e2127] text-gray-200 hover:text-white hover:bg-[#2a2d33]"
+              :disabled="isRestarting"
+              @click="restartApp"
+            >
+              <RefreshCw
+                class="size-3.5 mr-1.5"
+                :class="{ 'animate-spin': isRestarting }"
+                aria-hidden="true"
+              />
+              {{ $t("settings.hardwareAcceleration.restartButton") }}
+            </Button>
           </div>
         </div>
 

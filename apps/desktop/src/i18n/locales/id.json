@@ -210,6 +210,21 @@
       "streamError": "Kesalahan perekaman: {error}",
       "customNotSupported": "Perekaman tidak didukung untuk stream kustom.",
       "orphanFound": "Ditemukan {count} rekaman tidak lengkap"
+    },
+    "hardwareAcceleration": {
+      "title": "Akselerasi Perangkat Keras (Eksperimental)",
+      "description": "Gunakan rendering GPU (DMA-BUF) di Linux untuk meningkatkan performa pada layar 4K dan HiDPI. Otomatis kembali jika gagal saat memulai.",
+      "envOverrideHint": "Dikendalikan secara eksternal oleh variabel lingkungan WEBKIT_DISABLE_DMABUF_RENDERER.",
+      "restartNotice": "Mulai ulang Multistream untuk menerapkan perubahan grafis ini.",
+      "restartButton": "Mulai ulang sekarang",
+      "manualRestartNotice": "Pengaturan disimpan. Silakan tutup dan buka kembali Multistream secara manual untuk menerapkannya.",
+      "saveError": "Gagal menyimpan pengaturan grafis.",
+      "confirmTitle": "Konfirmasi Akselerasi Perangkat Keras",
+      "confirmDescription": "Akselerasi perangkat keras GPU kini aktif. Pertahankan pengaturan ini jika tampilan normal, atau akan otomatis kembali dan mulai ulang dalam {seconds} dtk.",
+      "keepButton": "Tetap Aktifkan",
+      "revertButton": "Kembalikan & Mulai Ulang",
+      "confirmedToast": "Akselerasi perangkat keras dikonfirmasi dan disimpan",
+      "autoRevertedToast": "Akselerasi perangkat keras dinonaktifkan secara otomatis agar Multistream tetap stabil."
     }
   },
   "share": {

@@ -9,7 +9,7 @@ fn main() {
     }));
 
     #[cfg(target_os = "linux")]
-    std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+    app_lib::linux_graphics::apply_startup_policy();
 
     app_lib::run();
 }

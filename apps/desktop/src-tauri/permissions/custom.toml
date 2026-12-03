@@ -50,5 +50,10 @@ commands.allow = [
     "youtube_resolve_live_id",
     "youtube_check_channels_status",
     "youtube_search_channels",
-    "check_network_connectivity"
+    "check_network_connectivity",
+    "linux_get_graphics_status",
+    "linux_set_hardware_acceleration",
+    "linux_confirm_hardware_acceleration",
+    "linux_acknowledge_graphics_revert",
+    "linux_restart_app"
 ]

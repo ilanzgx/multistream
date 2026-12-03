@@ -210,6 +210,21 @@
       "streamError": "Recording error: {error}",
       "customNotSupported": "Recording is not supported for custom streams.",
       "orphanFound": "Found {count} incomplete recording(s)"
+    },
+    "hardwareAcceleration": {
+      "title": "Hardware Acceleration (Experimental)",
+      "description": "Use GPU rendering (DMA-BUF) on Linux to improve performance on 4K and HiDPI displays. Automatically reverts if startup fails.",
+      "envOverrideHint": "Controlled externally by the WEBKIT_DISABLE_DMABUF_RENDERER environment variable.",
+      "restartNotice": "Restart Multistream to apply this graphics change.",
+      "restartButton": "Restart now",
+      "manualRestartNotice": "Setting saved. Please close and reopen Multistream manually to apply it.",
+      "saveError": "Failed to save graphics setting.",
+      "confirmTitle": "Confirm Hardware Acceleration",
+      "confirmDescription": "GPU hardware acceleration is now active. Keep this setting if everything renders normally, or it will automatically revert and restart in {seconds}s.",
+      "keepButton": "Keep Enabled",
+      "revertButton": "Revert & Restart",
+      "confirmedToast": "Hardware acceleration confirmed and saved",
+      "autoRevertedToast": "Hardware acceleration was automatically disabled to keep Multistream stable."
     }
   },
   "share": {

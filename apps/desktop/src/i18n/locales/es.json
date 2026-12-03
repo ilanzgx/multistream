@@ -210,6 +210,21 @@
       "streamError": "Error de grabación: {error}",
       "customNotSupported": "La grabación no es compatible con streams personalizados.",
       "orphanFound": "Se encontró(aron) {count} grabación(es) incompleta(s)"
+    },
+    "hardwareAcceleration": {
+      "title": "Aceleración por Hardware (Experimental)",
+      "description": "Usa renderizado por GPU (DMA-BUF) en Linux para mejorar el rendimiento en pantallas 4K y HiDPI. Se revierte automáticamente si falla al iniciar.",
+      "envOverrideHint": "Controlado externamente por la variable de entorno WEBKIT_DISABLE_DMABUF_RENDERER.",
+      "restartNotice": "Reinicia Multistream para aplicar este cambio gráfico.",
+      "restartButton": "Reiniciar ahora",
+      "manualRestartNotice": "Configuración guardada. Cierra y vuelve a abrir Multistream manualmente para aplicarla.",
+      "saveError": "No se pudo guardar la configuración gráfica.",
+      "confirmTitle": "Confirmar Aceleración por Hardware",
+      "confirmDescription": "La aceleración por GPU está activa. Mantén esta opción si todo se ve correctamente, o se revertirá y reiniciará automáticamente en {seconds}s.",
+      "keepButton": "Mantener activada",
+      "revertButton": "Revertir y reiniciar",
+      "confirmedToast": "Aceleración por hardware confirmada y guardada",
+      "autoRevertedToast": "La aceleración por hardware se desactivó automáticamente para mantener la estabilidad de Multistream."
     }
   },
   "share": {

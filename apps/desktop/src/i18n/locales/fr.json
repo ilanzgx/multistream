@@ -210,6 +210,21 @@
       "streamError": "Erreur d'enregistrement : {error}",
       "customNotSupported": "L'enregistrement n'est pas pris en charge pour les flux personnalisés.",
       "orphanFound": "{count} enregistrement(s) incomplet(s) trouvé(s)"
+    },
+    "hardwareAcceleration": {
+      "title": "Accélération matérielle (Expérimental)",
+      "description": "Utilise le rendu GPU (DMA-BUF) sur Linux pour améliorer les performances sur les écrans 4K et HiDPI. Revient automatiquement en arrière en cas d'échec au démarrage.",
+      "envOverrideHint": "Contrôlé en externe par la variable d'environnement WEBKIT_DISABLE_DMABUF_RENDERER.",
+      "restartNotice": "Redémarrez Multistream pour appliquer ce changement graphique.",
+      "restartButton": "Redémarrer",
+      "manualRestartNotice": "Paramètre enregistré. Veuillez fermer et rouvrir Multistream manuellement pour l'appliquer.",
+      "saveError": "Échec de l'enregistrement du paramètre graphique.",
+      "confirmTitle": "Confirmer l'accélération matérielle",
+      "confirmDescription": "L'accélération matérielle GPU est active. Conservez ce paramètre si l'affichage est normal, sinon il sera annulé et l'application redémarrera dans {seconds}s.",
+      "keepButton": "Conserver",
+      "revertButton": "Annuler et redémarrer",
+      "confirmedToast": "Accélération matérielle confirmée et enregistrée",
+      "autoRevertedToast": "L'accélération matérielle a été désactivée automatiquement pour préserver la stabilité de Multistream."
     }
   },
   "share": {

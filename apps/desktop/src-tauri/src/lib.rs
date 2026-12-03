@@ -3,6 +3,7 @@ use tauri::tray::TrayIconBuilder;
 use tauri::window::Color;
 use tauri::{Emitter, Manager};
 
+pub mod linux_graphics;
 mod models;
 
 mod notifications;
@@ -76,6 +77,7 @@ async fn splashscreen_ready(app: tauri::AppHandle) -> Result<(), String> {
 #[tauri::command]
 async fn close_splashscreen(app: tauri::AppHandle) -> Result<(), String> {
     SPLASH_DISMISSED.store(true, Ordering::Relaxed);
+    linux_graphics::mark_boot_healthy();
     if let Some(splash) = app.get_webview_window("splashscreen") {
         let _ = splash.close();
     }
@@ -119,6 +121,15 @@ pub fn run() {
                 }
             }
         }));
+    }
+
+    #[cfg(debug_assertions)]
+    {
+        builder = builder.plugin(
+            tauri_plugin_mcp_bridge::Builder::new()
+                .bind_address("127.0.0.1")
+                .build(),
+        );
     }
 
     // 3. Chain the remaining cross-platform plugins and bind IPC commands
@@ -180,6 +191,11 @@ pub fn run() {
             youtube_check_channels_status,
             youtube_search_channels,
             check_network_connectivity,
+            linux_graphics::linux_get_graphics_status,
+            linux_graphics::linux_set_hardware_acceleration,
+            linux_graphics::linux_confirm_hardware_acceleration,
+            linux_graphics::linux_acknowledge_graphics_revert,
+            linux_graphics::linux_restart_app,
         ])
         .setup(move |app| {
             network::start_network_monitor(app.handle().clone());
@@ -441,6 +457,11 @@ pub fn run() {
                 }
             }
         })
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|_app_handle, event| {
+            if let tauri::RunEvent::Exit = event {
+                linux_graphics::release_instance_lock();
+            }
+        });
 }

@@ -210,6 +210,21 @@
       "streamError": "Aufnahmefehler: {error}",
       "customNotSupported": "Aufnahme wird für benutzerdefinierte Streams nicht unterstützt.",
       "orphanFound": "{count} unvollständige Aufnahme(n) gefunden"
+    },
+    "hardwareAcceleration": {
+      "title": "Hardwarebeschleunigung (Experimentell)",
+      "description": "Nutzt GPU-Rendering (DMA-BUF) unter Linux für bessere Leistung auf 4K- und HiDPI-Displays. Wird bei Startproblemen automatisch zurückgesetzt.",
+      "envOverrideHint": "Extern gesteuert durch die Umgebungsvariable WEBKIT_DISABLE_DMABUF_RENDERER.",
+      "restartNotice": "Starte Multistream neu, um diese Grafikänderung anzuwenden.",
+      "restartButton": "Jetzt neu starten",
+      "manualRestartNotice": "Einstellung gespeichert. Bitte schließe und öffne Multistream manuell, um sie anzuwenden.",
+      "saveError": "Grafikeinstellung konnte nicht gespeichert werden.",
+      "confirmTitle": "Hardwarebeschleunigung bestätigen",
+      "confirmDescription": "Die GPU-Hardwarebeschleunigung ist aktiv. Behalte diese Einstellung bei, wenn alles normal dargestellt wird, sonst wird sie in {seconds}s automatisch zurückgesetzt und neu gestartet.",
+      "keepButton": "Aktiviert lassen",
+      "revertButton": "Zurücksetzen & neu starten",
+      "confirmedToast": "Hardwarebeschleunigung bestätigt und gespeichert",
+      "autoRevertedToast": "Die Hardwarebeschleunigung wurde automatisch deaktiviert, um Multistream stabil zu halten."
     }
   },
   "share": {

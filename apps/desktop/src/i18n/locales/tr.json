@@ -210,6 +210,21 @@
       "streamError": "Kayıt hatası: {error}",
       "customNotSupported": "Özel yayınlar için kayıt desteklenmez.",
       "orphanFound": "{count} eksik kayıt bulundu"
+    },
+    "hardwareAcceleration": {
+      "title": "Donanım Hızlandırma (Deneysel)",
+      "description": "4K ve HiDPI ekranlarda performansı artırmak için Linux'ta GPU işlemeyi (DMA-BUF) kullanır. Başlatma başarısız olursa otomatik olarak geri alınır.",
+      "envOverrideHint": "WEBKIT_DISABLE_DMABUF_RENDERER ortam değişkeni tarafından harici olarak kontrol ediliyor.",
+      "restartNotice": "Bu grafik değişikliğini uygulamak için Multistream'i yeniden başlatın.",
+      "restartButton": "Şimdi yeniden başlat",
+      "manualRestartNotice": "Ayar kaydedildi. Uygulamak için lütfen Multistream'i manuel olarak kapatıp yeniden açın.",
+      "saveError": "Grafik ayarı kaydedilemedi.",
+      "confirmTitle": "Donanım Hızlandırmayı Onayla",
+      "confirmDescription": "GPU donanım hızlandırma artık etkin. Her şey normal görünüyorsa bu ayarı koruyun, aksi halde {seconds} sn içinde otomatik olarak geri alınıp yeniden başlatılacak.",
+      "keepButton": "Etkin Bırak",
+      "revertButton": "Geri Al ve Yeniden Başlat",
+      "confirmedToast": "Donanım hızlandırma onaylandı ve kaydedildi",
+      "autoRevertedToast": "Multistream'in kararlı kalması için donanım hızlandırma otomatik olarak devre dışı bırakıldı."
     }
   },
   "share": {
