@@ -138,7 +138,11 @@
       "connections": "कनेक्शन",
       "resources": "ट्रांसक्रिप्शन",
       "recording": "रिकॉर्डिंग",
-      "about": "परिचय"
+      "about": "परिचय",
+      "alwaysShowTitle": "टैब बार हमेशा दिखाएं",
+      "alwaysShowDescription": "केवल एक टैब खुला होने पर भी टैब बार को दृश्यमान रखें",
+      "backgroundAudioTitle": "बैकग्राउंड टैब ऑडियो",
+      "backgroundAudioDescription": "दूसरे टैब पर स्विच करने पर स्ट्रीम का ऑडियो चालू रखें"
     },
     "about": {
       "title": "Multistream के बारे में",
@@ -553,5 +557,19 @@
     "immersive": {
       "toastEnabled": "इमर्सिव मोड सक्षम — स्क्रीन के किनारों पर होवर करें या बाहर निकलने के लिए Esc दबाएं (फुलस्क्रीन के लिए F11)"
     }
+  },
+  "tabs": {
+    "barLabel": "स्ट्रीम टैब्स",
+    "newTab": "नया टैब",
+    "newTabTooltip": "नया टैब (Ctrl+T)",
+    "closeTab": "टैब बंद करें",
+    "renamePlaceholder": "टैब का नाम...",
+    "maxTabs": "अधिकतम {max} टैब की सीमा पूरी हो गई",
+    "switchedToExisting": "{channel} वाले टैब पर स्विच किया गया",
+    "dropToNewTab": "नया टैब",
+    "recordingIndicator": "इस टैब में रिकॉर्डिंग सक्रिय है",
+    "closeRecordingTitle": "सक्रिय रिकॉर्डिंग वाला टैब बंद करें?",
+    "closeRecordingDescription": "इस टैब में एक या अधिक स्ट्रीम वर्तमान में रिकॉर्ड की जा रही हैं। टैब बंद करने से वे रिकॉर्डिंग रुक और समाप्त हो जाएंगी।",
+    "closeRecordingConfirm": "रोकें और टैब बंद करें"
   }
 }

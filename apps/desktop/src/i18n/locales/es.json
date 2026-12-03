@@ -138,7 +138,11 @@
       "connections": "Conexiones",
       "resources": "Transcripción",
       "recording": "Grabación",
-      "about": "Acerca de"
+      "about": "Acerca de",
+      "alwaysShowTitle": "Mostrar Siempre la Barra de Pestañas",
+      "alwaysShowDescription": "Mantiene visible la barra de pestañas incluso cuando solo hay una pestaña abierta",
+      "backgroundAudioTitle": "Audio en Pestañas Inactivas",
+      "backgroundAudioDescription": "Mantiene el sonido de las transmisiones activo al cambiar a otra pestaña"
     },
     "about": {
       "title": "Acerca de Multistream",
@@ -553,5 +557,19 @@
     "immersive": {
       "toastEnabled": "Modo inmersivo activado — acerca el cursor a los bordes o presiona Esc para salir (F11 para Pantalla Completa)"
     }
+  },
+  "tabs": {
+    "barLabel": "Pestañas de transmisiones",
+    "newTab": "Nueva Pestaña",
+    "newTabTooltip": "Nueva Pestaña (Ctrl+T)",
+    "closeTab": "Cerrar pestaña",
+    "renamePlaceholder": "Nombre de la pestaña...",
+    "maxTabs": "Se alcanzó el máximo de {max} pestañas",
+    "switchedToExisting": "Cambiado a la pestaña con {channel}",
+    "dropToNewTab": "Nueva pestaña",
+    "recordingIndicator": "Grabación activa en esta pestaña",
+    "closeRecordingTitle": "¿Cerrar pestaña con grabación activa?",
+    "closeRecordingDescription": "Una o más transmisiones en esta pestaña se están grabando. Cerrar la pestaña detendrá y finalizará esas grabaciones.",
+    "closeRecordingConfirm": "Detener y Cerrar Pestaña"
   }
 }

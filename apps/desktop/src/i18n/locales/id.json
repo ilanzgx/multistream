@@ -138,7 +138,11 @@
       "connections": "Koneksi",
       "resources": "Transkripsi",
       "recording": "Perekaman",
-      "about": "Tentang"
+      "about": "Tentang",
+      "alwaysShowTitle": "Selalu Tampilkan Bilah Tab",
+      "alwaysShowDescription": "Tetap tampilkan bilah tab meskipun hanya ada satu tab yang terbuka",
+      "backgroundAudioTitle": "Audio Tab Latar Belakang",
+      "backgroundAudioDescription": "Biarkan suara siaran tetap aktif saat beralih ke tab lain"
     },
     "about": {
       "title": "Tentang Multistream",
@@ -553,5 +557,19 @@
     "immersive": {
       "toastEnabled": "Mode imersif diaktifkan — arahkan kursor ke tepi layar atau tekan Esc untuk keluar (F11 untuk Layar Penuh)"
     }
+  },
+  "tabs": {
+    "barLabel": "Tab siaran",
+    "newTab": "Tab Baru",
+    "newTabTooltip": "Tab Baru (Ctrl+T)",
+    "closeTab": "Tutup tab",
+    "renamePlaceholder": "Nama tab...",
+    "maxTabs": "Batas maksimum {max} tab tercapai",
+    "switchedToExisting": "Beralih ke tab dengan {channel}",
+    "dropToNewTab": "Tab baru",
+    "recordingIndicator": "Perekaman aktif di tab ini",
+    "closeRecordingTitle": "Tutup tab dengan perekaman aktif?",
+    "closeRecordingDescription": "Satu atau lebih siaran di tab ini sedang direkam. Menutup tab akan menghentikan dan menyelesaikan rekaman tersebut.",
+    "closeRecordingConfirm": "Hentikan & Tutup Tab"
   }
 }

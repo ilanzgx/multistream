@@ -138,7 +138,11 @@
       "connections": "Bağlantılar",
       "resources": "Deşifre",
       "recording": "Kayıt",
-      "about": "Hakkında"
+      "about": "Hakkında",
+      "alwaysShowTitle": "Sekme Çubuğunu Her Zaman Göster",
+      "alwaysShowDescription": "Yalnızca bir sekme açıkken bile sekme çubuğunu görünür tutar",
+      "backgroundAudioTitle": "Arka Plan Sekme Sesi",
+      "backgroundAudioDescription": "Başka bir sekmeye geçildiğinde yayınların sesini açık tutar"
     },
     "about": {
       "title": "Multistream Hakkında",
@@ -553,5 +557,19 @@
     "immersive": {
       "toastEnabled": "Sürükleyici mod etkinleştirildi — kenarlara gelin veya çıkmak için Esc tuşuna basın (Tam ekran için F11)"
     }
+  },
+  "tabs": {
+    "barLabel": "Yayın sekmeleri",
+    "newTab": "Yeni Sekme",
+    "newTabTooltip": "Yeni Sekme (Ctrl+T)",
+    "closeTab": "Sekmeyi kapat",
+    "renamePlaceholder": "Sekme adı...",
+    "maxTabs": "Maksimum {max} sekme sınırına ulaşıldı",
+    "switchedToExisting": "{channel} yayınının bulunduğu sekmeye geçildi",
+    "dropToNewTab": "Yeni sekme",
+    "recordingIndicator": "Bu sekmede kayıt aktif",
+    "closeRecordingTitle": "Aktif kaydı olan sekme kapatılsın mı?",
+    "closeRecordingDescription": "Bu sekmedeki bir veya daha fazla yayın şu anda kaydediliyor. Sekmeyi kapatmak bu kayıtları durdurup sonlandıracaktır.",
+    "closeRecordingConfirm": "Durdur ve Sekmeyi Kapat"
   }
 }

@@ -138,7 +138,11 @@
       "connections": "Connections",
       "resources": "Transcription",
       "recording": "Recording",
-      "about": "About"
+      "about": "About",
+      "alwaysShowTitle": "Always Show Tab Bar",
+      "alwaysShowDescription": "Keep the workspace tab bar visible even when only one tab is open",
+      "backgroundAudioTitle": "Background Tab Audio",
+      "backgroundAudioDescription": "Keep streams unmuted when switching to another tab"
     },
     "about": {
       "title": "About Multistream",
@@ -553,5 +557,19 @@
     "immersive": {
       "toastEnabled": "Immersive mode enabled — hover screen edges or press Esc to exit (F11 for Fullscreen)"
     }
+  },
+  "tabs": {
+    "barLabel": "Stream tabs",
+    "newTab": "New Tab",
+    "newTabTooltip": "New Tab (Ctrl+T)",
+    "closeTab": "Close tab",
+    "renamePlaceholder": "Tab name...",
+    "maxTabs": "Maximum of {max} tabs reached",
+    "switchedToExisting": "Switched to the tab with {channel}",
+    "dropToNewTab": "New tab",
+    "recordingIndicator": "Recording active in this tab",
+    "closeRecordingTitle": "Close tab with active recording?",
+    "closeRecordingDescription": "One or more streams in this tab are currently being recorded. Closing the tab will stop and finalize those recordings.",
+    "closeRecordingConfirm": "Stop & Close Tab"
   }
 }

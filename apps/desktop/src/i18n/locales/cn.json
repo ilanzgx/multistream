@@ -138,7 +138,11 @@
       "connections": "连接",
       "resources": "转录",
       "recording": "录制",
-      "about": "关于"
+      "about": "关于",
+      "alwaysShowTitle": "始终显示标签栏",
+      "alwaysShowDescription": "即使只打开一个标签页也保持标签栏可见",
+      "backgroundAudioTitle": "后台标签页音频",
+      "backgroundAudioDescription": "切换到其他标签页时保持直播音频播放"
     },
     "about": {
       "title": "关于 Multistream",
@@ -553,5 +557,19 @@
     "immersive": {
       "toastEnabled": "沉浸模式已启用 — 将鼠标悬停在屏幕边缘或按 Esc 退出（按 F11 进入全屏）"
     }
+  },
+  "tabs": {
+    "barLabel": "直播标签页",
+    "newTab": "新标签页",
+    "newTabTooltip": "新标签页 (Ctrl+T)",
+    "closeTab": "关闭标签页",
+    "renamePlaceholder": "标签页名称...",
+    "maxTabs": "已达到最多 {max} 个标签页的上限",
+    "switchedToExisting": "已切换到包含 {channel} 的标签页",
+    "dropToNewTab": "新标签页",
+    "recordingIndicator": "此标签页正在录制",
+    "closeRecordingTitle": "关闭正在录制的标签页？",
+    "closeRecordingDescription": "此标签页中有一个或多个直播正在录制。关闭标签页将停止并保存这些录制。",
+    "closeRecordingConfirm": "停止并关闭标签页"
   }
 }
