@@ -7,6 +7,7 @@
   var trackedElements = new Set();
   var trackedContexts = new Set();
   var suspendedContexts = new WeakSet();
+  var watchedFrames = new WeakSet();
   var observer = null;
 
   var mutedDesc = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "muted");
@@ -125,6 +126,24 @@
     return origPlay.apply(this, arguments);
   };
 
+  function trackAudioContext(ctx) {
+    trackedContexts.add(ctx);
+    ctx.addEventListener("statechange", function () {
+      if (ctx.state === "closed") {
+        trackedContexts.delete(ctx);
+        return;
+      }
+      if (isBgMuted && !window.__isGraveyard && ctx.state === "running") {
+        suspendedContexts.add(ctx);
+        ctx.suspend().catch(function () {});
+      }
+    });
+    if (isBgMuted && !window.__isGraveyard && ctx.state === "running") {
+      suspendedContexts.add(ctx);
+      ctx.suspend().catch(function () {});
+    }
+  }
+
   function wrapAudioContext(propName) {
     var NativeAC = window[propName];
     if (!NativeAC || NativeAC.__msTabAudioWrapped) return;
@@ -133,11 +152,7 @@
         NativeAC,
         [null].concat(Array.prototype.slice.call(arguments))
       ))();
-      trackedContexts.add(ctx);
-      if (isBgMuted && !window.__isGraveyard && ctx.state === "running") {
-        suspendedContexts.add(ctx);
-        ctx.suspend().catch(function () {});
-      }
+      trackAudioContext(ctx);
       return ctx;
     }
     WrappedAC.prototype = NativeAC.prototype;
@@ -191,18 +206,33 @@
     resumeAudioContexts();
   }
 
+  function postMuteToFrame(frame, shouldMute) {
+    try {
+      if (frame && frame.contentWindow) {
+        frame.contentWindow.postMessage(
+          { type: "MULTISTREAM_TAB_AUDIO", backgroundMuted: shouldMute },
+          "*"
+        );
+      }
+    } catch (_err) {
+      // ignore cross-origin access errors
+    }
+  }
+
+  function watchNestedFrame(frame) {
+    if (!frame || frame.tagName !== "IFRAME" || watchedFrames.has(frame)) return;
+    watchedFrames.add(frame);
+    frame.addEventListener("load", function () {
+      if (!window.__isGraveyard) {
+        postMuteToFrame(frame, isBgMuted);
+      }
+    });
+  }
+
   function forwardToNestedFrames(shouldMute) {
     document.querySelectorAll("iframe").forEach(function (frame) {
-      try {
-        if (frame.contentWindow) {
-          frame.contentWindow.postMessage(
-            { type: "MULTISTREAM_TAB_AUDIO", backgroundMuted: shouldMute },
-            "*"
-          );
-        }
-      } catch (_err) {
-        // ignore cross-origin access errors
-      }
+      watchNestedFrame(frame);
+      postMuteToFrame(frame, shouldMute);
     });
   }
 
@@ -223,7 +253,17 @@
       mutations.forEach(function (m) {
         m.addedNodes.forEach(function (n) {
           if (n.tagName === "VIDEO" || n.tagName === "AUDIO") applyMute(n);
-          if (n.querySelectorAll) n.querySelectorAll("video, audio").forEach(applyMute);
+          if (n.tagName === "IFRAME") {
+            watchNestedFrame(n);
+            postMuteToFrame(n, isBgMuted);
+          }
+          if (n.querySelectorAll) {
+            n.querySelectorAll("video, audio").forEach(applyMute);
+            n.querySelectorAll("iframe").forEach(function (frame) {
+              watchNestedFrame(frame);
+              postMuteToFrame(frame, isBgMuted);
+            });
+          }
         });
       });
     });

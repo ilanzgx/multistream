@@ -130,6 +130,11 @@ const commitRename = () => {
   editingName.value = "";
 };
 
+const handleRenameEnter = (e: KeyboardEvent) => {
+  if (e.isComposing) return;
+  commitRename();
+};
+
 const cancelRename = () => {
   editingTabId.value = null;
   editingName.value = "";
@@ -245,8 +250,8 @@ onUnmounted(() => {
         @click="switchTab(tab.id)"
         @dblclick.stop="startRename(tab)"
         @auxclick.middle.prevent="requestCloseTab(tab.id)"
-        @keydown.enter="switchTab(tab.id)"
-        @keydown.space.prevent="switchTab(tab.id)"
+        @keydown.enter.self="switchTab(tab.id)"
+        @keydown.space.self.prevent="switchTab(tab.id)"
         @dragstart="onTabDragStart(index, $event)"
         @dragover="onTabDragOver(index, $event)"
         @drop="onTabDrop(index, $event)"
@@ -288,7 +293,7 @@ onUnmounted(() => {
           :placeholder="t('tabs.renamePlaceholder')"
           class="w-24 bg-[#0f1115] border border-[#3a3f4b] rounded px-1 py-0 text-xs text-white focus:outline-none focus:border-white/40"
           @click.stop
-          @keydown.enter.stop="commitRename"
+          @keydown.enter.stop="handleRenameEnter"
           @keydown.escape.stop="cancelRename"
           @blur="commitRename"
         />

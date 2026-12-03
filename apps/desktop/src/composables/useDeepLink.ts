@@ -2,7 +2,7 @@ import { onMounted, onUnmounted } from "vue";
 import { onOpenUrl, getCurrent } from "@tauri-apps/plugin-deep-link";
 import { invoke } from "@tauri-apps/api/core";
 import { useStreams } from "./useStreams";
-import { useTabs } from "./useTabs";
+import { useTabs, MAX_TABS } from "./useTabs";
 import { useLiveStatus } from "./useLiveStatus";
 import { parseUrlOptions } from "../lib/parseUrlOptions";
 import { resolveStream } from "../lib/streamResolver";
@@ -11,7 +11,7 @@ import { i18n } from "../i18n";
 
 export function useDeepLink() {
   const { streams, addStream, clearStreams } = useStreams();
-  const { createTab } = useTabs();
+  const { createTab, switchTab, closeTab, getTabById } = useTabs();
   const { getStatus } = useLiveStatus();
   let unlisten: (() => void) | null = null;
   let isUnmounted = false;
@@ -26,12 +26,15 @@ export function useDeepLink() {
           const parsedStreams = parseUrlOptions(url.search);
           if (parsedStreams && parsedStreams.length > 0) {
             const isAppend = url.host === "add" || url.searchParams.get("mode") === "append";
+            let openedTabId: string | null = null;
             if (!isAppend) {
               if ((streams?.value?.length ?? 0) > 0) {
                 const opened = createTab({ switchTo: true });
                 if (!opened) {
-                  clearStreams();
+                  toast.warning(i18n.global.t("tabs.maxTabs", { max: MAX_TABS }));
+                  continue;
                 }
+                openedTabId = opened.id;
               } else {
                 clearStreams();
               }
@@ -48,6 +51,9 @@ export function useDeepLink() {
               for (const s of parsedStreams) {
                 const resolved = await resolveStream(s, getStatus);
                 if (resolved) {
+                  if (openedTabId) {
+                    switchTab(openedTabId);
+                  }
                   addStream(
                     resolved.channel,
                     resolved.platform,
@@ -63,6 +69,14 @@ export function useDeepLink() {
             } finally {
               if (hasYoutube) {
                 toast.dismiss("yt-detecting");
+              }
+            }
+            if (openedTabId) {
+              const createdTab = getTabById(openedTabId);
+              if (createdTab && createdTab.streams.length === 0) {
+                closeTab(openedTabId);
+              } else {
+                switchTab(openedTabId);
               }
             }
             if (addedCount > 0) {
