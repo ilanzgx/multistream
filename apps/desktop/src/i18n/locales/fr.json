@@ -213,7 +213,8 @@
       "streamEnded": "Le flux est terminé. Sauvegarde de l'enregistrement...",
       "streamError": "Erreur d'enregistrement : {error}",
       "customNotSupported": "L'enregistrement n'est pas pris en charge pour les flux personnalisés.",
-      "orphanFound": "{count} enregistrement(s) incomplet(s) trouvé(s)"
+      "orphanFound": "{count} enregistrement(s) incomplet(s) trouvé(s)",
+      "cancelled": "Enregistrement annulé avant la capture de la vidéo."
     },
     "hardwareAcceleration": {
       "title": "Accélération matérielle (Expérimental)",

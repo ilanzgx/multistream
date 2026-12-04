@@ -40,6 +40,23 @@ const downloadDependenciesProgress = ref(0);
 const downloadDependenciesStep = ref("");
 
 let tickerHandle: ReturnType<typeof setInterval> | null = null;
+let listenerGeneration = 0;
+let activeUnlisteners: (() => void)[] = [];
+
+function cleanupListeners() {
+  listenerGeneration++;
+  const fns = activeUnlisteners;
+  activeUnlisteners = [];
+  for (const unlisten of fns) {
+    unlisten();
+  }
+}
+
+if (import.meta.hot) {
+  import.meta.hot.dispose(() => {
+    cleanupListeners();
+  });
+}
 
 function ensureTicker() {
   if (tickerHandle !== null) return;
@@ -61,6 +78,7 @@ function stopTickerIfIdle() {
 }
 
 export function __test_resetState() {
+  cleanupListeners();
   recordings.clear();
   orphans.value = [];
   orphanScanRequest++;
@@ -78,7 +96,20 @@ export function __test_resetState() {
 const _useRecording = () => {
   const { t } = useI18n();
 
-  const unlisten1 = listen<{ streamId: string; channel: string; platform: string }>(
+  cleanupListeners();
+  const currentGeneration = listenerGeneration;
+
+  function registerListener<T>(event: string, handler: (event: { payload: T }) => void) {
+    void listen<T>(event, handler).then((unlisten) => {
+      if (currentGeneration !== listenerGeneration) {
+        unlisten();
+        return;
+      }
+      activeUnlisteners.push(unlisten);
+    });
+  }
+
+  registerListener<{ streamId: string; channel: string; platform: string }>(
     "recording:started",
     ({ payload }) => {
       const entry = recordings.get(payload.streamId);
@@ -101,12 +132,12 @@ const _useRecording = () => {
     }
   );
 
-  const unlisten2 = listen<{ streamId: string }>("recording:stopping", ({ payload }) => {
+  registerListener<{ streamId: string }>("recording:stopping", ({ payload }) => {
     const entry = recordings.get(payload.streamId);
     if (entry) entry.status = "stopping";
   });
 
-  const unlisten3 = listen<{ streamId: string }>("recording:remux-started", ({ payload }) => {
+  registerListener<{ streamId: string }>("recording:remux-started", ({ payload }) => {
     let channelName = payload.streamId;
     const entry = recordings.get(payload.streamId);
     if (entry) {
@@ -134,7 +165,7 @@ const _useRecording = () => {
     );
   });
 
-  const unlisten4 = listen<{ streamId: string }>("recording:remux-finished", ({ payload }) => {
+  registerListener<{ streamId: string }>("recording:remux-finished", ({ payload }) => {
     let channelName = payload.streamId;
     const entry = recordings.get(payload.streamId);
     if (entry) {
@@ -161,8 +192,9 @@ const _useRecording = () => {
 
     toast.dismiss(`remux-${payload.streamId}`);
     toast.success(t("settings.recording.saved"), {
+      id: `saved-${payload.streamId}`,
       duration: 6000,
-      description: `${channelName} — ${sizeDesc}`,
+      description: sizeDesc ? `${channelName} — ${sizeDesc}` : channelName,
       action: {
         label: t("settings.recording.openFolder"),
         onClick: () => {
@@ -175,44 +207,42 @@ const _useRecording = () => {
     });
   });
 
-  const unlisten5 = listen<{ streamId: string; error: string }>(
-    "recording:remux-failed",
-    ({ payload }) => {
-      let channelName = payload.streamId;
-      const entry = recordings.get(payload.streamId);
-      if (entry) {
-        channelName = entry.channel;
-        recordings.delete(payload.streamId);
-      } else {
-        const orphan = orphans.value.find((o) => o.id === payload.streamId);
-        orphanScanVersion++;
-        if (orphan) {
-          orphan.isRecovering = false;
-          channelName = orphan.channel;
-        }
+  registerListener<{ streamId: string; error: string }>("recording:remux-failed", ({ payload }) => {
+    let channelName = payload.streamId;
+    const entry = recordings.get(payload.streamId);
+    if (entry) {
+      channelName = entry.channel;
+      recordings.delete(payload.streamId);
+    } else {
+      const orphan = orphans.value.find((o) => o.id === payload.streamId);
+      orphanScanVersion++;
+      if (orphan) {
+        orphan.isRecovering = false;
+        channelName = orphan.channel;
       }
-
-      remuxProgressMap.delete(payload.streamId);
-      stopTickerIfIdle();
-      toast.dismiss(`remux-${payload.streamId}`);
-      toast.warning(t("settings.recording.remuxFailed"), {
-        duration: 8000,
-        description: `${channelName} — ${payload.error || "Unknown error"}`,
-        action: {
-          label: t("settings.recording.openFolder"),
-          onClick: () => {
-            const { recordingPath } = usePreferences();
-            invoke("open_recording_folder", {
-              streamId: payload.streamId,
-              outputDir: recordingPath.value || null,
-            });
-          },
-        },
-      });
     }
-  );
 
-  const unlistenRemuxProgress = listen<{ streamId: string; bytes: number; totalBytes: number }>(
+    remuxProgressMap.delete(payload.streamId);
+    stopTickerIfIdle();
+    toast.dismiss(`remux-${payload.streamId}`);
+    toast.warning(t("settings.recording.remuxFailed"), {
+      id: `remux-failed-${payload.streamId}`,
+      duration: 8000,
+      description: `${channelName} — ${payload.error || "Unknown error"}`,
+      action: {
+        label: t("settings.recording.openFolder"),
+        onClick: () => {
+          const { recordingPath } = usePreferences();
+          invoke("open_recording_folder", {
+            streamId: payload.streamId,
+            outputDir: recordingPath.value || null,
+          });
+        },
+      },
+    });
+  });
+
+  registerListener<{ streamId: string; bytes: number; totalBytes: number }>(
     "recording:remux-progress",
     ({ payload }) => {
       remuxProgressMap.set(payload.streamId, {
@@ -222,7 +252,7 @@ const _useRecording = () => {
     }
   );
 
-  const unlisten6 = listen<{ streamId: string; channel: string }>(
+  registerListener<{ streamId: string; channel: string }>(
     "recording:stream-ended",
     ({ payload }) => {
       const entry = recordings.get(payload.streamId);
@@ -231,29 +261,34 @@ const _useRecording = () => {
     }
   );
 
-  const unlisten7 = listen<{ streamId: string; error: string }>(
-    "recording:error",
-    ({ payload }) => {
-      const entry = recordings.get(payload.streamId);
-      if (entry) {
-        recordings.delete(payload.streamId);
-      }
-      stopTickerIfIdle();
-      toast.error(t("settings.recording.streamError", { error: payload.error }));
-    }
-  );
+  registerListener<{ streamId: string }>("recording:cancelled", ({ payload }) => {
+    recordings.delete(payload.streamId);
+    remuxProgressMap.delete(payload.streamId);
+    stopTickerIfIdle();
+    toast.dismiss(`stop-${payload.streamId}`);
+    toast.info(t("settings.recording.cancelled"), {
+      id: `cancelled-${payload.streamId}`,
+    });
+  });
 
-  const unlisten8 = listen<{ orphans: OrphanRecording[] }>(
-    "recording:orphans-found",
-    ({ payload }) => {
-      orphans.value = payload.orphans;
-      toast.info(t("settings.recording.orphanFound", { count: payload.orphans.length }), {
-        duration: Infinity,
-      });
+  registerListener<{ streamId: string; error: string }>("recording:error", ({ payload }) => {
+    const entry = recordings.get(payload.streamId);
+    if (entry) {
+      recordings.delete(payload.streamId);
     }
-  );
+    stopTickerIfIdle();
+    toast.dismiss(`stop-${payload.streamId}`);
+    toast.error(t("settings.recording.streamError", { error: payload.error }));
+  });
 
-  const unlisten9 = listen<{ step: string; progress: number }>(
+  registerListener<{ orphans: OrphanRecording[] }>("recording:orphans-found", ({ payload }) => {
+    orphans.value = payload.orphans;
+    toast.info(t("settings.recording.orphanFound", { count: payload.orphans.length }), {
+      duration: Infinity,
+    });
+  });
+
+  registerListener<{ step: string; progress: number }>(
     "recording-install-progress",
     ({ payload }) => {
       downloadDependenciesStep.value = payload.step;
@@ -261,17 +296,10 @@ const _useRecording = () => {
     }
   );
 
-  onScopeDispose(async () => {
-    (await unlisten1)();
-    (await unlisten2)();
-    (await unlisten3)();
-    (await unlisten4)();
-    (await unlisten5)();
-    (await unlisten6)();
-    (await unlisten7)();
-    (await unlisten8)();
-    (await unlisten9)();
-    (await unlistenRemuxProgress)();
+  onScopeDispose(() => {
+    if (currentGeneration === listenerGeneration) {
+      cleanupListeners();
+    }
   });
 
   async function startRecording(stream: Stream, quality: string = "best"): Promise<void> {

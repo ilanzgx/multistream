@@ -213,7 +213,8 @@
       "streamEnded": "Stream finalizado. Guardando grabación...",
       "streamError": "Error de grabación: {error}",
       "customNotSupported": "La grabación no es compatible con streams personalizados.",
-      "orphanFound": "Se encontró(aron) {count} grabación(es) incompleta(s)"
+      "orphanFound": "Se encontró(aron) {count} grabación(es) incompleta(s)",
+      "cancelled": "Grabación cancelada antes de capturar video."
     },
     "hardwareAcceleration": {
       "title": "Aceleración por Hardware (Experimental)",

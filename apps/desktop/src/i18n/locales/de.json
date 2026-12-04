@@ -213,7 +213,8 @@
       "streamEnded": "Stream beendet. Aufnahme wird gespeichert...",
       "streamError": "Aufnahmefehler: {error}",
       "customNotSupported": "Aufnahme wird für benutzerdefinierte Streams nicht unterstützt.",
-      "orphanFound": "{count} unvollständige Aufnahme(n) gefunden"
+      "orphanFound": "{count} unvollständige Aufnahme(n) gefunden",
+      "cancelled": "Aufnahme abgebrochen, bevor Video erfasst wurde."
     },
     "hardwareAcceleration": {
       "title": "Hardwarebeschleunigung (Experimentell)",

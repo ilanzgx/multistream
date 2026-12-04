@@ -213,7 +213,8 @@
       "streamEnded": "Yayın sona erdi. Kayıt kaydediliyor...",
       "streamError": "Kayıt hatası: {error}",
       "customNotSupported": "Özel yayınlar için kayıt desteklenmez.",
-      "orphanFound": "{count} eksik kayıt bulundu"
+      "orphanFound": "{count} eksik kayıt bulundu",
+      "cancelled": "Video yakalanmadan önce kayıt iptal edildi."
     },
     "hardwareAcceleration": {
       "title": "Donanım Hızlandırma (Deneysel)",

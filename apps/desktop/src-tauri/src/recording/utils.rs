@@ -54,8 +54,13 @@ pub fn streamlink_args(url: &str, quality: &str, output: &Path) -> Vec<String> {
 pub fn ffmpeg_remux_args(input: &Path, output: &Path) -> Vec<String> {
     vec![
         "-y".to_string(), // put -y at the beginning
+        "-fflags".to_string(),
+        "+genpts+discardcorrupt".to_string(),
+        "-err_detect".to_string(),
+        "ignore_err".to_string(),
         "-i".to_string(),
         input.to_string_lossy().to_string(),
+        "-ignore_unknown".to_string(),
         "-c".to_string(),
         "copy".to_string(),
         "-movflags".to_string(),
@@ -115,18 +120,23 @@ mod tests {
 
     #[test]
     fn should_build_ffmpeg_remux_args() {
+        // Arrange
         let input = PathBuf::from("in.ts");
         let output = PathBuf::from("out.mp4");
 
+        // Act
         let args = ffmpeg_remux_args(&input, &output);
 
+        // Assert
         assert_eq!(args[0], "-y");
-        assert_eq!(args[1], "-i");
-        assert_eq!(args[2], "in.ts");
-        assert_eq!(args[3], "-c");
-        assert_eq!(args[4], "copy");
-        assert_eq!(args[5], "-movflags");
-        assert_eq!(args[6], "+faststart");
+        assert!(args
+            .windows(2)
+            .any(|w| w == ["-fflags", "+genpts+discardcorrupt"]));
+        assert!(args.windows(2).any(|w| w == ["-err_detect", "ignore_err"]));
+        assert!(args.windows(2).any(|w| w == ["-i", "in.ts"]));
+        assert!(args.contains(&"-ignore_unknown".to_string()));
+        assert!(args.windows(2).any(|w| w == ["-c", "copy"]));
+        assert!(args.windows(2).any(|w| w == ["-movflags", "+faststart"]));
 
         // Output must be the last argument
         assert_eq!(args.last().unwrap(), "out.mp4");

@@ -213,7 +213,8 @@
       "streamEnded": "Stream ended. Saving recording...",
       "streamError": "Recording error: {error}",
       "customNotSupported": "Recording is not supported for custom streams.",
-      "orphanFound": "Found {count} incomplete recording(s)"
+      "orphanFound": "Found {count} incomplete recording(s)",
+      "cancelled": "Recording cancelled before video was captured."
     },
     "hardwareAcceleration": {
       "title": "Hardware Acceleration (Experimental)",

@@ -335,7 +335,10 @@ describe("useRecording", () => {
 
         // Assert
         expect(toast.dismiss).toHaveBeenCalledWith("remux-stream1");
-        expect(toast.success).toHaveBeenCalledWith("settings.recording.saved", expect.any(Object));
+        expect(toast.success).toHaveBeenCalledWith(
+          "settings.recording.saved",
+          expect.objectContaining({ id: "saved-stream1" })
+        );
         expect(orphans.value).toHaveLength(0);
       }
       scope.stop();
@@ -424,6 +427,45 @@ describe("useRecording", () => {
         // Assert
         expect(toast.info).toHaveBeenCalledWith("settings.recording.streamEnded");
       }
+      scope.stop();
+    });
+
+    it("should handle recording:cancelled cleanly without showing an error", async () => {
+      // Arrange
+      const scope = effectScope();
+      const { startRecording, isRecording } = scope.run(() => useRecording())!;
+      await startRecording({ id: "stream1", channel: "test", platform: "twitch" });
+      const listener = getListener("recording:cancelled");
+      expect(listener).toBeDefined();
+
+      // Act
+      listener?.({ payload: { streamId: "stream1" } });
+
+      // Assert
+      expect(isRecording("stream1")).toBe(false);
+      expect(toast.dismiss).toHaveBeenCalledWith("stop-stream1");
+      expect(toast.info).toHaveBeenCalledWith("settings.recording.cancelled", {
+        id: "cancelled-stream1",
+      });
+      expect(toast.error).not.toHaveBeenCalled();
+      scope.stop();
+    });
+
+    it("should dismiss the stopping toast when recording:error arrives", async () => {
+      // Arrange
+      const scope = effectScope();
+      const { startRecording, isRecording } = scope.run(() => useRecording())!;
+      await startRecording({ id: "stream1", channel: "test", platform: "twitch" });
+      const listener = getListener("recording:error");
+      expect(listener).toBeDefined();
+
+      // Act
+      listener?.({ payload: { streamId: "stream1", error: "Streamlink failed" } });
+
+      // Assert
+      expect(isRecording("stream1")).toBe(false);
+      expect(toast.dismiss).toHaveBeenCalledWith("stop-stream1");
+      expect(toast.error).toHaveBeenCalledWith("settings.recording.streamError");
       scope.stop();
     });
   });

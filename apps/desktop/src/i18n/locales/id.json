@@ -213,7 +213,8 @@
       "streamEnded": "Stream berakhir. Menyimpan rekaman...",
       "streamError": "Kesalahan perekaman: {error}",
       "customNotSupported": "Perekaman tidak didukung untuk stream kustom.",
-      "orphanFound": "Ditemukan {count} rekaman tidak lengkap"
+      "orphanFound": "Ditemukan {count} rekaman tidak lengkap",
+      "cancelled": "Perekaman dibatalkan sebelum video direkam."
     },
     "hardwareAcceleration": {
       "title": "Akselerasi Perangkat Keras (Eksperimental)",

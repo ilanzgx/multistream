@@ -213,7 +213,8 @@
       "streamEnded": "流已结束。正在保存录制...",
       "streamError": "录制错误：{error}",
       "customNotSupported": "自定义流不支持录制。",
-      "orphanFound": "发现 {count} 个不完整的录制"
+      "orphanFound": "发现 {count} 个不完整的录制",
+      "cancelled": "在捕获视频前已取消录制。"
     },
     "hardwareAcceleration": {
       "title": "硬件加速（实验性）",
