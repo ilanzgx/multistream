@@ -29,6 +29,7 @@ const _useStreams = () => {
     activeTab,
     activeTabId,
     allStreams,
+    mountedStreams,
     findTabByStream,
     setActiveTabStreams,
     removeStreamFromAnyTab,
@@ -308,6 +309,7 @@ const _useStreams = () => {
   return {
     streams,
     allStreams,
+    mountedStreams,
     addStream,
     removeStream,
     requestRemoveStream,

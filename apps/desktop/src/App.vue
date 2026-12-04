@@ -73,7 +73,7 @@ watch(
   { immediate: true }
 );
 
-const { streams, allStreams, addStream, clearStreams } = useStreams();
+const { streams, mountedStreams, addStream, clearStreams } = useStreams();
 const { activeTabId, hasMultipleTabs, createTab, switchTab, cycleTab, switchTabByIndex } =
   useTabs();
 const {
@@ -295,6 +295,8 @@ function handleDialogShowEvent(e: Event) {
 
 let unlistenWatch: UnlistenFn | null = null;
 
+let deferredStartupTimer: ReturnType<typeof setTimeout> | null = null;
+
 onMounted(async () => {
   window.addEventListener("keydown", handleGlobalKeyDown);
   window.addEventListener("message", handleFrameShortcuts);
@@ -342,21 +344,24 @@ onMounted(async () => {
     }
   }
 
-  // check for updates on startup
-  checkForUpdates();
-  checkVideoCodecs();
-  checkDependencies();
+  // Defer non-visual background checks so they do not compete with initial paint & sidebar load
+  deferredStartupTimer = setTimeout(() => {
+    deferredStartupTimer = null;
+    checkForUpdates();
+    checkVideoCodecs();
+    checkDependencies();
 
-  if (isTauri()) {
-    void initLinuxGraphics().then(() => {
-      if (wasGraphicsAutoReverted.value) {
-        toast.warning(t("settings.hardwareAcceleration.autoRevertedToast"), {
-          duration: 6000,
-        });
-        void acknowledgeGraphicsRevert();
-      }
-    });
-  }
+    if (isTauri()) {
+      void initLinuxGraphics().then(() => {
+        if (wasGraphicsAutoReverted.value) {
+          toast.warning(t("settings.hardwareAcceleration.autoRevertedToast"), {
+            duration: 6000,
+          });
+          void acknowledgeGraphicsRevert();
+        }
+      });
+    }
+  }, 1500);
 
   // start polling favorites live status (every 30s)
   startPolling();
@@ -397,6 +402,10 @@ onMounted(async () => {
 });
 
 onUnmounted(() => {
+  if (deferredStartupTimer !== null) {
+    clearTimeout(deferredStartupTimer);
+    deferredStartupTimer = null;
+  }
   window.removeEventListener("keydown", handleGlobalKeyDown);
   window.removeEventListener("message", handleFrameShortcuts);
   window.removeEventListener("multistream-show-dialog", handleDialogShowEvent);
@@ -462,8 +471,8 @@ onUnmounted(() => {
 
       <!-- main -->
       <main class="flex-1 overflow-y-auto bg-[#1f2227]">
-        <!-- stream grid (kept mounted across tab switches to preserve iframes / Graveyard) -->
-        <StreamGrid v-if="allStreams.length > 0" v-show="streams.length > 0" />
+        <!-- stream grid (kept mounted across visited tabs to preserve iframes / Graveyard) -->
+        <StreamGrid v-if="mountedStreams.length > 0" v-show="streams.length > 0" />
 
         <EmptyState
           v-if="streams.length === 0"
