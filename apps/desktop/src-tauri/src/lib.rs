@@ -60,10 +60,13 @@ const TAB_AUDIO_SCRIPT: &str = include_str!("core/tab_audio.js");
 
 const STREAM_FILTER_SCRIPT: &str = include_str!("core/stream_filter.js");
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 static SPLASH_DISMISSED: AtomicBool = AtomicBool::new(false);
 static SHUTDOWN_INITIATED: AtomicBool = AtomicBool::new(false);
+static NEEDS_DEFAULT_RESTORE_SIZE: AtomicBool = AtomicBool::new(false);
+static INITIAL_WORK_AREA_WIDTH: AtomicU32 = AtomicU32::new(0);
+static INITIAL_WORK_AREA_HEIGHT: AtomicU32 = AtomicU32::new(0);
 
 #[tauri::command]
 async fn splashscreen_ready(app: tauri::AppHandle) -> Result<(), String> {
@@ -362,11 +365,29 @@ pub fn run() {
                 )
             };
 
+            // Pre-size the hidden window to the primary monitor's work area so WebView2
+            // paints Frame 0 at full screen instead of flashing 1280x720 on Windows.
+            let (initial_width, initial_height) = app
+                .primary_monitor()
+                .ok()
+                .flatten()
+                .map(|monitor| {
+                    let scale = monitor.scale_factor();
+                    let area = monitor.work_area().size;
+                    let logical_w = area.width as f64 / scale;
+                    let logical_h = area.height as f64 / scale;
+                    INITIAL_WORK_AREA_WIDTH.store(logical_w.round() as u32, Ordering::Relaxed);
+                    INITIAL_WORK_AREA_HEIGHT.store(logical_h.round() as u32, Ordering::Relaxed);
+                    NEEDS_DEFAULT_RESTORE_SIZE.store(true, Ordering::Relaxed);
+                    (logical_w, logical_h)
+                })
+                .unwrap_or((1280.0, 720.0));
+
             // create the main window manually
             tauri::WebviewWindowBuilder::new(app, "main", url)
                 .title("Multistream")
                 .visible(false)
-                .inner_size(1280.0, 720.0)
+                .inner_size(initial_width, initial_height)
                 .resizable(true)
                 .fullscreen(false)
                 .maximized(true)
@@ -438,6 +459,29 @@ pub fn run() {
         .on_window_event(|window, event| {
             if window.label() != "main" {
                 return;
+            }
+            if let tauri::WindowEvent::Resized(size) = event {
+                if SPLASH_DISMISSED.load(Ordering::Relaxed)
+                    && !window.is_maximized().unwrap_or(true)
+                    && !window.is_minimized().unwrap_or(false)
+                    && NEEDS_DEFAULT_RESTORE_SIZE.swap(false, Ordering::Relaxed)
+                {
+                    let scale = window.scale_factor().unwrap_or(1.0);
+                    let logical_w = (size.width as f64 / scale).round() as u32;
+                    let logical_h = (size.height as f64 / scale).round() as u32;
+                    let init_w = INITIAL_WORK_AREA_WIDTH.load(Ordering::Relaxed);
+                    let init_h = INITIAL_WORK_AREA_HEIGHT.load(Ordering::Relaxed);
+                    // Only reset to 1280x720 on a genuine restore (near full work area),
+                    // leaving Snap layouts (half/quarter screen) untouched.
+                    if logical_w >= init_w.saturating_sub(40)
+                        && logical_h >= init_h.saturating_sub(40)
+                    {
+                        let _ = window.set_size(tauri::Size::Logical(tauri::LogicalSize::new(
+                            1280.0, 720.0,
+                        )));
+                        let _ = window.center();
+                    }
+                }
             }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();

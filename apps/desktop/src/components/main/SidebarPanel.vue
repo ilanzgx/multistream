@@ -103,12 +103,16 @@ const hasLoadedUnifiedChat = ref(false);
 const hasLoadedTranscript = ref(false);
 
 const { t } = useI18n();
-const { streams, allStreams } = useStreams();
+const { streams, mountedStreams } = useStreams();
 const { activeTab, activeTabId, isInActiveTab, createTab, setActiveTabSelectedChat } = useTabs();
 const chatableStreams = computed(() => streams.value.filter((s) => s.platform !== "custom"));
-const allKickStreams = computed(() => allStreams.value.filter((s) => s.platform === "kick"));
-const allTwitchStreams = computed(() => allStreams.value.filter((s) => s.platform === "twitch"));
-const allYoutubeStreams = computed(() => allStreams.value.filter((s) => s.platform === "youtube"));
+const allKickStreams = computed(() => mountedStreams.value.filter((s) => s.platform === "kick"));
+const allTwitchStreams = computed(() =>
+  mountedStreams.value.filter((s) => s.platform === "twitch")
+);
+const allYoutubeStreams = computed(() =>
+  mountedStreams.value.filter((s) => s.platform === "youtube")
+);
 const { unifiedChatState } = useUnifiedChatState();
 const { selectedChat, sidebarOpen } = usePreferences();
 

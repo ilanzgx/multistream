@@ -176,4 +176,72 @@ describe("useTabs composable unit tests", () => {
     expect(newTab?.streams.map((s) => s.id)).toEqual(["keep-id-2"]);
     expect(tabs.value[0]?.streams.length).toBe(0);
   });
+
+  it("should lazy-mount only active/visited tabs and keep visited tabs mounted", () => {
+    // Arrange
+    const {
+      activeTabId,
+      allStreams,
+      mountedStreams,
+      isTabMounted,
+      setActiveTabStreams,
+      createTab,
+      switchTab,
+      closeTab,
+      resetTabs,
+    } = sut;
+    const firstId = activeTabId.value;
+    setActiveTabStreams([{ id: "s-1", channel: "gaules", platform: "twitch" }]);
+    const dormant = createTab({
+      switchTo: false,
+      initialStreams: [{ id: "s-2", channel: "xqc", platform: "kick" }],
+    })!;
+
+    // Assert: only active tab is mounted initially, while allStreams exposes both
+    expect(isTabMounted(firstId)).toBe(true);
+    expect(isTabMounted(dormant.id)).toBe(false);
+    expect(mountedStreams.value.map((s) => s.id)).toEqual(["s-1"]);
+    expect(allStreams.value.map((s) => s.id)).toEqual(["s-1", "s-2"]);
+
+    // Act: visit dormant tab, then switch back to first tab
+    switchTab(dormant.id);
+    switchTab(firstId);
+
+    // Assert: both tabs remain mounted (keep-alive) once visited
+    expect(isTabMounted(dormant.id)).toBe(true);
+    expect(mountedStreams.value.map((s) => s.id)).toEqual(["s-1", "s-2"]);
+
+    // Act: close second tab
+    closeTab(dormant.id);
+
+    // Assert: closed tab is removed from mounted state
+    expect(isTabMounted(dormant.id)).toBe(false);
+    expect(mountedStreams.value.map((s) => s.id)).toEqual(["s-1"]);
+
+    // Act: reset tabs
+    resetTabs();
+
+    // Assert: old tab is cleared and fresh tab is mounted
+    expect(isTabMounted(firstId)).toBe(false);
+    expect(isTabMounted(activeTabId.value)).toBe(true);
+    expect(mountedStreams.value).toEqual([]);
+  });
+
+  it("should mark destination tab as mounted when moving a stream to a dormant tab", () => {
+    // Arrange
+    const { mountedStreams, isTabMounted, setActiveTabStreams, createTab, moveStreamToTab } = sut;
+    const streamA: Stream = { id: "kick-1", channel: "xqc", platform: "kick" };
+    const streamB: Stream = { id: "kick-2", channel: "coringa", platform: "kick" };
+    setActiveTabStreams([streamA, streamB]);
+    const dormant = createTab({ switchTo: false })!;
+    expect(isTabMounted(dormant.id)).toBe(false);
+
+    // Act
+    const moved = moveStreamToTab(streamA.id, dormant.id);
+
+    // Assert: destination tab becomes mounted so the moved stream never enters the graveyard
+    expect(moved).toBe(true);
+    expect(isTabMounted(dormant.id)).toBe(true);
+    expect(mountedStreams.value.map((s) => s.id)).toEqual(["kick-2", "kick-1"]);
+  });
 });

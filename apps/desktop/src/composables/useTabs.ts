@@ -1,4 +1,12 @@
-import { computed, effectScope, onScopeDispose, getCurrentScope, type EffectScope } from "vue";
+import {
+  computed,
+  effectScope,
+  onScopeDispose,
+  getCurrentScope,
+  reactive,
+  watch,
+  type EffectScope,
+} from "vue";
 import { useStorage } from "@vueuse/core";
 import type { Platform, Stream } from "./useStreams";
 
@@ -92,6 +100,18 @@ const _useTabs = () => {
 
   ensureValidState();
 
+  // In-memory set of tabs activated during this session so inactive persisted tabs
+  // stay dormant on startup until first visited (then remain keep-alive).
+  const mountedTabIds = reactive(new Set<string>());
+
+  watch(
+    activeTabId,
+    (id) => {
+      if (id) mountedTabIds.add(id);
+    },
+    { immediate: true, flush: "sync" }
+  );
+
   const activeTab = computed<StreamTab>(() => {
     const found = tabs.value.find((tab) => tab.id === activeTabId.value);
     if (found) return found;
@@ -100,6 +120,12 @@ const _useTabs = () => {
   });
 
   const allStreams = computed<Stream[]>(() => tabs.value.flatMap((tab) => tab.streams));
+
+  const mountedStreams = computed<Stream[]>(() =>
+    tabs.value.filter((tab) => mountedTabIds.has(tab.id)).flatMap((tab) => tab.streams)
+  );
+
+  const isTabMounted = (tabId: string): boolean => mountedTabIds.has(tabId);
 
   const hasMultipleTabs = computed(() => tabs.value.length > 1);
 
@@ -206,6 +232,7 @@ const _useTabs = () => {
     }
 
     tabs.value = remaining;
+    mountedTabIds.delete(tabId);
     return removedTab.streams;
   };
 
@@ -243,6 +270,9 @@ const _useTabs = () => {
     const stream = sourceTab.streams.find((s) => s.id === streamId);
     if (!stream) return false;
 
+    // Mark destination mounted before mutating tabs so sync watchers never observe a transient drop
+    mountedTabIds.add(targetTabId);
+
     tabs.value = tabs.value.map((tab) => {
       if (tab.id === sourceTab.id) {
         return {
@@ -272,6 +302,7 @@ const _useTabs = () => {
     if (!stream) return null;
 
     const newTab = createEmptyTab({ streams: [stream] });
+    mountedTabIds.add(newTab.id);
 
     tabs.value = [
       ...tabs.value.map((tab) =>
@@ -307,6 +338,8 @@ const _useTabs = () => {
 
   const resetTabs = () => {
     const freshTab = createEmptyTab();
+    mountedTabIds.clear();
+    mountedTabIds.add(freshTab.id);
     tabs.value = [freshTab];
     activeTabId.value = freshTab.id;
   };
@@ -316,6 +349,8 @@ const _useTabs = () => {
     activeTabId,
     activeTab,
     allStreams,
+    mountedStreams,
+    isTabMounted,
     hasMultipleTabs,
     getTabById,
     getTabIdForStream,

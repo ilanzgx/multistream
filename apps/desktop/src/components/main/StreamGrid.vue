@@ -13,7 +13,7 @@ import { usePreferences } from "@/composables/usePreferences";
 import { computed, watch, nextTick, ref } from "vue";
 import { useEventListener } from "@vueuse/core";
 
-const { streams, allStreams, gridClass, isLeaving, getStreamKey } = useStreams();
+const { streams, mountedStreams, gridClass, isLeaving, getStreamKey } = useStreams();
 const { activeTabId, isInActiveTab } = useTabs();
 const { focusedStreamId, isFocused } = useFocusedStream();
 const {
@@ -92,7 +92,7 @@ useEventListener(window, "message", (e: MessageEvent) => {
 });
 
 watch(
-  [activeTabId, backgroundTabAudioEnabled, allStreams],
+  [activeTabId, backgroundTabAudioEnabled, mountedStreams],
   async () => {
     await nextTick();
     syncAllTabAudio();
@@ -101,7 +101,7 @@ watch(
 );
 
 watch(
-  allStreams,
+  mountedStreams,
   (newStreams) => {
     const nextStreams = [...domStreams.value];
 

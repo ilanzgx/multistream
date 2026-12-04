@@ -1,8 +1,15 @@
-import { effectScope, EffectScope } from "vue";
+import { effectScope, EffectScope, ref } from "vue";
 import { describe, it, expect, beforeEach, beforeAll, afterAll, afterEach, vi } from "vitest";
 import { useStreams } from "../useStreams";
 import { useTabs } from "../useTabs";
 import { toast } from "@/composables/useToast";
+
+const mockBackgroundTabAudioEnabled = ref(false);
+vi.mock("../usePreferences", () => ({
+  usePreferences: () => ({
+    backgroundTabAudioEnabled: mockBackgroundTabAudioEnabled,
+  }),
+}));
 
 vi.mock("vue-i18n", () => ({
   useI18n: () => ({
@@ -429,6 +436,51 @@ describe("useStreams composable unit tests", () => {
 
       // Verify watchHistory has no entry for twitch:gaules (not accumulated)
       expect(watchHistory.value["twitch:gaules"]).toBeUndefined();
+    });
+
+    it("should not initialize sessionStartTimes or credit watch time for dormant tabs", () => {
+      // Arrange
+      const { addStream, sessionStartTimes, watchHistory, tick } = sut;
+      const { createTab, switchTab, activeTabId } = scope.run(() => useTabs())!;
+      mockBackgroundTabAudioEnabled.value = true;
+      const activeId = activeTabId.value;
+
+      addStream("gaules", "twitch");
+      const dormant = createTab({
+        switchTo: false,
+        initialStreams: [{ id: "dormant-1", channel: "xqc", platform: "kick" }],
+      })!;
+
+      // Assert: dormant stream has no sessionStartTime before its tab is visited
+      expect(sessionStartTimes["dormant-1"]).toBeUndefined();
+
+      // Act: advance 60s (triggers syncIntervalMs) while dormant tab stays unvisited
+      tick(1600000000000 + 60000);
+
+      // Assert: active stream credited, dormant stream not credited
+      expect(watchHistory.value["twitch:gaules"]).toBe(60000);
+      expect(watchHistory.value["kick:xqc"]).toBeUndefined();
+
+      // Act: advance clock 60s before visiting dormant tab, then switch back and advance another 60s
+      vi.setSystemTime(new Date(1600000000000 + 60000));
+      switchTab(dormant.id);
+      switchTab(activeId);
+      tick(1600000000000 + 120000);
+
+      // Assert: visited background tab initializes at activation timestamp and is now credited
+      expect(sessionStartTimes["dormant-1"]).toBe(1600000000000 + 60000);
+      expect(watchHistory.value["kick:xqc"]).toBe(60000);
+
+      // Act: move active stream to a new tab and verify its original sessionStartTime is preserved
+      const activeStreamId = sut.streams.value[0]!.id;
+      const originalStart = sessionStartTimes[activeStreamId];
+      vi.setSystemTime(new Date(1600000000000 + 120000));
+      scope.run(() => useTabs())!.moveStreamToNewTab(activeStreamId);
+
+      // Assert
+      expect(sessionStartTimes[activeStreamId]).toBe(originalStart);
+      vi.setSystemTime(new Date(1600000000000));
+      mockBackgroundTabAudioEnabled.value = false;
     });
   });
 
