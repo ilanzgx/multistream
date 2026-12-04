@@ -287,6 +287,8 @@ const _useTabs = () => {
       return tab;
     });
 
+    mountedTabIds.add(targetTabId);
+
     return true;
   };
 

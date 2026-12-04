@@ -52,9 +52,9 @@ const _useStreams = () => {
   // Session watch time tracking
   const sessionStartTimes = reactive<Record<string, number>>({});
 
-  // Reactively track changes to all streams to manage session start times (covers additions, removals, tab changes, and backup imports)
+  // Reactively track changes to mounted streams to manage session start times without crediting dormant tabs
   watch(
-    allStreams,
+    mountedStreams,
     (newStreams) => {
       newStreams.forEach((s) => {
         if (!sessionStartTimes[s.id]) {
@@ -104,7 +104,7 @@ const _useStreams = () => {
   const tick = (currentNow: number) => {
     now.value = currentNow;
 
-    const trackedStreams = backgroundTabAudioEnabled.value ? allStreams.value : streams.value;
+    const trackedStreams = backgroundTabAudioEnabled.value ? mountedStreams.value : streams.value;
 
     if (trackedStreams.length === 0) {
       lastSyncTime = currentNow;
