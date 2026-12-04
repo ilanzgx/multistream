@@ -64,6 +64,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 static SPLASH_DISMISSED: AtomicBool = AtomicBool::new(false);
 static SHUTDOWN_INITIATED: AtomicBool = AtomicBool::new(false);
+static NEEDS_DEFAULT_RESTORE_SIZE: AtomicBool = AtomicBool::new(false);
 
 #[tauri::command]
 async fn splashscreen_ready(app: tauri::AppHandle) -> Result<(), String> {
@@ -362,11 +363,25 @@ pub fn run() {
                 )
             };
 
+            // Pre-size the hidden window to the primary monitor's work area so WebView2
+            // paints Frame 0 at full screen instead of flashing 1280x720 on Windows.
+            let (initial_width, initial_height) = app
+                .primary_monitor()
+                .ok()
+                .flatten()
+                .map(|monitor| {
+                    let scale = monitor.scale_factor();
+                    let area = monitor.work_area().size;
+                    NEEDS_DEFAULT_RESTORE_SIZE.store(true, Ordering::Relaxed);
+                    (area.width as f64 / scale, area.height as f64 / scale)
+                })
+                .unwrap_or((1280.0, 720.0));
+
             // create the main window manually
             tauri::WebviewWindowBuilder::new(app, "main", url)
                 .title("Multistream")
                 .visible(false)
-                .inner_size(1280.0, 720.0)
+                .inner_size(initial_width, initial_height)
                 .resizable(true)
                 .fullscreen(false)
                 .maximized(true)
@@ -438,6 +453,17 @@ pub fn run() {
         .on_window_event(|window, event| {
             if window.label() != "main" {
                 return;
+            }
+            if matches!(event, tauri::WindowEvent::Resized(_))
+                && SPLASH_DISMISSED.load(Ordering::Relaxed)
+                && !window.is_maximized().unwrap_or(true)
+                && !window.is_minimized().unwrap_or(false)
+                && NEEDS_DEFAULT_RESTORE_SIZE.swap(false, Ordering::Relaxed)
+            {
+                let _ = window.set_size(tauri::Size::Logical(tauri::LogicalSize::new(
+                    1280.0, 720.0,
+                )));
+                let _ = window.center();
             }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
