@@ -2,13 +2,18 @@ import { ref, computed } from "vue";
 import { createSharedComposable } from "@vueuse/core";
 import { useStreams, type Stream } from "./useStreams";
 import { useFocusedStream } from "./useFocusedStream";
+import { useTabs } from "./useTabs";
+
+export const NEW_TAB_DROP_TARGET = "__new_tab__";
 
 const _useDragAndDrop = () => {
   const draggingId = ref<string | null>(null);
   const overId = ref<string | null>(null);
+  const overTabId = ref<string | null>(null);
 
   const { streams } = useStreams();
   const { focusedStreamId } = useFocusedStream();
+  const { moveStreamToTab, moveStreamToNewTab } = useTabs();
 
   const isDragging = computed(() => draggingId.value !== null);
 
@@ -35,6 +40,12 @@ const _useDragAndDrop = () => {
     }
   };
 
+  const resetDrag = () => {
+    draggingId.value = null;
+    overId.value = null;
+    overTabId.value = null;
+  };
+
   const onMouseDown = (id: string) => {
     draggingId.value = id;
   };
@@ -53,23 +64,46 @@ const _useDragAndDrop = () => {
     if (draggingId.value !== null && overId.value !== null) {
       swapStreams(targetId);
     }
-    draggingId.value = null;
-    overId.value = null;
+    resetDrag();
+  };
+
+  const onTabMouseEnter = (targetTabId: string) => {
+    if (draggingId.value === null) return;
+    overTabId.value = targetTabId;
+  };
+
+  const onTabMouseLeave = () => {
+    if (draggingId.value === null) return;
+    overTabId.value = null;
+  };
+
+  const onTabMouseUp = (targetTabId: string) => {
+    if (draggingId.value !== null) {
+      if (targetTabId === NEW_TAB_DROP_TARGET) {
+        moveStreamToNewTab(draggingId.value);
+      } else {
+        moveStreamToTab(draggingId.value, targetTabId);
+      }
+    }
+    resetDrag();
   };
 
   const onGlobalMouseUp = () => {
-    draggingId.value = null;
-    overId.value = null;
+    resetDrag();
   };
 
   return {
     draggingId,
     overId,
+    overTabId,
     isDragging,
     onMouseDown,
     onMouseEnter,
     onMouseLeave,
     onMouseUp,
+    onTabMouseEnter,
+    onTabMouseLeave,
+    onTabMouseUp,
     onGlobalMouseUp,
   };
 };

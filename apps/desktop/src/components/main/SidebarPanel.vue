@@ -2,11 +2,14 @@
 import { ref, onMounted, onUnmounted, computed, defineAsyncComponent, watch } from "vue";
 import { usePreferences } from "@/composables/usePreferences";
 import { useStreams, type Stream } from "@/composables/useStreams";
+import { useTabs, MAX_TABS } from "@/composables/useTabs";
 import { useLiveStatus } from "@/composables/useLiveStatus";
 import { useTranscription } from "@/composables/useTranscription";
 import { useUnifiedChatState } from "@/composables/useUnifiedChatState";
 import { useImmersiveMode } from "@/composables/useImmersiveMode";
 import { isTauri } from "@/composables/useUpdater";
+import { toast } from "@/composables/useToast";
+import { useI18n } from "vue-i18n";
 import { Button } from "@/components/ui/button";
 import { defineAsyncChat } from "@/lib/defineAsyncChat";
 
@@ -35,6 +38,7 @@ const platformIcons: Record<string, any> = {
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   UserPlus2,
+  SquarePlus,
   Settings,
   Share2,
   ImportIcon as Import,
@@ -98,10 +102,22 @@ const sidebarMode = ref<"chat" | "transcript">("chat");
 const hasLoadedUnifiedChat = ref(false);
 const hasLoadedTranscript = ref(false);
 
-const { streams } = useStreams();
+const { t } = useI18n();
+const { streams, allStreams } = useStreams();
+const { activeTab, activeTabId, isInActiveTab, createTab, setActiveTabSelectedChat } = useTabs();
 const chatableStreams = computed(() => streams.value.filter((s) => s.platform !== "custom"));
+const allKickStreams = computed(() => allStreams.value.filter((s) => s.platform === "kick"));
+const allTwitchStreams = computed(() => allStreams.value.filter((s) => s.platform === "twitch"));
+const allYoutubeStreams = computed(() => allStreams.value.filter((s) => s.platform === "youtube"));
 const { unifiedChatState } = useUnifiedChatState();
 const { selectedChat, sidebarOpen } = usePreferences();
+
+const handleCreateTab = () => {
+  const created = createTab({ switchTo: true });
+  if (!created) {
+    toast.warning(t("tabs.maxTabs", { max: MAX_TABS }));
+  }
+};
 
 const {
   immersiveModeEnabled,
@@ -126,9 +142,23 @@ const onPanelMouseLeave = () => {
 };
 
 watch(
+  activeTabId,
+  () => {
+    const saved = activeTab.value.selectedChat;
+    if (saved) {
+      selectedChat.value = saved;
+    } else if (selectedChat.value === UNIFIED_CHAT_ID) {
+      selectedChat.value = "";
+    }
+  },
+  { flush: "sync" }
+);
+
+watch(
   selectedChat,
   (v) => {
     if (v === UNIFIED_CHAT_ID) hasLoadedUnifiedChat.value = true;
+    setActiveTabSelectedChat(v);
   },
   { immediate: true }
 );
@@ -298,66 +328,28 @@ onUnmounted(() => {
           </TabsList>
         </Tabs>
 
-        <div v-show="sidebarMode === 'chat'" :class="isTauri() && isSupported ? 'mt-2.5' : ''">
-          <Select
-            v-model="selectedChat"
-            @update:open="
-              (val: boolean) => {
-                isSelectOpen = val;
-                if (!val && immersiveModeEnabled) {
-                  scheduleHideRightPanel();
+        <div
+          v-show="sidebarMode === 'chat'"
+          class="flex items-center gap-2"
+          :class="isTauri() && isSupported ? 'mt-2.5' : ''"
+        >
+          <div class="flex-1 min-w-0">
+            <Select
+              v-model="selectedChat"
+              @update:open="
+                (val: boolean) => {
+                  isSelectOpen = val;
+                  if (!val && immersiveModeEnabled) {
+                    scheduleHideRightPanel();
+                  }
                 }
-              }
-            "
-          >
-            <SelectTrigger
-              class="w-full bg-[#14161a] text-white border-[#2a2d33] hover:border-[#3a3f4b]"
+              "
             >
-              <SelectValue :placeholder="$t('chat.selectPlaceholder')">
-                <div v-if="selectedChat === UNIFIED_CHAT_ID" class="flex items-center gap-2">
-                  <div class="flex items-center -space-x-1 shrink-0">
-                    <component
-                      :is="platformIcons[platform]"
-                      v-for="platform in unifiedChatState.activePlatforms"
-                      :key="platform"
-                      class="w-4 h-4"
-                      :class="{
-                        'text-[#bf94ff]': platform === 'twitch',
-                        'text-[#53fc18]': platform === 'kick',
-                      }"
-                    />
-                  </div>
-                  <span class="truncate">{{ $t("chat.unified.selectorLabel") }}</span>
-                </div>
-                <div v-else-if="selectedStreamObj" class="flex items-center gap-2">
-                  <component
-                    :is="platformIcons[selectedStreamObj.platform]"
-                    class="w-4 h-4 shrink-0"
-                  />
-                  <span class="truncate">{{ getStreamDisplayName(selectedStreamObj) }}</span>
-                </div>
-                <span v-else>{{ $t("chat.selectPlaceholder") }}</span>
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent class="bg-[#14161a] border-[#2a2d33]">
-              <SelectGroup>
-                <SelectItem
-                  v-for="stream in chatableStreams"
-                  :key="stream.id"
-                  :value="`${stream.platform}:${stream.channel}`"
-                  class="text-white focus:bg-[#2a2d33] focus:text-white cursor-pointer"
-                >
-                  <div class="flex items-center gap-2">
-                    <component :is="platformIcons[stream.platform]" class="w-4 h-4 shrink-0" />
-                    <span class="truncate">{{ getStreamDisplayName(stream) }}</span>
-                  </div>
-                </SelectItem>
-                <SelectItem
-                  v-if="unifiedChatState.showUnifiedChat"
-                  :value="UNIFIED_CHAT_ID"
-                  class="text-white focus:bg-[#2a2d33] focus:text-white cursor-pointer border-t border-[#2a2d33] mt-1 pt-1"
-                >
-                  <div class="flex items-center gap-2">
+              <SelectTrigger
+                class="w-full bg-[#14161a] text-white border-[#2a2d33] hover:border-[#3a3f4b]"
+              >
+                <SelectValue :placeholder="$t('chat.selectPlaceholder')">
+                  <div v-if="selectedChat === UNIFIED_CHAT_ID" class="flex items-center gap-2">
                     <div class="flex items-center -space-x-1 shrink-0">
                       <component
                         :is="platformIcons[platform]"
@@ -372,10 +364,75 @@ onUnmounted(() => {
                     </div>
                     <span class="truncate">{{ $t("chat.unified.selectorLabel") }}</span>
                   </div>
-                </SelectItem>
-              </SelectGroup>
-            </SelectContent>
-          </Select>
+                  <div v-else-if="selectedStreamObj" class="flex items-center gap-2">
+                    <component
+                      :is="platformIcons[selectedStreamObj.platform]"
+                      class="w-4 h-4 shrink-0"
+                    />
+                    <span class="truncate">{{ getStreamDisplayName(selectedStreamObj) }}</span>
+                  </div>
+                  <span v-else>{{ $t("chat.selectPlaceholder") }}</span>
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent class="bg-[#14161a] border-[#2a2d33]">
+                <SelectGroup>
+                  <SelectItem
+                    v-for="stream in chatableStreams"
+                    :key="stream.id"
+                    :value="`${stream.platform}:${stream.channel}`"
+                    class="text-white focus:bg-[#2a2d33] focus:text-white cursor-pointer"
+                  >
+                    <div class="flex items-center gap-2">
+                      <component :is="platformIcons[stream.platform]" class="w-4 h-4 shrink-0" />
+                      <span class="truncate">{{ getStreamDisplayName(stream) }}</span>
+                    </div>
+                  </SelectItem>
+                  <SelectItem
+                    v-if="unifiedChatState.showUnifiedChat"
+                    :value="UNIFIED_CHAT_ID"
+                    class="text-white focus:bg-[#2a2d33] focus:text-white cursor-pointer border-t border-[#2a2d33] mt-1 pt-1"
+                  >
+                    <div class="flex items-center gap-2">
+                      <div class="flex items-center -space-x-1 shrink-0">
+                        <component
+                          :is="platformIcons[platform]"
+                          v-for="platform in unifiedChatState.activePlatforms"
+                          :key="platform"
+                          class="w-4 h-4"
+                          :class="{
+                            'text-[#bf94ff]': platform === 'twitch',
+                            'text-[#53fc18]': platform === 'kick',
+                          }"
+                        />
+                      </div>
+                      <span class="truncate">{{ $t("chat.unified.selectorLabel") }}</span>
+                    </div>
+                  </SelectItem>
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+          </div>
+
+          <TooltipProvider>
+            <Tooltip :disable-hoverable-content="true">
+              <TooltipTrigger as-child>
+                <Button
+                  data-testid="new-tab-btn"
+                  :aria-label="$t('tabs.newTab')"
+                  class="group h-9 w-9 p-0 shrink-0 flex items-center justify-center rounded-md border-[#2a2d33] bg-[#14161a] hover:bg-[#1c1f24] hover:border-[#3a3f4b] transition-all duration-200"
+                  variant="outline"
+                  @click="handleCreateTab"
+                >
+                  <SquarePlus
+                    class="size-4 text-gray-300 group-hover:text-white transition-colors duration-200"
+                  />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">
+                <p>{{ $t("tabs.newTabTooltip") }}</p>
+              </TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
         </div>
       </div>
 
@@ -383,24 +440,24 @@ onUnmounted(() => {
       <div id="chat-sidebar-bounds" class="relative flex-1 overflow-hidden flex flex-col">
         <div v-show="sidebarMode === 'chat'" class="absolute inset-0">
           <div
-            v-for="stream in streams.filter((s) => s.platform === 'kick')"
-            v-show="isChatSelected(stream)"
+            v-for="stream in allKickStreams"
+            v-show="isChatSelected(stream) && isInActiveTab(stream.id)"
             :key="`chat-${stream.id}`"
             class="absolute inset-0"
           >
             <KickChat :channel="stream.channel" />
           </div>
           <div
-            v-for="stream in streams.filter((s) => s.platform === 'twitch')"
-            v-show="isChatSelected(stream)"
+            v-for="stream in allTwitchStreams"
+            v-show="isChatSelected(stream) && isInActiveTab(stream.id)"
             :key="`chat-${stream.id}`"
             class="absolute inset-0"
           >
             <TwitchChat :channel="stream.channel" />
           </div>
           <div
-            v-for="stream in streams.filter((s) => s.platform === 'youtube')"
-            v-show="isChatSelected(stream)"
+            v-for="stream in allYoutubeStreams"
+            v-show="isChatSelected(stream) && isInActiveTab(stream.id)"
             :key="`chat-${stream.id}`"
             class="absolute inset-0"
           >

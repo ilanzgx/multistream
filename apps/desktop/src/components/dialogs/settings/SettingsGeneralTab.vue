@@ -18,6 +18,8 @@ import {
   Download,
   RefreshCw,
   HelpCircle,
+  PanelTop,
+  Volume2,
 } from "@lucide/vue";
 
 const emit = defineEmits<{
@@ -25,7 +27,13 @@ const emit = defineEmits<{
 }>();
 
 const { locale, t } = useI18n();
-const { notificationsEnabled, nativePlayerEnabled, adblockEnabled } = usePreferences();
+const {
+  notificationsEnabled,
+  nativePlayerEnabled,
+  adblockEnabled,
+  alwaysShowTabBar,
+  backgroundTabAudioEnabled,
+} = usePreferences();
 const { checkForUpdates, isChecking } = useUpdater();
 const {
   isSupported: isLinuxGraphicsSupported,
@@ -94,16 +102,18 @@ watch(adblockEnabled, (enabled) => {
 </script>
 
 <template>
-  <TabsContent value="geral" class="space-y-6 mt-0 outline-none">
+  <TabsContent value="geral" class="space-y-5 mt-0 outline-none">
     <!-- Language Selection -->
-    <section class="space-y-3">
+    <section class="space-y-2.5">
       <div class="flex items-center gap-2.5 px-0.5">
         <Globe class="size-4 text-gray-400 shrink-0" aria-hidden="true" />
         <div class="min-w-0 flex-1">
-          <h3 class="text-white text-sm font-medium">
+          <h3 class="text-white text-[13px] font-medium">
             {{ $t("settings.language.title") }}
           </h3>
-          <p class="text-gray-400 text-xs mt-0.5">{{ $t("settings.language.description") }}</p>
+          <p class="text-gray-400 text-[11px] leading-snug mt-0.5">
+            {{ $t("settings.language.description") }}
+          </p>
         </div>
       </div>
 
@@ -134,18 +144,18 @@ watch(adblockEnabled, (enabled) => {
       </div>
     </section>
 
-    <!-- Desktop Preferences -->
-    <div class="space-y-6 border-t border-[#2a2d33]/50 pt-6">
+    <!-- Desktop Preferences (Switches grouped together) -->
+    <div class="space-y-4 border-t border-[#2a2d33]/50 pt-5">
       <template v-if="isRunningInTauri">
         <!-- Notifications -->
         <div class="flex items-center justify-between gap-4">
           <div class="flex items-center gap-2.5 px-0.5 min-w-0 flex-1">
             <Bell class="size-4 text-gray-400 shrink-0" aria-hidden="true" />
             <div class="min-w-0 flex-1">
-              <h3 class="text-white text-sm font-medium">
+              <h3 class="text-white text-[13px] font-medium">
                 {{ $t("settings.notifications.title") }}
               </h3>
-              <p class="text-gray-400 text-xs mt-0.5">
+              <p class="text-gray-400 text-[11px] leading-snug mt-0.5">
                 {{ $t("settings.notifications.description") }}
               </p>
             </div>
@@ -164,10 +174,10 @@ watch(adblockEnabled, (enabled) => {
           <div class="flex items-center gap-2.5 px-0.5 min-w-0 flex-1">
             <FlaskConical class="size-4 text-gray-400 shrink-0" aria-hidden="true" />
             <div class="min-w-0 flex-1">
-              <h3 class="text-white text-sm font-medium">
+              <h3 class="text-white text-[13px] font-medium">
                 {{ $t("settings.nativePlayer.title") }}
               </h3>
-              <p class="text-gray-400 text-xs mt-0.5">
+              <p class="text-gray-400 text-[11px] leading-snug mt-0.5">
                 {{ $t("settings.nativePlayer.description") }}
               </p>
             </div>
@@ -186,10 +196,10 @@ watch(adblockEnabled, (enabled) => {
           <div class="flex items-center gap-2.5 px-0.5 min-w-0 flex-1">
             <ShieldCheck class="size-4 text-gray-400 shrink-0" aria-hidden="true" />
             <div class="min-w-0 flex-1">
-              <h3 class="text-white text-sm font-medium">
+              <h3 class="text-white text-[13px] font-medium">
                 {{ $t("settings.adblock.title") }}
               </h3>
-              <p class="text-gray-400 text-xs mt-0.5">
+              <p class="text-gray-400 text-[11px] leading-snug mt-0.5">
                 {{ $t("settings.adblock.description") }}
               </p>
             </div>
@@ -209,13 +219,13 @@ watch(adblockEnabled, (enabled) => {
             <div class="flex items-center gap-2.5 px-0.5 min-w-0 flex-1">
               <Cpu class="size-4 text-gray-400 shrink-0" aria-hidden="true" />
               <div class="min-w-0 flex-1">
-                <h3 class="text-white text-sm font-medium">
+                <h3 class="text-white text-[13px] font-medium">
                   {{ $t("settings.hardwareAcceleration.title") }}
                 </h3>
-                <p class="text-gray-400 text-xs mt-0.5">
+                <p class="text-gray-400 text-[11px] leading-snug mt-0.5">
                   {{ $t("settings.hardwareAcceleration.description") }}
                 </p>
-                <p v-if="overriddenByEnv" class="text-gray-500 text-xs mt-1">
+                <p v-if="overriddenByEnv" class="text-gray-500 text-[11px] leading-snug mt-1">
                   {{ $t("settings.hardwareAcceleration.envOverrideHint") }}
                 </p>
               </div>
@@ -256,14 +266,67 @@ watch(adblockEnabled, (enabled) => {
             </Button>
           </div>
         </div>
+      </template>
 
+      <!-- Always Show Tab Bar -->
+      <div class="flex items-center justify-between gap-4">
+        <div class="flex items-center gap-2.5 px-0.5 min-w-0 flex-1">
+          <PanelTop class="size-4 text-gray-400 shrink-0" aria-hidden="true" />
+          <div class="min-w-0 flex-1">
+            <h3 class="text-white text-[13px] font-medium">
+              {{ $t("settings.tabs.alwaysShowTitle") }}
+            </h3>
+            <p class="text-gray-400 text-[11px] leading-snug mt-0.5">
+              {{ $t("settings.tabs.alwaysShowDescription") }}
+            </p>
+          </div>
+        </div>
+        <div class="shrink-0">
+          <Switch
+            id="always-show-tab-bar-switch"
+            v-model:checked="alwaysShowTabBar"
+            data-testid="always-show-tab-bar-switch"
+            :aria-label="$t('settings.tabs.alwaysShowTitle')"
+          />
+        </div>
+      </div>
+
+      <!-- Background Tab Audio -->
+      <div class="flex items-center justify-between gap-4">
+        <div class="flex items-center gap-2.5 px-0.5 min-w-0 flex-1">
+          <Volume2 class="size-4 text-gray-400 shrink-0" aria-hidden="true" />
+          <div class="min-w-0 flex-1">
+            <h3 class="text-white text-[13px] font-medium">
+              {{ $t("settings.tabs.backgroundAudioTitle") }}
+            </h3>
+            <p class="text-gray-400 text-[11px] leading-snug mt-0.5">
+              {{ $t("settings.tabs.backgroundAudioDescription") }}
+            </p>
+          </div>
+        </div>
+        <div class="shrink-0">
+          <Switch
+            id="background-tab-audio-switch"
+            v-model:checked="backgroundTabAudioEnabled"
+            data-testid="background-tab-audio-switch"
+            :aria-label="$t('settings.tabs.backgroundAudioTitle')"
+          />
+        </div>
+      </div>
+
+      <!-- Actions (Updates + Onboarding Tour grouped together) -->
+      <div class="space-y-4 border-t border-[#2a2d33]/50 pt-4">
         <!-- Software Updates -->
-        <div class="flex items-center justify-between gap-4">
+        <div v-if="isRunningInTauri" class="flex items-center justify-between gap-4">
           <div class="flex items-center gap-2.5 px-0.5 min-w-0 flex-1">
             <Download class="size-4 text-gray-400 shrink-0" aria-hidden="true" />
             <div class="min-w-0 flex-1">
-              <h3 class="text-white text-sm font-medium">{{ $t("settings.updates.title") }}</h3>
-              <p class="text-gray-400 text-xs mt-0.5">{{ $t("settings.updates.description") }}</p>
+              <h3 class="text-white text-[13px] font-medium">
+                {{ $t("settings.updates.title") }}
+              </h3>
+              <p class="text-gray-400 text-[11px] leading-snug mt-0.5">
+                {{ $t("settings.updates.description") }}
+              </p>
             </div>
           </div>
           <div class="shrink-0">
@@ -285,26 +348,28 @@ watch(adblockEnabled, (enabled) => {
             </Button>
           </div>
         </div>
-      </template>
 
-      <!-- Help / Onboarding Tour -->
-      <div class="flex items-center justify-between gap-4">
-        <div class="flex items-center gap-2.5 px-0.5 min-w-0 flex-1">
-          <HelpCircle class="size-4 text-gray-400 shrink-0" aria-hidden="true" />
-          <div class="min-w-0 flex-1">
-            <h3 class="text-white text-sm font-medium">{{ $t("settings.help.title") }}</h3>
-            <p class="text-gray-400 text-xs mt-0.5">{{ $t("settings.help.description") }}</p>
+        <!-- Help / Onboarding Tour -->
+        <div class="flex items-center justify-between gap-4">
+          <div class="flex items-center gap-2.5 px-0.5 min-w-0 flex-1">
+            <HelpCircle class="size-4 text-gray-400 shrink-0" aria-hidden="true" />
+            <div class="min-w-0 flex-1">
+              <h3 class="text-white text-[13px] font-medium">{{ $t("settings.help.title") }}</h3>
+              <p class="text-gray-400 text-[11px] leading-snug mt-0.5">
+                {{ $t("settings.help.description") }}
+              </p>
+            </div>
           </div>
-        </div>
-        <div class="shrink-0">
-          <Button
-            variant="outline"
-            size="sm"
-            class="w-44 sm:w-52 border-[#2a2d33] bg-[#1e2127] text-gray-300 hover:text-white hover:bg-[#2a2d33] transition-all duration-150 active:scale-[0.98] select-none focus-visible:ring-2 focus-visible:ring-white/20"
-            @click="startTour"
-          >
-            {{ $t("settings.help.showTourButton") }}
-          </Button>
+          <div class="shrink-0">
+            <Button
+              variant="outline"
+              size="sm"
+              class="w-44 sm:w-52 border-[#2a2d33] bg-[#1e2127] text-gray-300 hover:text-white hover:bg-[#2a2d33] transition-all duration-150 active:scale-[0.98] select-none focus-visible:ring-2 focus-visible:ring-white/20"
+              @click="startTour"
+            >
+              {{ $t("settings.help.showTourButton") }}
+            </Button>
+          </div>
         </div>
       </div>
     </div>

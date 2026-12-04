@@ -138,7 +138,11 @@
       "connections": "Conexões",
       "resources": "Transcrição",
       "recording": "Gravação",
-      "about": "Sobre"
+      "about": "Sobre",
+      "alwaysShowTitle": "Sempre Exibir Barra de Abas",
+      "alwaysShowDescription": "Mantém a barra de abas visível mesmo quando há apenas uma aba aberta",
+      "backgroundAudioTitle": "Áudio em Abas Inativas",
+      "backgroundAudioDescription": "Mantém o som das streams ativo ao alternar para outra aba"
     },
     "about": {
       "title": "Sobre o Multistream",
@@ -209,7 +213,8 @@
       "streamEnded": "Stream encerrada. Salvando gravação...",
       "streamError": "Erro de gravação: {error}",
       "customNotSupported": "Gravação não é suportada para streams personalizadas.",
-      "orphanFound": "Encontrada(s) {count} gravação(ões) incompleta(s)"
+      "orphanFound": "Encontrada(s) {count} gravação(ões) incompleta(s)",
+      "cancelled": "Gravação cancelada antes de capturar vídeo."
     },
     "hardwareAcceleration": {
       "title": "Aceleração de Hardware (Experimental)",
@@ -553,5 +558,19 @@
     "immersive": {
       "toastEnabled": "Modo imersivo ativado — encoste o mouse nas bordas ou pressione Esc para sair (F11 para Tela Cheia)"
     }
+  },
+  "tabs": {
+    "barLabel": "Abas de streams",
+    "newTab": "Nova Aba",
+    "newTabTooltip": "Nova Aba (Ctrl+T)",
+    "closeTab": "Fechar aba",
+    "renamePlaceholder": "Nome da aba...",
+    "maxTabs": "Limite máximo de {max} abas atingido",
+    "switchedToExisting": "Alternado para a aba com {channel}",
+    "dropToNewTab": "Nova aba",
+    "recordingIndicator": "Gravação ativa nesta aba",
+    "closeRecordingTitle": "Fechar aba com gravação ativa?",
+    "closeRecordingDescription": "Uma ou mais streams nesta aba estão sendo gravadas. Fechar a aba irá parar e finalizar essas gravações.",
+    "closeRecordingConfirm": "Parar e Fechar Aba"
   }
 }

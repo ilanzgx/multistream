@@ -47,7 +47,7 @@ onMounted(() => {
 <template>
   <Dialog :open="open" :modal="false" @update:open="emit('update:open', $event)">
     <DialogContent
-      class="bg-[#14161a] border-[#2a2d33] max-w-2xl md:max-w-3xl flex flex-col h-195 max-h-[90vh]"
+      class="bg-[#14161a] border-[#2a2d33] max-w-2xl md:max-w-3xl flex flex-col h-215 max-h-[92vh]"
     >
       <DialogHeader>
         <DialogTitle class="text-white">
@@ -107,7 +107,7 @@ onMounted(() => {
           </TabsTrigger>
         </TabsList>
 
-        <div class="flex-1 overflow-y-auto mt-4 pr-1 scrollbar-thin">
+        <div class="flex-1 overflow-y-auto mt-4 pr-5 [scrollbar-gutter:stable] scrollbar-thin">
           <SettingsGeneralTab @close="emit('update:open', false)" />
           <SettingsConnectionsTab @close="emit('update:open', false)" />
           <SettingsDataTab @close="emit('update:open', false)" />

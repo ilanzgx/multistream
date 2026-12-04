@@ -1,0 +1,179 @@
+import { effectScope, type EffectScope } from "vue";
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { useTabs, MAX_TABS } from "../useTabs";
+import type { Stream } from "../useStreams";
+
+describe("useTabs composable unit tests", () => {
+  let scope: EffectScope;
+  let sut: ReturnType<typeof useTabs>;
+
+  beforeEach(() => {
+    localStorage.clear();
+    scope = effectScope();
+    sut = scope.run(() => useTabs())!;
+    sut.resetTabs();
+  });
+
+  afterEach(() => {
+    scope?.stop();
+  });
+
+  it("should initialize with one default tab", () => {
+    // Arrange & Act
+    const { tabs, activeTabId, hasMultipleTabs } = sut;
+
+    // Assert
+    expect(tabs.value.length).toBe(1);
+    expect(activeTabId.value).toBe(tabs.value[0]?.id);
+    expect(hasMultipleTabs.value).toBe(false);
+  });
+
+  it("should migrate legacy localStorage streams, focus and selectedChat into the first tab", () => {
+    // Arrange
+    scope.stop();
+    localStorage.clear();
+    const legacyStreams: Stream[] = [{ id: "legacy-1", channel: "gaules", platform: "twitch" }];
+    localStorage.setItem("streams", JSON.stringify(legacyStreams));
+    localStorage.setItem("multistream-focused-id", "legacy-1");
+    localStorage.setItem("preferences.selectedChat", "twitch:gaules");
+
+    // Act
+    scope = effectScope();
+    const migrated = scope.run(() => useTabs())!;
+
+    // Assert
+    expect(migrated.tabs.value.length).toBe(1);
+    expect(migrated.activeTab.value.streams).toEqual(legacyStreams);
+    expect(migrated.activeTab.value.focusedStreamId).toBe("legacy-1");
+    expect(migrated.activeTab.value.selectedChat).toBe("twitch:gaules");
+  });
+
+  it("should create, switch, cycle, and respect MAX_TABS limit", () => {
+    // Arrange
+    const { tabs, activeTabId, createTab, switchTab, cycleTab, switchTabByIndex } = sut;
+    const firstId = activeTabId.value;
+
+    // Act
+    const second = createTab({ name: "Esports" });
+
+    // Assert
+    expect(second).not.toBeNull();
+    expect(tabs.value.length).toBe(2);
+    expect(activeTabId.value).toBe(second?.id);
+    expect(second?.name).toBe("Esports");
+
+    // Act: cycle forward wraps to first
+    cycleTab(1);
+    expect(activeTabId.value).toBe(firstId);
+
+    // Act: cycle backward wraps to second
+    cycleTab(-1);
+    expect(activeTabId.value).toBe(second?.id);
+
+    // Act: switch by index
+    expect(switchTabByIndex(0)).toBe(true);
+    expect(activeTabId.value).toBe(firstId);
+    expect(switchTabByIndex(99)).toBe(false);
+
+    // Act: direct switch
+    expect(switchTab(second!.id)).toBe(true);
+    expect(switchTab("non-existent")).toBe(false);
+
+    // Act: fill up to MAX_TABS
+    while (tabs.value.length < MAX_TABS) {
+      createTab({ switchTo: false });
+    }
+    const overflow = createTab();
+
+    // Assert
+    expect(tabs.value.length).toBe(MAX_TABS);
+    expect(overflow).toBeNull();
+  });
+
+  it("should close a tab, select adjacent tab, and refuse closing the last remaining tab", () => {
+    // Arrange
+    const { tabs, activeTabId, createTab, closeTab } = sut;
+    const firstId = tabs.value[0]!.id;
+    const second = createTab({
+      initialStreams: [{ id: "s-2", channel: "xqc", platform: "kick" }],
+    })!;
+    const third = createTab()!;
+
+    // Act: close middle tab while active
+    sut.switchTab(second.id);
+    const removed = closeTab(second.id);
+
+    // Assert
+    expect(removed?.length).toBe(1);
+    expect(removed?.[0]?.id).toBe("s-2");
+    expect(tabs.value.length).toBe(2);
+    expect(activeTabId.value).toBe(third.id);
+
+    // Act: close third tab, then attempt to close last tab
+    closeTab(third.id);
+    const lastAttempt = closeTab(firstId);
+
+    // Assert
+    expect(tabs.value.length).toBe(1);
+    expect(activeTabId.value).toBe(firstId);
+    expect(lastAttempt).toBeNull();
+  });
+
+  it("should rename and reorder tabs cleanly", () => {
+    // Arrange
+    const { tabs, createTab, renameTab, reorderTabs } = sut;
+    const firstId = tabs.value[0]!.id;
+    const second = createTab({ name: "Second" })!;
+
+    // Act
+    renameTab(firstId, "  Main Watch  ");
+    reorderTabs(0, 1);
+
+    // Assert
+    expect(tabs.value[0]?.id).toBe(second.id);
+    expect(tabs.value[1]?.id).toBe(firstId);
+    expect(tabs.value[1]?.name).toBe("Main Watch");
+
+    // Act: blank rename resets to auto label (null)
+    renameTab(firstId, "   ");
+
+    // Assert
+    expect(tabs.value[1]?.name).toBeNull();
+  });
+
+  it("should move a stream to another tab and to a new tab preserving stream id and clearing source focus", () => {
+    // Arrange
+    const {
+      tabs,
+      activeTabId,
+      createTab,
+      setActiveTabStreams,
+      setActiveTabFocusedStreamId,
+      moveStreamToTab,
+      moveStreamToNewTab,
+    } = sut;
+    const streamA: Stream = { id: "keep-id-1", channel: "gaules", platform: "twitch" };
+    const streamB: Stream = { id: "keep-id-2", channel: "alanzoka", platform: "twitch" };
+    setActiveTabStreams([streamA, streamB]);
+    setActiveTabFocusedStreamId(streamA.id);
+    const second = createTab({ switchTo: false })!;
+
+    // Act: move streamA to second tab
+    const moved = moveStreamToTab(streamA.id, second.id);
+
+    // Assert
+    expect(moved).toBe(true);
+    expect(tabs.value[0]?.streams.map((s) => s.id)).toEqual(["keep-id-2"]);
+    expect(tabs.value[0]?.focusedStreamId).toBeNull();
+    expect(tabs.value[1]?.streams.map((s) => s.id)).toEqual(["keep-id-1"]);
+
+    // Act: move streamB to a brand new tab
+    const newTab = moveStreamToNewTab(streamB.id);
+
+    // Assert
+    expect(newTab).not.toBeNull();
+    expect(activeTabId.value).toBe(newTab?.id);
+    expect(newTab?.streams.map((s) => s.id)).toEqual(["keep-id-2"]);
+    expect(tabs.value[0]?.streams.length).toBe(0);
+  });
+});

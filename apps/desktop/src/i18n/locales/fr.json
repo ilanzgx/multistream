@@ -138,7 +138,11 @@
       "connections": "Connexions",
       "resources": "Transcription",
       "recording": "Enregistrement",
-      "about": "À propos"
+      "about": "À propos",
+      "alwaysShowTitle": "Toujours afficher la barre d'onglets",
+      "alwaysShowDescription": "Garde la barre d'onglets visible même lorsqu'un seul onglet est ouvert",
+      "backgroundAudioTitle": "Audio des onglets en arrière-plan",
+      "backgroundAudioDescription": "Garde le son des streams actif lors du changement d'onglet"
     },
     "about": {
       "title": "À propos de Multistream",
@@ -209,7 +213,8 @@
       "streamEnded": "Le flux est terminé. Sauvegarde de l'enregistrement...",
       "streamError": "Erreur d'enregistrement : {error}",
       "customNotSupported": "L'enregistrement n'est pas pris en charge pour les flux personnalisés.",
-      "orphanFound": "{count} enregistrement(s) incomplet(s) trouvé(s)"
+      "orphanFound": "{count} enregistrement(s) incomplet(s) trouvé(s)",
+      "cancelled": "Enregistrement annulé avant la capture de la vidéo."
     },
     "hardwareAcceleration": {
       "title": "Accélération matérielle (Expérimental)",
@@ -553,5 +558,19 @@
     "immersive": {
       "toastEnabled": "Mode immersif activé — survolez les bords de l'écran ou appuyez sur Échap pour quitter (F11 pour Plein écran)"
     }
+  },
+  "tabs": {
+    "barLabel": "Onglets de streams",
+    "newTab": "Nouvel onglet",
+    "newTabTooltip": "Nouvel onglet (Ctrl+T)",
+    "closeTab": "Fermer l'onglet",
+    "renamePlaceholder": "Nom de l'onglet...",
+    "maxTabs": "Maximum de {max} onglets atteint",
+    "switchedToExisting": "Basculé vers l'onglet avec {channel}",
+    "dropToNewTab": "Nouvel onglet",
+    "recordingIndicator": "Enregistrement actif dans cet onglet",
+    "closeRecordingTitle": "Fermer l'onglet avec un enregistrement actif ?",
+    "closeRecordingDescription": "Un ou plusieurs streams de cet onglet sont en cours d'enregistrement. Fermer l'onglet arrêtera et finalisera ces enregistrements.",
+    "closeRecordingConfirm": "Arrêter et fermer l'onglet"
   }
 }

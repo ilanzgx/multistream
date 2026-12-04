@@ -138,7 +138,11 @@
       "connections": "Verbindungen",
       "resources": "Transkription",
       "recording": "Aufnahme",
-      "about": "Über"
+      "about": "Über",
+      "alwaysShowTitle": "Tab-Leiste immer anzeigen",
+      "alwaysShowDescription": "Behält die Tab-Leiste sichtbar, auch wenn nur ein Tab geöffnet ist",
+      "backgroundAudioTitle": "Audio in Hintergrund-Tabs",
+      "backgroundAudioDescription": "Lässt den Ton von Streams beim Wechseln zu einem anderen Tab aktiv"
     },
     "about": {
       "title": "Über Multistream",
@@ -209,7 +213,8 @@
       "streamEnded": "Stream beendet. Aufnahme wird gespeichert...",
       "streamError": "Aufnahmefehler: {error}",
       "customNotSupported": "Aufnahme wird für benutzerdefinierte Streams nicht unterstützt.",
-      "orphanFound": "{count} unvollständige Aufnahme(n) gefunden"
+      "orphanFound": "{count} unvollständige Aufnahme(n) gefunden",
+      "cancelled": "Aufnahme abgebrochen, bevor Video erfasst wurde."
     },
     "hardwareAcceleration": {
       "title": "Hardwarebeschleunigung (Experimentell)",
@@ -553,5 +558,19 @@
     "immersive": {
       "toastEnabled": "Immersiver Modus aktiviert — Bildschirmränder berühren oder Esc zum Beenden drücken (F11 für Vollbild)"
     }
+  },
+  "tabs": {
+    "barLabel": "Stream-Tabs",
+    "newTab": "Neuer Tab",
+    "newTabTooltip": "Neuer Tab (Strg+T)",
+    "closeTab": "Tab schließen",
+    "renamePlaceholder": "Tab-Name...",
+    "maxTabs": "Maximal {max} Tabs erreicht",
+    "switchedToExisting": "Zum Tab mit {channel} gewechselt",
+    "dropToNewTab": "Neuer Tab",
+    "recordingIndicator": "Aufnahme in diesem Tab aktiv",
+    "closeRecordingTitle": "Tab mit aktiver Aufnahme schließen?",
+    "closeRecordingDescription": "Ein oder mehrere Streams in diesem Tab werden derzeit aufgenommen. Das Schließen des Tabs beendet und speichert diese Aufnahmen.",
+    "closeRecordingConfirm": "Stoppen & Tab schließen"
   }
 }

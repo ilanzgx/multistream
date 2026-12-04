@@ -169,6 +169,7 @@ pub async fn start_recording(
         };
 
         let is_user_stop = matches!(stop_reason, StopReason::UserRequested);
+        let mut emitted_error = false;
 
         if !is_user_stop {
             let clean_exit = exit_code == Some(0);
@@ -181,6 +182,7 @@ pub async fn start_recording(
                     },
                 );
             } else {
+                emitted_error = true;
                 let _ = app_clone.emit(
                     "recording:error",
                     RecordingErrorPayload {
@@ -191,18 +193,17 @@ pub async fn start_recording(
             }
         }
 
-        #[cfg(unix)]
         if is_user_stop {
-            // Coordinate remuxing with Unix process-group shutdown.
-            // When SIGTERM is sent to the process group, streamlink exits almost instantly,
-            // unblocking child.wait() above. However, the grandchild (ffmpeg) is still shutting down
-            // during the 300ms window before SIGKILL.
-            // Sleeping for 500ms ensures ffmpeg has completely exited and released the file lock
-            // before we attempt to remux the .ts file.
-            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+            // Let the OS finish tearing down the child process and releasing file handles
+            // before FFmpeg opens the .ts capture for remuxing.
+            #[cfg(unix)]
+            let settle_delay = Duration::from_millis(500);
+            #[cfg(not(unix))]
+            let settle_delay = Duration::from_millis(150);
+            tokio::time::sleep(settle_delay).await;
         }
 
-        run_remux(app_clone, sid).await;
+        run_remux(app_clone, sid, is_user_stop, emitted_error).await;
     });
 
     Ok(())
@@ -574,7 +575,34 @@ pub async fn shutdown_all_recordings(app: &AppHandle) {
     }
 }
 
-async fn run_remux(app: AppHandle, stream_id: String) {
+const MIN_CAPTURE_BYTES: u64 = 188;
+
+#[derive(Debug, PartialEq, Eq)]
+enum CaptureOutcome {
+    ProceedToRemux,
+    UserCancelled,
+    EmptyStreamError,
+    AlreadyReportedError,
+}
+
+fn classify_capture_before_remux(
+    ts_size: u64,
+    is_user_stop: bool,
+    emitted_error: bool,
+) -> CaptureOutcome {
+    if ts_size >= MIN_CAPTURE_BYTES {
+        return CaptureOutcome::ProceedToRemux;
+    }
+    if is_user_stop {
+        return CaptureOutcome::UserCancelled;
+    }
+    if emitted_error {
+        return CaptureOutcome::AlreadyReportedError;
+    }
+    CaptureOutcome::EmptyStreamError
+}
+
+async fn run_remux(app: AppHandle, stream_id: String, is_user_stop: bool, emitted_error: bool) {
     let state = app.state::<RecordingManager>();
 
     let (ts_path, mp4_path) = {
@@ -586,18 +614,40 @@ async fn run_remux(app: AppHandle, stream_id: String) {
         (entry.temp_path.clone(), entry.output_path.clone())
     };
 
-    if std::fs::metadata(&ts_path).map(|m| m.len()).unwrap_or(0) == 0 {
-        let _ = std::fs::remove_file(&ts_path);
-        let mut entries = state.entries.lock().await;
-        entries.remove(&stream_id);
-        let _ = app.emit(
-            "recording:error",
-            RecordingErrorPayload {
-                stream_id: stream_id.clone(),
-                error: "Stream ended before any video was recorded.".into(),
-            },
-        );
-        return;
+    let ts_size = std::fs::metadata(&ts_path).map(|m| m.len()).unwrap_or(0);
+    match classify_capture_before_remux(ts_size, is_user_stop, emitted_error) {
+        CaptureOutcome::ProceedToRemux => {}
+        CaptureOutcome::UserCancelled => {
+            let _ = std::fs::remove_file(&ts_path);
+            let mut entries = state.entries.lock().await;
+            entries.remove(&stream_id);
+            let _ = app.emit(
+                "recording:cancelled",
+                RecordingIdPayload {
+                    stream_id: stream_id.clone(),
+                },
+            );
+            return;
+        }
+        CaptureOutcome::EmptyStreamError => {
+            let _ = std::fs::remove_file(&ts_path);
+            let mut entries = state.entries.lock().await;
+            entries.remove(&stream_id);
+            let _ = app.emit(
+                "recording:error",
+                RecordingErrorPayload {
+                    stream_id: stream_id.clone(),
+                    error: "Stream ended before any video was recorded.".into(),
+                },
+            );
+            return;
+        }
+        CaptureOutcome::AlreadyReportedError => {
+            let _ = std::fs::remove_file(&ts_path);
+            let mut entries = state.entries.lock().await;
+            entries.remove(&stream_id);
+            return;
+        }
     }
 
     let _ = app.emit(
@@ -672,6 +722,7 @@ async fn run_ffmpeg_remux(
 
     let remux_timeout = Duration::from_secs(30 * 60);
     let deadline = tokio::time::Instant::now() + remux_timeout;
+    let mut last_stderr = String::new();
 
     loop {
         match tokio::time::timeout_at(deadline, rx.recv()).await {
@@ -700,13 +751,24 @@ async fn run_ffmpeg_remux(
                         }
                     }
                 }
+                CommandEvent::Stderr(line) => {
+                    let text = String::from_utf8_lossy(&line);
+                    if let Some(non_empty) = text.lines().rev().find(|l| !l.trim().is_empty()) {
+                        last_stderr = non_empty.trim().to_string();
+                    }
+                }
                 CommandEvent::Terminated(payload) => {
                     return if payload.code == Some(0) {
                         publish_remux(temporary, mp4_path)
-                    } else {
+                    } else if last_stderr.is_empty() {
                         Err(RecordingError::SpawnFailed(format!(
                             "ffmpeg exited with code {:?}",
                             payload.code
+                        )))
+                    } else {
+                        Err(RecordingError::SpawnFailed(format!(
+                            "ffmpeg exited with code {:?}: {}",
+                            payload.code, last_stderr
                         )))
                     };
                 }
@@ -822,5 +884,75 @@ mod tests {
             fs::read(directory.path().join("recording-recovered-2.mp4")).unwrap(),
             b"recovered"
         );
+    }
+
+    #[test]
+    fn cancels_cleanly_when_user_stops_before_capture_writes_any_packet() {
+        // Arrange
+        let ts_size = 0;
+        let is_user_stop = true;
+        let emitted_error = false;
+
+        // Act
+        let outcome = classify_capture_before_remux(ts_size, is_user_stop, emitted_error);
+
+        // Assert
+        assert_eq!(outcome, CaptureOutcome::UserCancelled);
+    }
+
+    #[test]
+    fn treats_partial_ts_packet_as_cancelled_on_user_stop() {
+        // Arrange
+        let ts_size = MIN_CAPTURE_BYTES - 1;
+        let is_user_stop = true;
+        let emitted_error = false;
+
+        // Act
+        let outcome = classify_capture_before_remux(ts_size, is_user_stop, emitted_error);
+
+        // Assert
+        assert_eq!(outcome, CaptureOutcome::UserCancelled);
+    }
+
+    #[test]
+    fn proceeds_to_remux_when_at_least_one_ts_packet_was_captured() {
+        // Arrange
+        let ts_size = MIN_CAPTURE_BYTES;
+        let is_user_stop = true;
+        let emitted_error = false;
+
+        // Act
+        let outcome = classify_capture_before_remux(ts_size, is_user_stop, emitted_error);
+
+        // Assert
+        assert_eq!(outcome, CaptureOutcome::ProceedToRemux);
+    }
+
+    #[test]
+    fn avoids_duplicate_error_when_process_error_was_already_emitted() {
+        // Arrange
+        let ts_size = 0;
+        let is_user_stop = false;
+        let emitted_error = true;
+
+        // Act
+        let outcome = classify_capture_before_remux(ts_size, is_user_stop, emitted_error);
+
+        // Assert
+        assert_eq!(outcome, CaptureOutcome::AlreadyReportedError);
+    }
+
+    #[test]
+    fn emits_empty_stream_error_when_stream_ends_cleanly_without_video() {
+        // Arrange
+        let ts_size = 0;
+        let is_user_stop = false;
+        let emitted_error = false;
+
+        // Act
+        let outcome = classify_capture_before_remux(ts_size, is_user_stop, emitted_error);
+
+        // Assert
+        assert_eq!(outcome, CaptureOutcome::EmptyStreamError);
     }
 }

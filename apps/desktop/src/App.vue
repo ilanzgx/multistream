@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { ref, watch, onMounted, onUnmounted } from "vue";
+import { ref, computed, watch, onMounted, onUnmounted } from "vue";
 import { Menu, X, WifiOff } from "@lucide/vue";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { useStreams, type Platform } from "./composables/useStreams";
+import { useTabs, MAX_TABS } from "./composables/useTabs";
 import { usePreferences } from "./composables/usePreferences";
 import { useUpdater, isTauri } from "./composables/useUpdater";
 import { useLiveStatus } from "./composables/useLiveStatus";
@@ -17,6 +18,7 @@ import ToastProvider from "./components/ui/toast/ToastProvider.vue";
 import FollowedChannelsSidebar from "./components/main/FollowedChannelsSidebar.vue";
 import SidebarPanel from "./components/main/SidebarPanel.vue";
 import StreamGrid from "./components/main/StreamGrid.vue";
+import StreamTabs from "./components/main/StreamTabs.vue";
 import EmptyState from "./components/main/EmptyState.vue";
 import OnboardingTour from "./components/dialogs/OnboardingTour.vue";
 import TwitchAuthDialog from "./components/dialogs/TwitchAuthDialog.vue";
@@ -71,7 +73,9 @@ watch(
   { immediate: true }
 );
 
-const { streams, addStream, clearStreams } = useStreams();
+const { streams, allStreams, addStream, clearStreams } = useStreams();
+const { activeTabId, hasMultipleTabs, createTab, switchTab, cycleTab, switchTabByIndex } =
+  useTabs();
 const {
   sidebarOpen,
   setSelectedChat,
@@ -79,6 +83,7 @@ const {
   setOnboardingCompleted,
   pendingChangelogVersion,
   setPendingChangelogVersion,
+  alwaysShowTabBar,
 } = usePreferences();
 const { checkForUpdates } = useUpdater();
 const { refreshSuggestions, startPolling } = useLiveStatus();
@@ -90,11 +95,44 @@ const {
   immersiveModeEnabled,
   isLeftPanelRevealed,
   isRightPanelRevealed,
+  isTopBarRevealed,
   revealLeftPanel,
   revealRightPanel,
+  revealTopBar,
   toggleFullscreen,
   handleEscape,
 } = useImmersiveMode();
+
+const shouldShowTabBar = computed(() => hasMultipleTabs.value || alwaysShowTabBar.value);
+
+function handleTabShortcut(key: string, shiftKey: boolean): boolean {
+  const lower = key.toLowerCase();
+  if (lower === "t") {
+    const created = createTab({ switchTo: true });
+    if (!created) {
+      toast.warning(t("tabs.maxTabs", { max: MAX_TABS }));
+    }
+    return true;
+  }
+
+  if (lower === "w") {
+    window.dispatchEvent(new CustomEvent("multistream-close-active-tab"));
+    return true;
+  }
+
+  if (key === "Tab") {
+    cycleTab(shiftKey ? -1 : 1);
+    return true;
+  }
+
+  const num = parseInt(key, 10);
+  if (num >= 1 && num <= 9) {
+    switchTabByIndex(num - 1);
+    return true;
+  }
+
+  return false;
+}
 const {
   needsConfirmation: needsGraphicsConfirmation,
   wasAutoReverted: wasGraphicsAutoReverted,
@@ -124,6 +162,14 @@ function handleGlobalKeyDown(e: KeyboardEvent) {
   const target = e.target as HTMLElement;
   if (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable) {
     return;
+  }
+
+  // Ctrl/Cmd tab shortcuts: Ctrl+T, Ctrl+W, Ctrl+Tab, Ctrl+1..9
+  if (e.ctrlKey || e.metaKey) {
+    if (handleTabShortcut(e.key, e.shiftKey)) {
+      e.preventDefault();
+      return;
+    }
   }
 
   // F11: toggle fullscreen
@@ -168,6 +214,12 @@ function handleGlobalKeyDown(e: KeyboardEvent) {
 
 function handleFrameShortcuts(e: MessageEvent) {
   if (e.data?.type !== "SHORTCUT" || showOnboarding.value) return;
+
+  if (e.data?.ctrlKey && typeof e.data?.key === "string") {
+    if (handleTabShortcut(e.data.key, Boolean(e.data.shiftKey))) {
+      return;
+    }
+  }
 
   if (e.data?.key === "F11") {
     toggleFullscreen();
@@ -319,9 +371,11 @@ onMounted(async () => {
       }
     } else {
       clearStreams();
+      const startupTabId = activeTabId.value;
       for (const s of parsedStreams) {
         const resolved = await resolveStream(s);
         if (resolved) {
+          if (!switchTab(startupTabId)) break;
           addStream(
             resolved.channel,
             resolved.platform,
@@ -333,6 +387,7 @@ onMounted(async () => {
           toast.error(t("toasts.youtube.offline"));
         }
       }
+      switchTab(startupTabId);
       window.history.replaceState({}, "", window.location.pathname);
     }
   } catch {
@@ -402,12 +457,19 @@ onUnmounted(() => {
         </div>
       </div>
 
+      <!-- tab bar -->
+      <StreamTabs />
+
       <!-- main -->
       <main class="flex-1 overflow-y-auto bg-[#1f2227]">
-        <!-- stream grid -->
-        <StreamGrid v-if="streams.length > 0" />
+        <!-- stream grid (kept mounted across tab switches to preserve iframes / Graveyard) -->
+        <StreamGrid v-if="allStreams.length > 0" v-show="streams.length > 0" />
 
-        <EmptyState v-else @add="sidebarRef?.openAddDialog()" @tour="showOnboarding = true" />
+        <EmptyState
+          v-if="streams.length === 0"
+          @add="sidebarRef?.openAddDialog()"
+          @tour="showOnboarding = true"
+        />
       </main>
     </div>
 
@@ -415,6 +477,12 @@ onUnmounted(() => {
     <SidebarPanel ref="sidebarRef" />
 
     <!-- edge hover trigger zones for immersive mode -->
+    <div
+      v-if="immersiveModeEnabled && shouldShowTabBar && !isTopBarRevealed"
+      data-testid="immersive-top-trigger"
+      class="fixed top-0 inset-x-0 h-2.5 z-40 pointer-events-auto"
+      @mouseenter="revealTopBar"
+    />
     <div
       v-if="immersiveModeEnabled && !isLeftPanelRevealed"
       data-testid="immersive-left-trigger"

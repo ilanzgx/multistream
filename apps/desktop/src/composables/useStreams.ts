@@ -6,6 +6,8 @@ import { useRecents } from "./useRecents";
 import { useFocusedStream } from "./useFocusedStream";
 import { useMediaCodecs } from "./useMediaCodecs";
 import { useRecording } from "./useRecording";
+import { useTabs, MAX_GLOBAL_STREAMS } from "./useTabs";
+import { usePreferences } from "./usePreferences";
 import { WATCH_TIME_CONFIG } from "@/config/watchTime";
 
 export type Platform = "kick" | "twitch" | "youtube" | "custom";
@@ -21,25 +23,26 @@ export interface Stream {
   handle?: string;
 }
 
-const isMatchingStream = (
-  stream: Stream,
-  channel: string,
-  platform: Platform,
-  iframeUrl?: string
-): boolean => {
-  if (stream.platform !== platform) return false;
-  if (platform === "custom" && (iframeUrl || stream.iframeUrl)) {
-    return stream.iframeUrl?.toLowerCase() === (iframeUrl || "").toLowerCase();
-  }
-  return stream.channel.toLowerCase() === channel.toLowerCase();
-};
-
 const _useStreams = () => {
   const { t } = useI18n();
-  const streams = useStorage<Stream[]>("streams", []);
+  const {
+    activeTab,
+    activeTabId,
+    allStreams,
+    findTabByStream,
+    setActiveTabStreams,
+    removeStreamFromAnyTab,
+    switchTab,
+  } = useTabs();
   const { addRecent } = useRecents();
   const { clearFocus, focusedStreamId } = useFocusedStream();
   const { checkVideoCodecs } = useMediaCodecs();
+  const { backgroundTabAudioEnabled } = usePreferences();
+
+  const streams = computed<Stream[]>({
+    get: () => activeTab.value.streams,
+    set: (next) => setActiveTabStreams(next),
+  });
 
   // tracks streams currently animating out (two-phase removal)
   // prevents iframe destruction caused by immediate DOM removal/reflow
@@ -48,9 +51,9 @@ const _useStreams = () => {
   // Session watch time tracking
   const sessionStartTimes = reactive<Record<string, number>>({});
 
-  // Reactively track changes to streams to manage session start times (covers additions, removals, and backup imports)
+  // Reactively track changes to all streams to manage session start times (covers additions, removals, tab changes, and backup imports)
   watch(
-    streams,
+    allStreams,
     (newStreams) => {
       newStreams.forEach((s) => {
         if (!sessionStartTimes[s.id]) {
@@ -100,7 +103,9 @@ const _useStreams = () => {
   const tick = (currentNow: number) => {
     now.value = currentNow;
 
-    if (streams.value.length === 0) {
+    const trackedStreams = backgroundTabAudioEnabled.value ? allStreams.value : streams.value;
+
+    if (trackedStreams.length === 0) {
       lastSyncTime = currentNow;
       lastTickTime = currentNow;
       return;
@@ -108,7 +113,7 @@ const _useStreams = () => {
 
     const delta = Math.max(0, currentNow - lastTickTime);
 
-    streams.value.forEach((s) => {
+    trackedStreams.forEach((s) => {
       // Only accumulate for streams that are not currently animating out/leaving
       if (!leavingIds.has(s.id)) {
         const key = `${s.platform}:${s.channel.toLowerCase()}`;
@@ -152,19 +157,26 @@ const _useStreams = () => {
     displayName?: string,
     handle?: string
   ) => {
-    if (streams.value.some((s) => isMatchingStream(s, channel, platform, iframeUrl))) {
-      toast.warning(t("toasts.add.alreadyAdded"));
+    const cleanHandle = handle ? handle.replace(/^@+/, "").trim() : undefined;
+    const streamName = displayName || cleanHandle || channel;
+
+    const existingTab = findTabByStream(channel, platform, iframeUrl);
+    if (existingTab) {
+      if (existingTab.id === activeTabId.value) {
+        toast.warning(t("toasts.add.alreadyAdded"));
+        return;
+      }
+      switchTab(existingTab.id);
+      toast.info(t("tabs.switchedToExisting", { channel: streamName }));
       return;
     }
 
-    if (streams.value.length >= 12) {
+    if (allStreams.value.length >= MAX_GLOBAL_STREAMS) {
       toast.warning(t("toasts.add.maxStreams"));
       return;
     }
 
     checkVideoCodecs();
-
-    const cleanHandle = handle ? handle.replace(/^@+/, "").trim() : undefined;
 
     const newId = crypto.randomUUID();
     streams.value = [
@@ -181,9 +193,17 @@ const _useStreams = () => {
 
     now.value = Date.now();
 
-    const streamName = displayName || cleanHandle || channel;
     toast.success(`${streamName} ${t("toasts.add.added")}`);
     addRecent(channel, platform, iframeUrl, displayName, cleanHandle);
+  };
+
+  const cleanupRemovedStreams = (removedStreams: Stream[]) => {
+    const { isRecording, stopRecording } = useRecording();
+    removedStreams.forEach((s) => {
+      if (isRecording(s.id)) stopRecording(s.id);
+      leavingIds.delete(s.id);
+      flushStreamWatchTime(s);
+    });
   };
 
   /**
@@ -195,7 +215,7 @@ const _useStreams = () => {
    * @return void
    */
   const removeStream = (id: string) => {
-    const stream = streams.value.find((s) => s.id === id);
+    const stream = removeStreamFromAnyTab(id);
     if (!stream) return;
 
     const { isRecording, stopRecording } = useRecording();
@@ -203,14 +223,9 @@ const _useStreams = () => {
       stopRecording(id);
     }
 
-    streams.value = streams.value.filter((s) => s.id !== id);
-
     if (focusedStreamId.value === id) {
       clearFocus();
     }
-
-    const streamName = stream.displayName || stream.handle || stream.channel;
-    toast.success(`${streamName} ${t("toasts.remove")}`);
 
     flushStreamWatchTime(stream);
   };
@@ -292,12 +307,14 @@ const _useStreams = () => {
 
   return {
     streams,
+    allStreams,
     addStream,
     removeStream,
     requestRemoveStream,
     isLeaving,
     getStreamKey,
     clearStreams,
+    cleanupRemovedStreams,
     gridClass,
     sessionStartTimes,
     now,

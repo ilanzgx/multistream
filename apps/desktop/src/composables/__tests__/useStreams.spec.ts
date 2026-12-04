@@ -1,6 +1,7 @@
 import { effectScope, EffectScope } from "vue";
 import { describe, it, expect, beforeEach, beforeAll, afterAll, afterEach, vi } from "vitest";
 import { useStreams } from "../useStreams";
+import { useTabs } from "../useTabs";
 import { toast } from "@/composables/useToast";
 
 vi.mock("vue-i18n", () => ({
@@ -13,6 +14,7 @@ vi.mock("@/composables/useToast", () => ({
   toast: {
     success: vi.fn(),
     warning: vi.fn(),
+    info: vi.fn(),
     error: vi.fn(),
   },
 }));
@@ -53,6 +55,7 @@ describe("useStreams composable unit tests", () => {
     localStorage.clear();
     vi.clearAllMocks();
     scope = effectScope();
+    scope.run(() => useTabs())!.resetTabs();
     sut = scope.run(() => useStreams())!;
     sut.clearStreams();
     sut.resetTimerState();
@@ -146,12 +149,13 @@ describe("useStreams composable unit tests", () => {
     expect(toast.warning).toHaveBeenCalledWith("toasts.add.alreadyAdded");
   });
 
-  it("should remove a stream by ID and show displayName in toast", () => {
+  it("should remove a stream by ID without showing a toast", () => {
     // Arrange
     const { addStream, removeStream, streams } = sut;
 
     addStream("stream1", "kick");
     addStream("dQw4w9WgXcQ", "youtube", undefined, "Batzera", "batzera1");
+    vi.clearAllMocks();
 
     // Assert (check if streams were added)
     expect(streams.value.length).toBe(2);
@@ -160,10 +164,10 @@ describe("useStreams composable unit tests", () => {
     const ytStreamId = streams.value.find((s) => s.channel === "dQw4w9WgXcQ")!.id;
     removeStream(ytStreamId);
 
-    // Assert (check if ytStream was removed and toast used displayName)
+    // Assert (check if ytStream was removed without triggering a toast)
     expect(streams.value.length).toBe(1);
     expect(streams.value.find((s) => s.channel === "dQw4w9WgXcQ")).toBeUndefined();
-    expect(toast.success).toHaveBeenCalledWith("Batzera toasts.remove");
+    expect(toast.success).not.toHaveBeenCalled();
   });
 
   it("should clear all streams", () => {
@@ -425,6 +429,47 @@ describe("useStreams composable unit tests", () => {
 
       // Verify watchHistory has no entry for twitch:gaules (not accumulated)
       expect(watchHistory.value["twitch:gaules"]).toBeUndefined();
+    });
+  });
+
+  describe("Multi-tab global rules", () => {
+    it("should switch to existing tab when adding a channel already open in another tab", () => {
+      // Arrange
+      const { addStream, streams, allStreams } = sut;
+      const { activeTabId, createTab } = scope.run(() => useTabs())!;
+      const tab1Id = activeTabId.value;
+      addStream("gaules", "twitch");
+      const tab2 = createTab({ switchTo: true })!;
+      expect(activeTabId.value).toBe(tab2.id);
+
+      // Act
+      addStream("gaules", "twitch");
+
+      // Assert
+      expect(activeTabId.value).toBe(tab1Id);
+      expect(allStreams.value.length).toBe(1);
+      expect(streams.value.length).toBe(1);
+      expect(toast.info).toHaveBeenCalledWith("tabs.switchedToExisting");
+    });
+
+    it("should enforce the 12-stream global cap across all tabs", () => {
+      // Arrange
+      const { addStream, allStreams } = sut;
+      const { createTab } = scope.run(() => useTabs())!;
+      for (let i = 0; i < 6; i++) {
+        addStream(`tab1_${i}`, "twitch");
+      }
+      createTab({ switchTo: true });
+      for (let i = 0; i < 6; i++) {
+        addStream(`tab2_${i}`, "twitch");
+      }
+
+      // Act
+      addStream("overflow_stream", "twitch");
+
+      // Assert
+      expect(allStreams.value.length).toBe(12);
+      expect(toast.warning).toHaveBeenCalledWith("toasts.add.maxStreams");
     });
   });
 });

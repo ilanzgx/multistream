@@ -8,7 +8,7 @@ import { useLiveStatus } from "@/composables/useLiveStatus";
 import { useProfilePicture } from "@/composables/useProfilePicture";
 import { useFocusedStream } from "@/composables/useFocusedStream";
 
-const props = defineProps<{ channel: string; channelid: string }>();
+const props = defineProps<{ channel: string; channelid: string; backgroundMuted?: boolean }>();
 
 const { nativePlayerEnabled, adblockEnabled } = usePreferences();
 const { getStatus } = useLiveStatus();
@@ -35,6 +35,7 @@ const embedUrl = computed(() => {
       :viewer-count="liveStatus?.viewerCount"
       :avatar-url="profilePicture"
       :is-focused="isStreamFocused"
+      :background-muted="backgroundMuted"
     />
     <iframe
       v-else

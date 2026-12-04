@@ -30,6 +30,7 @@ const props = defineProps<{
   viewerCount?: number;
   avatarUrl?: string | null;
   isFocused?: boolean;
+  backgroundMuted?: boolean;
 }>();
 
 const { t } = useI18n();
@@ -59,7 +60,14 @@ function retryLoad() {
 
 const isPlaying = ref(true);
 const isMuted = ref(true);
+const effectiveMuted = computed(() => isMuted.value || Boolean(props.backgroundMuted));
 const volume = ref([50]);
+
+watch(effectiveMuted, (muted) => {
+  if (videoRef.value) {
+    videoRef.value.muted = muted;
+  }
+});
 const isFullscreen = ref(false);
 const showControls = ref(true);
 const qualityMenuOpen = ref(false);
@@ -117,7 +125,7 @@ function togglePlay() {
 function toggleMute() {
   if (!videoRef.value) return;
   isMuted.value = !isMuted.value;
-  videoRef.value.muted = isMuted.value;
+  videoRef.value.muted = effectiveMuted.value;
 }
 
 function onVolumeChange(val: number[] | undefined) {
@@ -128,7 +136,7 @@ function onVolumeChange(val: number[] | undefined) {
   videoRef.value.volume = v / 100;
   if (v > 0 && isMuted.value) {
     isMuted.value = false;
-    videoRef.value.muted = false;
+    videoRef.value.muted = effectiveMuted.value;
   }
   if (v === 0) {
     isMuted.value = true;
@@ -236,7 +244,7 @@ async function loadStream() {
 
     const v = volume.value[0] ?? 50;
     videoRef.value.volume = v / 100;
-    videoRef.value.muted = isMuted.value || v === 0;
+    videoRef.value.muted = effectiveMuted.value || v === 0;
 
     if (hls) {
       hls.destroy();
@@ -625,7 +633,7 @@ onBeforeUnmount(() => {
       :class="{ 'opacity-0': isLoading }"
       autoplay
       playsinline
-      :muted="isMuted"
+      :muted="effectiveMuted"
       @play="onVideoPlaying"
       @playing="onVideoPlaying"
       @pause="onVideoPaused"

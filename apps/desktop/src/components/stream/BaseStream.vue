@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useStreams, type Platform } from "@/composables/useStreams";
+import { useTabs } from "@/composables/useTabs";
 import { useFocusedStream } from "@/composables/useFocusedStream";
 import {
   X,
@@ -27,6 +28,7 @@ import { usePreferences } from "@/composables/usePreferences";
 import { useNetworkStatus } from "@/composables/useNetworkStatus";
 
 const { requestRemoveStream, sessionStartTimes, now } = useStreams();
+const { isInActiveTab } = useTabs();
 const { addFavorite, removeFavorite, favorites } = useFavorites();
 const { toggleFocus, isFocused, clearFocus, focusedStreamId } = useFocusedStream();
 const { captureStream, isCapturing } = useScreenshot();
@@ -259,6 +261,9 @@ const checkMedia = () => {
 
   if (iframe) {
     iframe.addEventListener("load", () => {
+      window.dispatchEvent(
+        new CustomEvent("multistream-iframe-loaded", { detail: { id: props.channelid } })
+      );
       setTimeout(
         () => {
           isLoading.value = false;
@@ -407,6 +412,7 @@ onUnmounted(() => {
 });
 
 function onScreenshotEvent() {
+  if (!isInActiveTab(props.channelid)) return;
   if (!isFocused(props.channelid)) return;
   handleScreenshot();
 }

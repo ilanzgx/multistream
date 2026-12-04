@@ -2,6 +2,7 @@ import { onMounted, onUnmounted } from "vue";
 import { onOpenUrl, getCurrent } from "@tauri-apps/plugin-deep-link";
 import { invoke } from "@tauri-apps/api/core";
 import { useStreams } from "./useStreams";
+import { useTabs, MAX_TABS } from "./useTabs";
 import { useLiveStatus } from "./useLiveStatus";
 import { parseUrlOptions } from "../lib/parseUrlOptions";
 import { resolveStream } from "../lib/streamResolver";
@@ -9,7 +10,8 @@ import { toast } from "@/composables/useToast";
 import { i18n } from "../i18n";
 
 export function useDeepLink() {
-  const { addStream, clearStreams } = useStreams();
+  const { streams, addStream, clearStreams } = useStreams();
+  const { activeTabId, createTab, switchTab, closeTab, getTabById } = useTabs();
   const { getStatus } = useLiveStatus();
   let unlisten: (() => void) | null = null;
   let isUnmounted = false;
@@ -24,8 +26,20 @@ export function useDeepLink() {
           const parsedStreams = parseUrlOptions(url.search);
           if (parsedStreams && parsedStreams.length > 0) {
             const isAppend = url.host === "add" || url.searchParams.get("mode") === "append";
+            let targetTabId: string | null = activeTabId.value;
+            let createdNewTab = false;
             if (!isAppend) {
-              clearStreams();
+              if ((streams?.value?.length ?? 0) > 0) {
+                const opened = createTab({ switchTo: true });
+                if (!opened) {
+                  toast.warning(i18n.global.t("tabs.maxTabs", { max: MAX_TABS }));
+                  continue;
+                }
+                targetTabId = opened.id;
+                createdNewTab = true;
+              } else {
+                clearStreams();
+              }
             }
             const hasYoutube = parsedStreams.some((s) => s.platform === "youtube");
             if (hasYoutube) {
@@ -39,6 +53,9 @@ export function useDeepLink() {
               for (const s of parsedStreams) {
                 const resolved = await resolveStream(s, getStatus);
                 if (resolved) {
+                  if (targetTabId && !switchTab(targetTabId)) {
+                    break;
+                  }
                   addStream(
                     resolved.channel,
                     resolved.platform,
@@ -54,6 +71,14 @@ export function useDeepLink() {
             } finally {
               if (hasYoutube) {
                 toast.dismiss("yt-detecting");
+              }
+            }
+            if (targetTabId) {
+              const targetTab = getTabById(targetTabId);
+              if (createdNewTab && targetTab && targetTab.streams.length === 0) {
+                closeTab(targetTabId);
+              } else if (targetTab) {
+                switchTab(targetTabId);
               }
             }
             if (addedCount > 0) {
