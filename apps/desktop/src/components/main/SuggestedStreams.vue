@@ -142,7 +142,7 @@ const handleManualRefresh = () => {
 <template>
   <div
     v-if="suggestedStreams.length"
-    class="mt-6 flex flex-col items-center gap-4 animate-in fade-in slide-in-from-bottom-4 duration-700 w-full max-w-5xl md:max-w-6xl lg:max-w-8xl"
+    class="mt-6 flex flex-col items-center gap-4 animate-in fade-in slide-in-from-bottom-4 duration-700 w-full max-w-[1040px]"
   >
     <div
       class="flex items-center gap-2 text-gray-400 text-xs font-medium uppercase tracking-widest select-none"
@@ -210,11 +210,11 @@ const handleManualRefresh = () => {
       </button>
     </div>
 
-    <div class="flex flex-wrap justify-center gap-4 w-full">
+    <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4 w-full">
       <button
         v-for="stream in paginatedStreams"
         :key="`${stream.platform}:${stream.channel}`"
-        class="group relative flex flex-col w-40 overflow-hidden rounded-xl bg-[#14161a] border border-[#2a2d33] transition-all duration-300 hover:border-[#3a3f4b] hover:-translate-y-1 cursor-pointer text-left"
+        class="group relative flex flex-col w-full min-w-0 overflow-hidden rounded-xl bg-[#14161a] border border-[#2a2d33] transition-all duration-300 hover:border-[#3a3f4b] hover:-translate-y-1 cursor-pointer text-left"
         @click="
           addStream(stream.channel, stream.platform, undefined, stream.displayName, stream.handle)
         "
@@ -255,7 +255,7 @@ const handleManualRefresh = () => {
         <div class="p-3 pt-2 flex flex-col gap-0.5 relative z-10">
           <div class="flex items-center justify-between gap-2">
             <span
-              class="text-xs font-bold text-white truncate max-w-28"
+              class="text-xs font-bold text-white truncate min-w-0 flex-1"
               :title="stream.displayName || stream.channel"
               >{{ stream.displayName || stream.channel }}</span
             >
@@ -263,6 +263,7 @@ const handleManualRefresh = () => {
               :is="PLATFORMS[stream.platform]?.icon"
               v-if="PLATFORMS[stream.platform]"
               :size="16"
+              class="shrink-0"
               :style="{ color: PLATFORMS[stream.platform]?.color }"
             />
           </div>
