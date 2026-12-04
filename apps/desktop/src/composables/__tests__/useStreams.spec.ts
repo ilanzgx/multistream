@@ -461,14 +461,25 @@ describe("useStreams composable unit tests", () => {
       expect(watchHistory.value["twitch:gaules"]).toBe(60000);
       expect(watchHistory.value["kick:xqc"]).toBeUndefined();
 
-      // Act: visit dormant tab and switch back to active tab, then advance another 60s
+      // Act: advance clock 60s before visiting dormant tab, then switch back and advance another 60s
+      vi.setSystemTime(new Date(1600000000000 + 60000));
       switchTab(dormant.id);
       switchTab(activeId);
       tick(1600000000000 + 120000);
 
-      // Assert: visited background tab is now credited when backgroundTabAudioEnabled is true
-      expect(sessionStartTimes["dormant-1"]).toBeDefined();
+      // Assert: visited background tab initializes at activation timestamp and is now credited
+      expect(sessionStartTimes["dormant-1"]).toBe(1600000000000 + 60000);
       expect(watchHistory.value["kick:xqc"]).toBe(60000);
+
+      // Act: move active stream to a new tab and verify its original sessionStartTime is preserved
+      const activeStreamId = sut.streams.value[0]!.id;
+      const originalStart = sessionStartTimes[activeStreamId];
+      vi.setSystemTime(new Date(1600000000000 + 120000));
+      scope.run(() => useTabs())!.moveStreamToNewTab(activeStreamId);
+
+      // Assert
+      expect(sessionStartTimes[activeStreamId]).toBe(originalStart);
+      vi.setSystemTime(new Date(1600000000000));
       mockBackgroundTabAudioEnabled.value = false;
     });
   });

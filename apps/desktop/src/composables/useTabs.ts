@@ -270,6 +270,9 @@ const _useTabs = () => {
     const stream = sourceTab.streams.find((s) => s.id === streamId);
     if (!stream) return false;
 
+    // Mark destination mounted before mutating tabs so sync watchers never observe a transient drop
+    mountedTabIds.add(targetTabId);
+
     tabs.value = tabs.value.map((tab) => {
       if (tab.id === sourceTab.id) {
         return {
@@ -287,8 +290,6 @@ const _useTabs = () => {
       return tab;
     });
 
-    mountedTabIds.add(targetTabId);
-
     return true;
   };
 
@@ -301,6 +302,7 @@ const _useTabs = () => {
     if (!stream) return null;
 
     const newTab = createEmptyTab({ streams: [stream] });
+    mountedTabIds.add(newTab.id);
 
     tabs.value = [
       ...tabs.value.map((tab) =>
