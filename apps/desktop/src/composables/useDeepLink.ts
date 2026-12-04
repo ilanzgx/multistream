@@ -26,7 +26,7 @@ export function useDeepLink() {
           const parsedStreams = parseUrlOptions(url.search);
           if (parsedStreams && parsedStreams.length > 0) {
             const isAppend = url.host === "add" || url.searchParams.get("mode") === "append";
-            let targetTabId: string | null = null;
+            let targetTabId: string | null = activeTabId.value;
             let createdNewTab = false;
             if (!isAppend) {
               if ((streams?.value?.length ?? 0) > 0) {
@@ -39,7 +39,6 @@ export function useDeepLink() {
                 createdNewTab = true;
               } else {
                 clearStreams();
-                targetTabId = activeTabId.value;
               }
             }
             const hasYoutube = parsedStreams.some((s) => s.platform === "youtube");

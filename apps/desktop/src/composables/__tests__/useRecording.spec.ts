@@ -468,5 +468,76 @@ describe("useRecording", () => {
       expect(toast.error).toHaveBeenCalledWith("settings.recording.streamError");
       scope.stop();
     });
+
+    it("unsubscribes deferred listen() resolutions from an obsolete generation exactly once", async () => {
+      // Arrange
+      const deferredResolvers: Array<(unlisten: () => void) => void> = [];
+      vi.mocked(listen).mockImplementation(
+        () =>
+          new Promise<() => void>((resolve) => {
+            deferredResolvers.push(resolve);
+          })
+      );
+
+      const scope = effectScope();
+      scope.run(() => useRecording());
+      scope.stop();
+
+      const obsoleteUnlisteners = deferredResolvers.map(() => vi.fn());
+
+      // Act
+      deferredResolvers.forEach((resolve, index) => resolve(obsoleteUnlisteners[index]!));
+      await Promise.resolve();
+      await nextTick();
+
+      // Assert
+      expect(obsoleteUnlisteners.length).toBeGreaterThan(0);
+      for (const unlisten of obsoleteUnlisteners) {
+        expect(unlisten).toHaveBeenCalledTimes(1);
+      }
+    });
+
+    it("does not unsubscribe current listeners when a stale generation is superseded", async () => {
+      // Arrange
+      const firstUnlisteners: ReturnType<typeof vi.fn>[] = [];
+      const secondUnlisteners: ReturnType<typeof vi.fn>[] = [];
+      let callPhase = 1;
+
+      vi.mocked(listen).mockImplementation(async () => {
+        const unlisten = vi.fn();
+        if (callPhase === 1) {
+          firstUnlisteners.push(unlisten);
+        } else {
+          secondUnlisteners.push(unlisten);
+        }
+        return unlisten;
+      });
+
+      const firstScope = effectScope();
+      firstScope.run(() => useRecording());
+      await Promise.resolve();
+
+      // Simulate HMR/reset superseding the active generation before the first scope disposes
+      callPhase = 2;
+      __test_resetState();
+      const secondScope = effectScope();
+      secondScope.run(() => useRecording());
+      await Promise.resolve();
+
+      // Act
+      firstScope.stop();
+      await nextTick();
+
+      // Assert
+      expect(firstUnlisteners.length).toBeGreaterThan(0);
+      expect(secondUnlisteners.length).toBeGreaterThan(0);
+      for (const unlisten of firstUnlisteners) {
+        expect(unlisten).toHaveBeenCalledTimes(1);
+      }
+      for (const unlisten of secondUnlisteners) {
+        expect(unlisten).not.toHaveBeenCalled();
+      }
+      secondScope.stop();
+    });
   });
 });
