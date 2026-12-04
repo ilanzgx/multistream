@@ -81,7 +81,7 @@ export function useScreenshot() {
           h("img", {
             src: dataUrl,
             class:
-              "w-full max-h-24 rounded border border-[#2a2d33] object-cover bg-black shadow-sm",
+              "w-full max-h-24 rounded border border-[#2a2d33] object-contain bg-black shadow-sm",
           }),
         ]) as any;
 

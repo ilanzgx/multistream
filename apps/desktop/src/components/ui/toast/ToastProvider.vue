@@ -29,7 +29,7 @@ const toastsByPosition = computed(() => {
 });
 
 function getPositionClasses(pos: ToastPosition) {
-  const classes = ["fixed", "z-[9999]", "flex", "flex-col", "gap-2", "pointer-events-none", "w-89"];
+  const classes = ["fixed", "z-[9999]", "flex", "flex-col", "gap-2", "pointer-events-none", "w-72"];
 
   if (pos.includes("top")) classes.push("top-4");
   if (pos.includes("bottom")) classes.push("bottom-4");

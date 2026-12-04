@@ -47,7 +47,7 @@ function handleAction() {
     </div>
     <div
       v-else
-      class="w-89 bg-[#14161a] border border-[#2a2d33] rounded-xl px-4 py-3.5 shadow-lg shadow-black/50 flex flex-col gap-1 pointer-events-auto relative group"
+      class="w-72 bg-[#14161a] border border-[#2a2d33] rounded-xl px-3.5 py-3 shadow-lg shadow-black/50 flex flex-col gap-1 pointer-events-auto relative group"
     >
       <div class="flex items-start gap-3">
         <component

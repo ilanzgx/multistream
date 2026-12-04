@@ -149,12 +149,13 @@ describe("useStreams composable unit tests", () => {
     expect(toast.warning).toHaveBeenCalledWith("toasts.add.alreadyAdded");
   });
 
-  it("should remove a stream by ID and show displayName in toast", () => {
+  it("should remove a stream by ID without showing a toast", () => {
     // Arrange
     const { addStream, removeStream, streams } = sut;
 
     addStream("stream1", "kick");
     addStream("dQw4w9WgXcQ", "youtube", undefined, "Batzera", "batzera1");
+    vi.clearAllMocks();
 
     // Assert (check if streams were added)
     expect(streams.value.length).toBe(2);
@@ -163,10 +164,10 @@ describe("useStreams composable unit tests", () => {
     const ytStreamId = streams.value.find((s) => s.channel === "dQw4w9WgXcQ")!.id;
     removeStream(ytStreamId);
 
-    // Assert (check if ytStream was removed and toast used displayName)
+    // Assert (check if ytStream was removed without triggering a toast)
     expect(streams.value.length).toBe(1);
     expect(streams.value.find((s) => s.channel === "dQw4w9WgXcQ")).toBeUndefined();
-    expect(toast.success).toHaveBeenCalledWith("Batzera toasts.remove");
+    expect(toast.success).not.toHaveBeenCalled();
   });
 
   it("should clear all streams", () => {

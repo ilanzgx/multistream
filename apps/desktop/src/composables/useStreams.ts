@@ -227,9 +227,6 @@ const _useStreams = () => {
       clearFocus();
     }
 
-    const streamName = stream.displayName || stream.handle || stream.channel;
-    toast.success(`${streamName} ${t("toasts.remove")}`);
-
     flushStreamWatchTime(stream);
   };
 
