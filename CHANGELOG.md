@@ -4,6 +4,54 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+## [0.20.0] - 2026-12-06
+
+### Bug Fixes
+
+- **chat**: Guard chat initialization against startup races ([dc7702e](https://github.com/ilanzgx/multistream/commit/dc7702e138241a8196841c46031afa65b1527606))
+- **youtube**: Distinguish fresh scrape observations from cached results ([6bfcb15](https://github.com/ilanzgx/multistream/commit/6bfcb15ba21d66005f50aed9de17c1240486aa59))
+- **youtube**: Retire sidebar streams after ten offline observations ([93d0b6e](https://github.com/ilanzgx/multistream/commit/93d0b6ec430a2f828529a902d2655bfeade2f6e6))
+- **youtube**: Verify broadcasts omitted from partial listings ([c5cf396](https://github.com/ilanzgx/multistream/commit/c5cf3965a816fc122cabe8692319fc7c479ddcbe))
+- **youtube**: Refresh sidebar metadata from direct video checks ([474f9e6](https://github.com/ilanzgx/multistream/commit/474f9e6716519c27356f46e78450c005d02ca391))
+- **recording**: Harden orphan scanning and atomic remux publishing ([253833e](https://github.com/ilanzgx/multistream/commit/253833e5574438de75079f0a6e15ae073dfb0018))
+- **twitch**: Correlate optimistic sends and restore rejected drafts ([aaafbf1](https://github.com/ilanzgx/multistream/commit/aaafbf1ff791873cacb0802a9041fb281c989b93))
+- **share**: Encode custom embed payloads and sanitize oauth callback logs ([19db9b7](https://github.com/ilanzgx/multistream/commit/19db9b718b575aca80f9cbd4f9ae8a0e1814d9d2))
+- **website**: Suppress analytics on oauth callbacks and support custom-only shares ([2248170](https://github.com/ilanzgx/multistream/commit/2248170e3b6ed6d53b218747916a84eda6605945))
+- **twitch**: Remove needless borrow in irc error handler ([a690c84](https://github.com/ilanzgx/multistream/commit/a690c842b4d52bbf0526cfc69ec32b340ff627cb))
+- **linux**: Satisfy clippy open options and guard undefined ipc status ([70d1074](https://github.com/ilanzgx/multistream/commit/70d10748545e088322d43f57ed164ffa2efcfb12))
+- **backend**: Harden linux graphics fsync, lock ownership, and session confirmation ([b23f544](https://github.com/ilanzgx/multistream/commit/b23f544d9518ca2d0755ff45a3f5c10cf19053be))
+- **tabs**: Preserve rename input keys, isolate deep-link tabs, and harden background audio ([c8023f1](https://github.com/ilanzgx/multistream/commit/c8023f1fc5ea0102fced31c5a9c45c28fc95a256))
+- **tabs**: Preserve saved chat, immersive drag/hide, trackpad scroll, and deep-link tab targeting ([58b9750](https://github.com/ilanzgx/multistream/commit/58b9750d8f60ecfb8304734702f0dcee1610c438))
+- **recording**: Deduplicate saved toasts and handle quick-stop recordings gracefully ([2f9c494](https://github.com/ilanzgx/multistream/commit/2f9c4944f47623ed9e6105aed10b35a3a5a2e56a))
+- **ui**: Prevent initial 1280x720 window flash on startup ([4a328cd](https://github.com/ilanzgx/multistream/commit/4a328cdbabb0a53c0de29ca86c6ade480503d4c7))
+- **tabs**: Preserve append deep-link destination tab and test deferred recording listeners ([1507daa](https://github.com/ilanzgx/multistream/commit/1507daae3ac0617b7620160ccd1fd5bd6bb86265))
+- **ui**: Pre-size hidden main window to work area to eliminate startup flash and blank screen ([7cfa5aa](https://github.com/ilanzgx/multistream/commit/7cfa5aa5dad876cff4b49b7f834471c641f9e897))
+- **tabs**: Mount target tab on move, skip dormant watch-time, and preserve snap layouts ([aadbc1e](https://github.com/ilanzgx/multistream/commit/aadbc1e5f24582383db903f9787dcf9efb61a162))
+- **tabs**: Mark destination tab mounted before mutating tabs on stream move ([5c821b0](https://github.com/ilanzgx/multistream/commit/5c821b01d7a9e364a9aee26ac04bbf81202d27d3))
+- **release**: Repair changelog author links ([67cd838](https://github.com/ilanzgx/multistream/commit/67cd83889c9d6877379ee9f3e66676f5cad8d165))
+
+
+### Features
+
+- **backend**: Add guarded linux hardware acceleration startup policy and ipc commands ([e95b865](https://github.com/ilanzgx/multistream/commit/e95b8650f53db40e2bdee5cfbde65cd7d5ad05f6))
+- **frontend**: Add useLinuxGraphics composable and unit tests ([9c92c82](https://github.com/ilanzgx/multistream/commit/9c92c82623e4d83040273b1c18560df8f4979ace))
+- **ui**: Add linux hardware acceleration setting and 15s confirmation dialog ([2a60c67](https://github.com/ilanzgx/multistream/commit/2a60c67330e209a96b1305325817b765cd9812d8))
+- **i18n**: Add linux hardware acceleration translations across all locales ([b86974c](https://github.com/ilanzgx/multistream/commit/b86974c3fc2a4a600a9f35d512ab7460a8eef2af))
+- **backend**: Add reversible tab audio mute and tab shortcut forwarding ([20557ac](https://github.com/ilanzgx/multistream/commit/20557acceda990b8a1aabfe86c0678e5a20598e5))
+- **tabs**: Add workspace tabs state and multi-tab composable integration ([cb85d86](https://github.com/ilanzgx/multistream/commit/cb85d860fd5b4bb136ef33d3c59941d164ac9c25))
+- **ui**: Add stream tabs bar with keep-alive audio orchestration and settings ([05166d4](https://github.com/ilanzgx/multistream/commit/05166d4cb4e3c66ad13767101b5ca878441eae41))
+
+
+### Performance
+
+- **tabs**: Lazy-mount inactive tabs on startup and stagger non-visual boot checks ([543b2a9](https://github.com/ilanzgx/multistream/commit/543b2a97013fa0861cee1da17c7915a70aea66b4))
+
+
+### Style
+
+- **ui**: Compact toast width, drop remove-stream toast, and fit screenshot previews ([b6129ad](https://github.com/ilanzgx/multistream/commit/b6129ade69e18c3f279c049604fb37e3cec7a015))
+- **ui**: Refine settings dialog layout and align suggested streams grid ([dd47bbe](https://github.com/ilanzgx/multistream/commit/dd47bbe1b788d4b6451bf48b746f18b8f21a5100))
+
 ## [0.19.5] - 2026-10-21
 
 ### Bug Fixes
