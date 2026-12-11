@@ -2,6 +2,14 @@ import { ref, shallowRef, computed } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useNetworkStatus } from "./useNetworkStatus";
+import type { EmoteData } from "./useEmotes";
+
+export interface YouTubeEmotePayload {
+  code: string;
+  emojiId: string;
+  url: string;
+  isChannel: boolean;
+}
 
 export type YouTubeMessageRun =
   | { type: "text"; content: string }
@@ -64,12 +72,14 @@ const channelMessagesMap = shallowRef<Record<string, YouTubeChatMessage[]>>({});
 const connectionStateMap = ref<Record<string, YouTubeConnectionState>>({});
 const restrictionMap = ref<Record<string, YouTubeChatRestriction>>({});
 const tickerItemsMap = ref<Record<string, YouTubeTickerItem[]>>({});
+const emotesMap = shallowRef<Record<string, Map<string, EmoteData>>>({});
 
 let listenerSetup: Promise<void> | null = null;
 let unlistenState: (() => void) | null = null;
 let unlistenMessage: (() => void) | null = null;
 let unlistenRestriction: (() => void) | null = null;
 let unlistenTicker: (() => void) | null = null;
+let unlistenEmotes: (() => void) | null = null;
 
 export function flushPendingYoutubeMessages() {
   if (flushTimer) {
@@ -136,6 +146,7 @@ export function __test_resetYoutubeChatState() {
   connectionStateMap.value = {};
   restrictionMap.value = {};
   tickerItemsMap.value = {};
+  emotesMap.value = {};
 
   unlistenState?.();
   unlistenState = null;
@@ -145,6 +156,8 @@ export function __test_resetYoutubeChatState() {
   unlistenRestriction = null;
   unlistenTicker?.();
   unlistenTicker = null;
+  unlistenEmotes?.();
+  unlistenEmotes = null;
   listenerSetup = null;
 }
 
@@ -159,6 +172,8 @@ function setupListeners(): Promise<void> {
     unlistenRestriction = null;
     unlistenTicker?.();
     unlistenTicker = null;
+    unlistenEmotes?.();
+    unlistenEmotes = null;
     listenerSetup = null;
     throw error;
   });
@@ -205,10 +220,33 @@ async function registerListeners() {
       [item.channel]: [item, ...existing].slice(0, 20),
     };
   });
+
+  unlistenEmotes = await listen<{ channel: string; emotes: YouTubeEmotePayload[] }>(
+    "youtube-emotes",
+    (event) => {
+      const dict = new Map<string, EmoteData>();
+      for (const emote of event.payload.emotes) {
+        dict.set(emote.code, {
+          url: emote.url,
+          provider: emote.isChannel ? "channel" : "global",
+        });
+      }
+      emotesMap.value = {
+        ...emotesMap.value,
+        [event.payload.channel]: dict,
+      };
+    }
+  );
 }
 
+let subscriptionSyncPromise: Promise<void> = Promise.resolve();
+
 async function updateSubscriptions() {
-  await invoke("youtube_set_channels", { channels: Array.from(activeYoutubeChannels) });
+  const snapshot = Array.from(activeYoutubeChannels);
+  subscriptionSyncPromise = subscriptionSyncPromise
+    .catch(() => {})
+    .then(() => invoke<void>("youtube_set_channels", { channels: snapshot }));
+  await subscriptionSyncPromise;
 }
 
 let isReconnectingSubscriptions = false;
@@ -241,6 +279,9 @@ export function useYoutubeChat(videoId: string) {
     () => restrictionMap.value[cleanVideoId] ?? null
   );
   const tickerItems = computed<YouTubeTickerItem[]>(() => tickerItemsMap.value[cleanVideoId] ?? []);
+  const channelEmotes = computed<Map<string, EmoteData>>(
+    () => emotesMap.value[cleanVideoId] ?? new Map()
+  );
 
   function pruneExpiredTickerItems(nowMs = Date.now()) {
     const existing = tickerItemsMap.value[cleanVideoId];
@@ -311,6 +352,7 @@ export function useYoutubeChat(videoId: string) {
     connectionState,
     restriction,
     tickerItems,
+    channelEmotes,
     isJoining,
     joinChannel,
     leaveChannel,

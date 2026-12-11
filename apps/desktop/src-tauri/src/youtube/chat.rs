@@ -12,8 +12,8 @@ use super::error::YouTubeError;
 use super::parser::extract_yt_initial_data;
 use super::state::{
     YouTubeAuthInfo, YouTubeAuthState, YouTubeChatMessage, YouTubeChatRestrictionEvent,
-    YouTubeConnectionStateEvent, YouTubeLiveChatContext, YouTubeMessageMeta, YouTubeMessageRun,
-    YouTubeState, YouTubeTickerItem,
+    YouTubeConnectionStateEvent, YouTubeEmote, YouTubeEmotesEvent, YouTubeLiveChatContext,
+    YouTubeMessageMeta, YouTubeMessageRun, YouTubeState, YouTubeTickerItem,
 };
 
 const YOUTUBE_ORIGIN: &str = "https://www.youtube.com";
@@ -286,6 +286,134 @@ fn extract_send_params(data: &Value) -> Option<String> {
         })
 }
 
+pub fn extract_youtube_emotes(data: &Value) -> Vec<YouTubeEmote> {
+    let mut emotes = Vec::new();
+    let mut seen_codes = HashSet::new();
+
+    let picker = find_json_key(data, "emojiPickerRenderer");
+    let mut channel_emoji_ids: HashSet<String> = HashSet::new();
+    if let Some(categories) = picker
+        .and_then(|p| p.get("categories"))
+        .and_then(Value::as_array)
+    {
+        for cat in categories {
+            let Some(cat_r) = cat.get("emojiPickerCategoryRenderer") else {
+                continue;
+            };
+            let cat_id = cat_r
+                .get("categoryId")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let is_channel_cat = cat_id.starts_with("UC")
+                || cat_r
+                    .get("useAlphaIndexing")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+            if is_channel_cat {
+                if let Some(ids) = cat_r.get("emojiIds").and_then(Value::as_array) {
+                    for id in ids.iter().filter_map(Value::as_str) {
+                        channel_emoji_ids.insert(id.to_owned());
+                    }
+                }
+            }
+        }
+    }
+
+    let Some(emojis) = data
+        .pointer("/continuationContents/liveChatContinuation/emojis")
+        .or_else(|| picker.and_then(|p| p.get("emojis")))
+        .and_then(Value::as_array)
+    else {
+        return emotes;
+    };
+
+    for emoji in emojis {
+        let is_custom = emoji
+            .get("isCustomEmoji")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let is_locked = emoji
+            .get("isLocked")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        if !is_custom || is_locked {
+            continue;
+        }
+
+        let Some(emoji_id) = emoji.get("emojiId").and_then(Value::as_str) else {
+            continue;
+        };
+        let Some(code) = emoji
+            .pointer("/shortcuts/0")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+        else {
+            continue;
+        };
+        let Some(url) = emoji
+            .pointer("/image/thumbnails")
+            .and_then(Value::as_array)
+            .and_then(|thumbs| thumbs.last())
+            .and_then(|t| t.get("url"))
+            .and_then(Value::as_str)
+            .filter(|u| is_allowed_emote_url(u))
+        else {
+            continue;
+        };
+
+        if seen_codes.insert(code.to_owned()) {
+            let is_channel = channel_emoji_ids.contains(emoji_id) || emoji_id.starts_with("UC");
+            emotes.push(YouTubeEmote {
+                code: code.to_owned(),
+                emoji_id: emoji_id.to_owned(),
+                url: url.to_owned(),
+                is_channel,
+            });
+        }
+    }
+
+    emotes
+}
+
+pub fn build_rich_message_segments(
+    text: &str,
+    emote_ids: &std::collections::HashMap<String, String>,
+) -> Vec<Value> {
+    if emote_ids.is_empty() {
+        return vec![json!({ "text": text })];
+    }
+
+    let mut segments = Vec::new();
+    let mut text_buf = String::new();
+
+    for part in text.split_inclusive(|c: char| c.is_whitespace()) {
+        let trimmed = part.trim_end();
+        let trailing_ws = &part[trimmed.len()..];
+
+        if let Some(emoji_id) = emote_ids.get(trimmed) {
+            if !text_buf.is_empty() {
+                segments.push(json!({ "text": std::mem::take(&mut text_buf) }));
+            }
+            segments.push(json!({ "emojiId": emoji_id }));
+            if !trailing_ws.is_empty() {
+                text_buf.push_str(trailing_ws);
+            }
+        } else {
+            text_buf.push_str(part);
+        }
+    }
+
+    if !text_buf.is_empty() {
+        segments.push(json!({ "text": text_buf }));
+    }
+
+    if segments.is_empty() {
+        segments.push(json!({ "text": text }));
+    }
+
+    segments
+}
+
 pub fn extract_live_chat_bootstrap(html: &str) -> Option<BootstrapResult> {
     let api_key = extract_ytcfg_string(html, "INNERTUBE_API_KEY")?;
     let client_version = extract_ytcfg_string(html, "INNERTUBE_CLIENT_VERSION")
@@ -305,6 +433,7 @@ pub fn extract_live_chat_bootstrap(html: &str) -> Option<BootstrapResult> {
                 channel_id,
                 subscribe_params: None,
                 send_params: None,
+                emote_ids: std::collections::HashMap::new(),
             },
             continuation: None,
             disabled: true,
@@ -323,6 +452,7 @@ pub fn extract_live_chat_bootstrap(html: &str) -> Option<BootstrapResult> {
                 channel_id,
                 subscribe_params: None,
                 send_params: None,
+                emote_ids: std::collections::HashMap::new(),
             },
             continuation: None,
             disabled: true,
@@ -359,6 +489,7 @@ pub fn extract_live_chat_bootstrap(html: &str) -> Option<BootstrapResult> {
             channel_id,
             subscribe_params,
             send_params,
+            emote_ids: std::collections::HashMap::new(),
         },
         continuation,
         disabled,
@@ -742,6 +873,7 @@ fn spawn_channel_poller(
         let mut seen_order: VecDeque<String> = VecDeque::new();
         let mut seen_ticker_ids: HashSet<String> = HashSet::new();
         let mut last_restriction: Option<YouTubeChatRestrictionEvent> = None;
+        let mut emotes_emitted = false;
         let mut backoff_secs: u64 = 2;
 
         loop {
@@ -791,6 +923,7 @@ fn spawn_channel_poller(
             backoff_secs = 2;
             emit_connection_state(&app, &video_id, "connected");
             let mut is_first_poll = true;
+            let mut consecutive_missing_cont: u8 = 0;
 
             loop {
                 let auth_now = {
@@ -881,6 +1014,26 @@ fn spawn_channel_poller(
                     }
                 }
 
+                if !emotes_emitted {
+                    let emotes = extract_youtube_emotes(&data);
+                    if !emotes.is_empty() {
+                        emotes_emitted = true;
+                        let state = app.state::<YouTubeState>();
+                        if let Some(ctx) = state.send_contexts.lock().await.get_mut(&video_id) {
+                            for e in &emotes {
+                                ctx.emote_ids.insert(e.code.clone(), e.emoji_id.clone());
+                            }
+                        }
+                        let _ = app.emit(
+                            "youtube-emotes",
+                            YouTubeEmotesEvent {
+                                channel: video_id.clone(),
+                                emotes,
+                            },
+                        );
+                    }
+                }
+
                 for ticker in parse_ticker_actions(&video_id, &data) {
                     if seen_ticker_ids.insert(ticker.id.clone()) {
                         let _ = app.emit("youtube-ticker-item", &ticker);
@@ -921,10 +1074,18 @@ fn spawn_channel_poller(
                 is_first_poll = false;
 
                 match next_cont {
-                    Some(token) => continuation = token,
+                    Some(token) => {
+                        consecutive_missing_cont = 0;
+                        continuation = token;
+                    }
                     None => {
-                        emit_connection_state(&app, &video_id, "disconnected");
-                        return;
+                        consecutive_missing_cont = consecutive_missing_cont.saturating_add(1);
+                        if consecutive_missing_cont >= 3 {
+                            emit_connection_state(&app, &video_id, "disconnected");
+                            return;
+                        }
+                        emit_connection_state(&app, &video_id, "reconnecting");
+                        break;
                     }
                 }
 
@@ -1015,12 +1176,13 @@ pub async fn send_chat_message(
     if let Some(vd) = ctx.visitor_data.as_deref().filter(|s| !s.is_empty()) {
         client_obj["visitorData"] = json!(vd);
     }
+    let text_segments = build_rich_message_segments(trimmed, &ctx.emote_ids);
     let body = json!({
         "context": { "client": client_obj },
         "params": send_params,
         "clientMessageId": uuid::Uuid::new_v4().to_string(),
         "richMessage": {
-            "textSegments": [{ "text": trimmed }]
+            "textSegments": text_segments
         }
     });
 
@@ -1189,6 +1351,54 @@ pub async fn revoke_auth(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn should_extract_unlocked_youtube_emotes_and_build_rich_segments() {
+        // Arrange
+        let payload = json!({
+            "emojiPickerRenderer": {
+                "categories": [{
+                    "emojiPickerCategoryRenderer": {
+                        "categoryId": "UC123456789012",
+                        "emojiIds": ["UC123456789012/chan1"]
+                    }
+                }],
+                "emojis": [
+                    {
+                        "emojiId": "UC123456789012/chan1",
+                        "shortcuts": [":gg:"],
+                        "isCustomEmoji": true,
+                        "isLocked": false,
+                        "image": { "thumbnails": [{ "url": "https://yt3.ggpht.com/gg.png" }] }
+                    },
+                    {
+                        "emojiId": "UC123456789012/locked",
+                        "shortcuts": [":locked:"],
+                        "isCustomEmoji": true,
+                        "isLocked": true,
+                        "image": { "thumbnails": [{ "url": "https://yt3.ggpht.com/locked.png" }] }
+                    }
+                ]
+            }
+        });
+
+        // Act
+        let emotes = extract_youtube_emotes(&payload);
+        let mut map = std::collections::HashMap::new();
+        for e in &emotes {
+            map.insert(e.code.clone(), e.emoji_id.clone());
+        }
+        let segments = build_rich_message_segments("Salve :gg: chat", &map);
+
+        // Assert
+        assert_eq!(emotes.len(), 1);
+        assert_eq!(emotes[0].code, ":gg:");
+        assert!(emotes[0].is_channel);
+        assert_eq!(segments.len(), 3);
+        assert_eq!(segments[0], json!({ "text": "Salve " }));
+        assert_eq!(segments[1], json!({ "emojiId": "UC123456789012/chan1" }));
+        assert_eq!(segments[2], json!({ "text": " chat" }));
+    }
 
     #[test]
     fn should_assign_role_and_deterministic_user_colors() {

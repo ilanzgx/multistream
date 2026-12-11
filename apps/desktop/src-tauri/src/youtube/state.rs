@@ -98,6 +98,22 @@ pub struct YouTubeTickerItem {
     pub received_at_ms: i64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct YouTubeEmote {
+    pub code: String,
+    pub emoji_id: String,
+    pub url: String,
+    pub is_channel: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct YouTubeEmotesEvent {
+    pub channel: String,
+    pub emotes: Vec<YouTubeEmote>,
+}
+
 #[derive(Debug, Clone)]
 pub struct YouTubeLiveChatContext {
     pub api_key: String,
@@ -106,6 +122,7 @@ pub struct YouTubeLiveChatContext {
     pub channel_id: Option<String>,
     pub subscribe_params: Option<String>,
     pub send_params: Option<String>,
+    pub emote_ids: HashMap<String, String>,
 }
 
 type LoginCancelSender = tokio::sync::oneshot::Sender<Result<(), String>>;

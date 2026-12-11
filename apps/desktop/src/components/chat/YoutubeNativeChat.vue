@@ -6,6 +6,7 @@ import { useYoutubeAuth } from "@/composables/useYoutubeAuth";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import UnifiedChatMessage from "./UnifiedChatMessage.vue";
+import ChatRichInput from "./ChatRichInput.vue";
 import LoginPrompt from "./LoginPrompt.vue";
 import YoutubeSuperChatTicker from "./YoutubeSuperChatTicker.vue";
 import { invoke } from "@tauri-apps/api/core";
@@ -23,6 +24,7 @@ const {
   connectionState,
   restriction,
   tickerItems,
+  channelEmotes,
   isJoining,
   joinChannel,
   leaveChannel,
@@ -80,7 +82,7 @@ const channelMessages = computed(() => channelMessagesMap.value[props.channel] |
 
 const newMessage = ref("");
 const isSending = ref(false);
-const inputRef = ref<HTMLInputElement | null>(null);
+const inputRef = ref<InstanceType<typeof ChatRichInput> | null>(null);
 
 const charCount = computed(() => newMessage.value.length);
 const isOverLimit = computed(() => charCount.value > MAX_YOUTUBE_MESSAGE_LENGTH);
@@ -297,27 +299,16 @@ onUnmounted(() => {
       </div>
 
       <div v-else class="p-3 border-t border-[#2a2d33] bg-[#0f1115] shrink-0">
-        <form class="flex items-center gap-2" @submit.prevent="handleSend">
-          <div class="relative flex-1 min-w-0">
-            <input
-              ref="inputRef"
-              v-model="newMessage"
-              type="text"
-              :maxlength="MAX_YOUTUBE_MESSAGE_LENGTH + 20"
-              :placeholder="!isOnline ? t('network.offline') : t('chat.sendPlaceholder')"
-              :disabled="!isOnline || connectionState !== 'connected' || isSending"
-              class="w-full h-9.5 px-3 rounded-md bg-[#14161a] border border-[#2a2d33] text-sm text-white placeholder:text-gray-500 focus:outline-none focus:ring-1 focus:ring-[#FF0000] disabled:opacity-50"
-            />
-            <span
-              v-if="charCount >= 160"
-              class="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] tabular-nums select-none"
-              :class="isOverLimit ? 'text-red-400 font-medium' : 'text-gray-500'"
-            >
-              {{
-                t("chat.youtube.charLimit", { count: charCount, max: MAX_YOUTUBE_MESSAGE_LENGTH })
-              }}
-            </span>
-          </div>
+        <form class="flex items-end gap-2" @submit.prevent="handleSend">
+          <ChatRichInput
+            ref="inputRef"
+            v-model="newMessage"
+            :emotes="channelEmotes"
+            :placeholder="!isOnline ? t('network.offline') : t('chat.sendPlaceholder')"
+            :disabled="!isOnline || connectionState !== 'connected' || isSending"
+            class="focus:ring-[#FF0000]"
+            @submit="handleSend"
+          />
           <Button
             type="submit"
             size="icon"
@@ -334,6 +325,13 @@ onUnmounted(() => {
             <Send class="w-4 h-4" aria-hidden="true" />
           </Button>
         </form>
+        <div
+          v-if="charCount >= 160"
+          class="text-right text-[10px] tabular-nums mt-1 select-none"
+          :class="isOverLimit ? 'text-red-400 font-medium' : 'text-gray-500'"
+        >
+          {{ t("chat.youtube.charLimit", { count: charCount, max: MAX_YOUTUBE_MESSAGE_LENGTH }) }}
+        </div>
       </div>
     </template>
   </div>
