@@ -38,7 +38,7 @@ Multistream is a native, cross-platform desktop application built with **Tauri 2
 │   │   │         Vue 3 Frontend         │◄──►│ Tauri 2 / Rust Core│   │                                 │
 │   │   │ - useDeepLink / Router Sync    │IPC │ - Deep Link Plugin │   │                                 │
 │   │   │ - StreamGrid (FLIP + Graveyard)│    │ - Tokio & Rustls   │   │                                 │
-│   │   │ - Unified Chat (IRC + Pusher)  │    │ - Loopback Audio   │   │                                 │
+│   │   │ - Unified Chat (active tab)   │    │ - Loopback Audio   │   │                                 │
 │   │   └────────────────┬───────────────┘    └─────────┬──────────┘   │                                 │
 │   └────────────────────┼──────────────────────────────┼──────────────┘                                 │
 │                        │                              │                                                │
@@ -218,6 +218,11 @@ Tauri 2 strictly gates IPC commands through capabilities (`capabilities/default.
 | **YouTube** | `youtube_resolve_live_id` | `channel_or_handle: String` | `Result<Option<String>, String>` | None |
 | **YouTube** | `youtube_get_suggested_streams` | `locale: Option<String>, limit: Option<usize>` | `Result<Vec<YouTubeSuggestedStream>, String>` | None |
 | **YouTube** | `youtube_search_channels` | `query: String` | `Result<Vec<YouTubeSearchResult>, String>` | None |
+| **YouTube Auth** | `youtube_login`, `youtube_cancel_login`, `youtube_logout` | None | `Result<(), YouTubeError>` | `youtube-auth-changed` on login and logout |
+| **YouTube Auth** | `youtube_get_auth_state` | None | `Result<YouTubeAuthState, YouTubeError>` | None |
+| **YouTube Chat** | `youtube_set_channels` | `channels: Vec<String>` | `Result<(), YouTubeError>` | `youtube-connection-state`, `youtube-chat-message`, `youtube-chat-restriction`, `youtube-ticker-item`, `youtube-emotes` |
+| **YouTube Chat** | `youtube_send_message` | `video_id: String, message: String` | `Result<YouTubeSendReceipt, YouTubeError>` | `youtube-auth-changed` and `youtube-auth-expired` on revocation |
+| **YouTube Chat** | `youtube_subscribe_channel` | `video_id: String` | `Result<(), YouTubeError>` | `youtube-auth-changed` and `youtube-auth-expired` on revocation |
 | **Recording** | `start_recording` | `streamId, channel, platform, quality, outputDir` | `Result<(), String>` | `recording:started`, `recording:error` |
 | **Recording** | `stop_recording` | `streamId: String` | `Result<(), String>` | `recording:stopping`, `recording:remux-started`, `recording:remux-progress`, `recording:remux-finished`, `recording:remux-failed` |
 | **Recording** | `is_recording` | `streamId: String` | `Result<bool, String>` | None |
@@ -251,7 +256,9 @@ Global application state is managed cleanly without external stores (such as Pin
 | `useStreams.ts` | LocalStorage (`streams`) | Active stream collection, grid calculation (1 to 12 items), 2-phase deletion animation (`leavingIds`), session & historical watch-time tracking (`watchHistory`). | None directly (delegates to recording/codecs). |
 | `useLiveStatus.ts` | In-Memory | Single-flight `checkAll()` polling with progressive commits: commits fast platforms (Twitch GraphQL, Kick REST v2) immediately in ~500ms, then merges YouTube scraping results asynchronously; maintains offline confirmation windows, and triggers desktop notifications on offline→online transitions. | `youtube_check_channels_status`, `youtube_get_suggested_streams`, `send_notification`. |
 | `useFollowedChannels.ts` | In-Memory | Manages followed and favorite sidebar channels across Twitch, Kick, and YouTube; unblocks initial skeleton loading as soon as fast platforms resolve without waiting for long-tail YouTube scraping. | `twitch_get_followed_streams`, delegates to `useLiveStatus`. |
-| `useUnifiedChat.ts` | In-Memory (bounded to 1,000 msgs) | Multiplexes IRC (Twitch) and Pusher (Kick) messages into a unified feed, assigns deterministic neon channel colors, manages optimistic pending messages and rollback. | `twitch_get_messages`, `twitch_set_channels`, `twitch_send_message`, `kick_send_message`. |
+| `useUnifiedChat.ts` | In-memory (1,000 messages shared across tabs) | Merges Twitch IRC, Kick Pusher, and YouTube InnerTube messages. Filters the read-only view by the active tab's streams, deduplicates YouTube messages, and resolves YouTube avatars and names from live status. Also provides optimistic message helpers for individual chats. | `twitch_get_messages`, `twitch_set_channels`, `twitch_send_message`, `kick_send_message`. |
+| `useYoutubeAuth.ts` | In-memory + local config | Tracks the Google session exposed by Rust and listens for authentication changes and expiration. | `youtube_login`, `youtube_cancel_login`, `youtube_logout`, `youtube_get_auth_state`. |
+| `useYoutubeChat.ts` | In-memory (500 incoming messages per video) | Serializes subscription updates for mounted chats. Batches messages and handles optimistic rollback by local message ID, restrictions, emotes, and the SuperChat ticker. | `youtube_set_channels`, with send and subscribe IPC invoked from `YoutubeNativeChat.vue`. |
 | `useTwitchAuth.ts` | In-Memory + AppData | Manages Twitch OAuth Device Flow, token refresh lifecycle, and connection states. | `twitch_login`, `twitch_cancel_login`, `twitch_logout`, `twitch_get_auth_state`. |
 | `useKickAuth.ts` | In-Memory + AppData | Manages Kick PKCE OAuth lifecycle, localhost HTTP callback exchange, and token refresh. | `kick_login`, `kick_cancel_login`, `kick_logout`, `kick_get_auth_state`. |
 | `useRecording.ts` | In-Memory | Manages stream recording sessions, remuxing status, orphan file scanning and recovery, and sidecar dependencies. | `start_recording`, `stop_recording`, `scan_orphans`, `recover_orphan_recording`, `recording_check_dependencies`. |
@@ -426,6 +433,12 @@ Multistream resolves this through a **Two-Phase Graveyard Architecture**:
 > - **Aggressive Timeouts:** Phase 1 client timeout set to 6s; Phase 2 `/streams` and channel home timeouts set to 4s.
 > - **Offline Fallback Caching:** When a channel or video ID fails resolution or returns offline, an explicit `is_live = false` fallback status is written to `STATUS_CACHE` for 45s. This prevents repeated slow scraping requests across rapid subsequent polls.
 > - **Batch Concurrency:** `check_channels_status_batch` spawns concurrent Tokio tasks and resolves them via `futures_util::future::join_all`, maximizing I/O concurrency within the semaphore bounds.
+
+#### YouTube Authentication and Native Live Chat
+
+The desktop uses InnerTube HTTP polling for anonymous and authenticated chat. Each subscribed video has a Rust poller keyed by its exact video ID. The browser build uses the official chat iframe. Login captures allowlisted YouTube cookies in an incognito WebView. Authenticated operations capture a session generation and check it under the auth lock before updating credentials or revoking the session. HTTP 401 and explicit `UNAUTHENTICATED` indicate expiry. A 403 without that signal, rate limiting, or a temporary outage leaves the session intact.
+
+Mounted individual chats can remain subscribed across visited tabs. The Unified Chat derives its visible feed from the active tab's streams. When a stream moves, its messages still held in the shared buffer become visible in the destination tab. [YouTube native chat architecture](youtube-native-chat-architecture.md)
 
 #### 3.3.4 Audio Transcription Pipeline State Machine (`src/audio/`)
 
@@ -901,6 +914,7 @@ When a new version tag is pushed, the `release.yml` pipeline triggers:
 ### 8.2 Architecture Deep Dives
 
 - **YouTube Scraping & Detection Pipeline:** [`docs/youtube-live-architecture.md`](youtube-live-architecture.md)
+- **YouTube Authentication & Native Live Chat:** [`docs/youtube-native-chat-architecture.md`](youtube-native-chat-architecture.md)
 - **Kick Credentials & WebSocket Self-Healing:** [`docs/kick-credentials-self-healing.md`](kick-credentials-self-healing.md)
 
 ---
