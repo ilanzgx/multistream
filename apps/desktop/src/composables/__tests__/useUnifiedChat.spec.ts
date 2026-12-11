@@ -1,4 +1,4 @@
-import { effectScope, type EffectScope, nextTick, ref } from "vue";
+import { effectScope, type EffectScope, nextTick, ref, watch } from "vue";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { UNIFIED_CHAT_ID } from "../useUnifiedChat";
 
@@ -46,6 +46,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useLiveStatus } from "../useLiveStatus";
 import type { Stream } from "../useStreams";
+import { useTabs } from "../useTabs";
 import { useUnifiedChat } from "../useUnifiedChat";
 
 type EventCallback = (event?: any) => void;
@@ -54,6 +55,22 @@ describe("useUnifiedChat", () => {
   let scope: EffectScope;
   const listenerCallbacks: Record<string, EventCallback> = {};
   const unlistenFns: Record<string, ReturnType<typeof vi.fn>> = {};
+
+  function emitChatMessage(event: string, channel: string, id: string) {
+    listenerCallbacks[event]?.({
+      payload: {
+        id,
+        channel,
+        username: "viewer",
+        display_name: "Viewer",
+        message: id,
+        timestamp_ms: 1000,
+        color: null,
+        badges: [],
+        emotes: null,
+      },
+    });
+  }
 
   beforeEach(() => {
     scope = effectScope();
@@ -819,6 +836,97 @@ describe("useUnifiedChat", () => {
     // Assert
     expect(chat.channelAvatars["gaules"]).toBe("https://avatar.url/twitch.png");
     expect(chat.channelAvatars["somekick"]).toBe("https://avatar.url/kick.png");
+  });
+
+  it("isolates incoming YouTube messages by tab and follows a moved live with its history", async () => {
+    // Arrange
+    localStorage.clear();
+    const moving: Stream = { id: "moving", platform: "youtube", channel: "AbCdEfGhIjK" };
+    const staying: Stream = { id: "staying", platform: "youtube", channel: "KlMnOpQrStU" };
+    const other: Stream = { id: "other", platform: "youtube", channel: "WxYzAbCdEfG" };
+    const { tabs, chat } = scope.run(() => {
+      const tabs = useTabs();
+      tabs.resetTabs();
+      tabs.setActiveTabStreams([
+        moving,
+        staying,
+        { ...other, id: "extra", channel: "AaBbCcDdEeF" },
+      ]);
+      watch(
+        () => tabs.activeTab.value.streams,
+        (streams) => (mockStreams.value = streams),
+        {
+          immediate: true,
+          flush: "sync",
+        }
+      );
+      return { tabs, chat: useUnifiedChat() };
+    })!;
+    const sourceId = tabs.activeTabId.value;
+    const destination = tabs.createTab({ switchTo: false, initialStreams: [other] })!;
+    await chat.ensureInitialized();
+
+    // Act
+    emitChatMessage("youtube-chat-message", moving.channel, "before-move");
+    await vi.advanceTimersByTimeAsync(50);
+    const historyBeforeMove = chat.messagesForActiveTab.value.map(({ id }) => id);
+    tabs.switchTab(destination.id);
+    emitChatMessage("youtube-chat-message", staying.channel, "source-message");
+    emitChatMessage("youtube-chat-message", other.channel, "destination-message");
+    await vi.advanceTimersByTimeAsync(50);
+    const destinationBeforeMove = chat.messagesForActiveTab.value.map(({ id }) => id);
+
+    tabs.switchTab(sourceId);
+    emitChatMessage("youtube-chat-message", moving.channel, "queued-during-move");
+    const moved = tabs.moveStreamToTab(moving.id, destination.id);
+    await vi.advanceTimersByTimeAsync(50);
+    const sourceAfterMove = chat.messagesForActiveTab.value.map(({ id }) => id);
+    tabs.switchTab(destination.id);
+    emitChatMessage("youtube-chat-message", moving.channel, "after-move");
+    await vi.advanceTimersByTimeAsync(50);
+
+    // Assert
+    expect(moved).toBe(true);
+    expect(historyBeforeMove).toEqual(["before-move"]);
+    expect(destinationBeforeMove).toEqual(["destination-message"]);
+    expect(sourceAfterMove).toEqual(["source-message"]);
+    expect(chat.messagesForActiveTab.value.map(({ id }) => id)).toEqual([
+      "after-move",
+      "queued-during-move",
+      "destination-message",
+      "before-move",
+    ]);
+  });
+
+  it("matches the platform and its channel casing rules and ignores custom streams", async () => {
+    // Arrange
+    const videoId = "AbCdEfGhIjK";
+    const custom: Stream = { id: "custom", platform: "custom", channel: "shared" };
+    mockStreams.value = [
+      { id: "twitch", platform: "twitch", channel: "Gaules" },
+      { id: "kick", platform: "kick", channel: "Shared" },
+      { id: "youtube", platform: "youtube", channel: videoId },
+      custom,
+    ];
+    const chat = scope.run(useUnifiedChat)!;
+    await chat.ensureInitialized();
+
+    // Act
+    emitChatMessage("unified-chat-message", "shared", "other-platform");
+    emitChatMessage("kick-chat-message", "SHARED", "matching-kick");
+    emitChatMessage("youtube-chat-message", videoId.toLowerCase(), "other-video");
+    emitChatMessage("youtube-chat-message", videoId, "matching-video");
+    await vi.advanceTimersByTimeAsync(50);
+    const matching = chat.messagesForActiveTab.value.map(({ id }) => id);
+    mockStreams.value = [custom];
+    const customOnly = chat.messagesForActiveTab.value.map(({ id }) => id);
+    mockStreams.value = [];
+
+    // Assert
+    expect(matching).toEqual(["matching-video", "matching-kick", "m1"]);
+    expect(customOnly).toEqual([]);
+    expect(chat.messagesForActiveTab.value).toEqual([]);
+    expect(chat.messages.value.map(({ id }) => id)).toContain("other-platform");
   });
 
   it("updates the YouTube channel name and avatar when the live status arrives late", async () => {

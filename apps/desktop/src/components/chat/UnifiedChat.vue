@@ -15,7 +15,7 @@ import LoginPrompt from "./LoginPrompt.vue";
 import { useNetworkStatus } from "@/composables/useNetworkStatus";
 
 const {
-  messages,
+  messagesForActiveTab,
   connectionState,
   channelColor,
   channelAvatars,
@@ -29,7 +29,6 @@ const { loadChannelEmotes } = useEmotes();
 const { unifiedChatState } = useUnifiedChatState();
 const { isOnline } = useNetworkStatus();
 
-const chatMessages = computed(() => messages.value);
 function openAuthModal() {
   window.dispatchEvent(new CustomEvent("multistream-show-dialog", { detail: "twitch-auth" }));
 }
@@ -157,7 +156,7 @@ onMounted(() => {
     <template
       v-else-if="
         connectionState === 'disconnected' &&
-        messages.length === 0 &&
+        messagesForActiveTab.length === 0 &&
         unifiedChatState.activePlatforms.length === 0
       "
     >
@@ -186,7 +185,7 @@ onMounted(() => {
             @scroll="handleScroll"
           >
             <UnifiedChatMessage
-              v-for="msg in chatMessages"
+              v-for="msg in messagesForActiveTab"
               :key="msg.id"
               :message="msg"
               :is-pending="msg.isPending"

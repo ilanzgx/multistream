@@ -3,7 +3,7 @@ import { createSharedComposable } from "@vueuse/core";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn, type Event } from "@tauri-apps/api/event";
 import { isTauri } from "./useUpdater";
-import { useStreams } from "./useStreams";
+import { useStreams, type Platform } from "./useStreams";
 import { useTwitchAuth } from "./useTwitchAuth";
 import { useLiveStatus } from "./useLiveStatus";
 import type { YouTubeMessageMeta, YouTubeMessageRun } from "./useYoutubeChat";
@@ -38,6 +38,10 @@ export interface UnifiedChatMessage {
 }
 
 export type ConnectionState = "connected" | "reconnecting" | "disconnected";
+
+function chatChannelKey(platform: Platform, channel: string): string {
+  return `${platform}:${platform === "youtube" ? channel : channel.toLowerCase()}`;
+}
 
 interface ConnectionStateEvent {
   state: ConnectionState;
@@ -76,6 +80,21 @@ const _useUnifiedChat = () => {
   const { streams } = useStreams();
   const { authenticated } = useTwitchAuth();
   const { statuses, getStatus } = useLiveStatus();
+
+  const activeChatChannels = computed(
+    () =>
+      new Set(
+        streams.value
+          .filter(({ platform }) => platform !== "custom")
+          .map(({ platform, channel }) => chatChannelKey(platform, channel))
+      )
+  );
+  const messagesForActiveTab = computed(() => {
+    const channels = activeChatChannels.value;
+    return messages.value.filter(({ platform, channel }) =>
+      channels.has(chatChannelKey(platform ?? "twitch", channel))
+    );
+  });
 
   const assignedColors = new Map<string, string>();
 
@@ -685,6 +704,7 @@ const _useUnifiedChat = () => {
 
   return {
     messages,
+    messagesForActiveTab,
     channelMessagesMap,
     connectionState,
     channelColor,
