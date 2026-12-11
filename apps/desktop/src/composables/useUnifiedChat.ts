@@ -5,6 +5,8 @@ import { listen, type UnlistenFn, type Event } from "@tauri-apps/api/event";
 import { isTauri } from "./useUpdater";
 import { useStreams } from "./useStreams";
 import { useTwitchAuth } from "./useTwitchAuth";
+import { useLiveStatus } from "./useLiveStatus";
+import type { YouTubeMessageMeta, YouTubeMessageRun } from "./useYoutubeChat";
 import { API_CONFIG } from "@/config/api";
 
 export const UNIFIED_CHAT_ID = "__unified_twitch__";
@@ -28,7 +30,9 @@ export interface UnifiedChatMessage {
   };
   custom_reward_id?: string;
   msg_id?: string;
-  platform?: "twitch" | "kick";
+  platform?: "twitch" | "kick" | "youtube";
+  runs?: YouTubeMessageRun[];
+  youtube_meta?: YouTubeMessageMeta;
   isPending?: boolean;
 }
 
@@ -63,6 +67,7 @@ const _useUnifiedChat = () => {
   const channelAvatars = reactive<Record<string, string>>({});
   const { streams } = useStreams();
   const { authenticated } = useTwitchAuth();
+  const { getStatus } = useLiveStatus();
 
   const assignedColors = new Map<string, string>();
 
@@ -103,11 +108,16 @@ const _useUnifiedChat = () => {
     streams.value.filter((s) => s.platform === "kick").map((s) => s.channel.toLowerCase())
   );
 
+  const youtubeChannels = computed(() =>
+    streams.value.filter((s) => s.platform === "youtube").map((s) => s.channel)
+  );
+
   let disposed = false;
   const optimisticTimers = new Set<ReturnType<typeof setTimeout>>();
   let unlistenTwitchError: UnlistenFn | null = null;
   let unlistenMessage: UnlistenFn | null = null;
   let unlistenKickMessage: UnlistenFn | null = null;
+  let unlistenYoutubeMessage: UnlistenFn | null = null;
   let unlistenState: UnlistenFn | null = null;
   let unlistenAuthExpired: UnlistenFn | null = null;
 
@@ -429,6 +439,30 @@ const _useUnifiedChat = () => {
         }
       );
 
+      const localUnlistenYoutubeMessage = await register<UnifiedChatMessage>(
+        "youtube-chat-message",
+        (event) => {
+          const msg = event.payload;
+          msg.platform = "youtube";
+          pendingMessages.push(msg);
+
+          if (!flushTimer) {
+            flushTimer = setTimeout(() => {
+              if (pendingMessages.length > 0) {
+                const reversedPending = pendingMessages.toReversed();
+                const newMsgs = [...reversedPending, ...messages.value];
+                if (newMsgs.length > MAX_FRONTEND_MESSAGES) {
+                  newMsgs.length = MAX_FRONTEND_MESSAGES;
+                }
+                messages.value = newMsgs;
+                pendingMessages = [];
+              }
+              flushTimer = null;
+            }, 50);
+          }
+        }
+      );
+
       const localUnlistenState = await register<ConnectionStateEvent>(
         "twitch-connection-state",
         (event) => {
@@ -451,12 +485,14 @@ const _useUnifiedChat = () => {
         localUnlistenTwitchError();
         localUnlistenMessage();
         localUnlistenKickMessage();
+        localUnlistenYoutubeMessage();
         localUnlistenState();
         localUnlistenAuthExpired();
       } else {
         unlistenTwitchError = localUnlistenTwitchError;
         unlistenMessage = localUnlistenMessage;
         unlistenKickMessage = localUnlistenKickMessage;
+        unlistenYoutubeMessage = localUnlistenYoutubeMessage;
         unlistenState = localUnlistenState;
         unlistenAuthExpired = localUnlistenAuthExpired;
       }
@@ -513,6 +549,24 @@ const _useUnifiedChat = () => {
     { deep: true, immediate: true }
   );
 
+  watch(
+    youtubeChannels,
+    () => {
+      streams.value
+        .filter((s) => s.platform === "youtube")
+        .forEach((s) => {
+          if (!channelAvatars[s.channel]) {
+            const status =
+              getStatus(s.displayName || s.channel, "youtube") || getStatus(s.channel, "youtube");
+            if (status?.avatarUrl) {
+              channelAvatars[s.channel] = status.avatarUrl;
+            }
+          }
+        });
+    },
+    { deep: true, immediate: true }
+  );
+
   onScopeDispose(() => {
     disposed = true;
     optimisticTimers.forEach((timer) => clearTimeout(timer));
@@ -520,6 +574,7 @@ const _useUnifiedChat = () => {
     unlistenTwitchError?.();
     unlistenMessage?.();
     unlistenKickMessage?.();
+    unlistenYoutubeMessage?.();
     unlistenState?.();
     unlistenAuthExpired?.();
   });
@@ -618,6 +673,7 @@ const _useUnifiedChat = () => {
     channelAvatars,
     twitchChannels,
     kickChannels,
+    youtubeChannels,
     ensureInitialized,
     sendMessage,
     sendKickMessage,
