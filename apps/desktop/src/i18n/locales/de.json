@@ -69,7 +69,10 @@
       "disclaimer": "Multistream ist ein unabhängiger Open-Source-Client und steht in keiner Verbindung zu Twitch, Kick, YouTube oder Amazon und wird von diesen weder unterstützt noch gesponsert.",
       "disconnectConfirmTitle": "Konto trennen?",
       "disconnectConfirmDescription": "Möchten Sie Ihr {platform}-Konto wirklich trennen? Sie müssen sich erneut anmelden, um den Chat zu nutzen und gefolgte Kanäle zu synchronisieren.",
-      "disconnectConfirmButton": "Trennen"
+      "disconnectConfirmButton": "Trennen",
+      "youtubeConnect": "Mit YouTube verbinden",
+      "youtubeWindowHint": "Melde dich im geöffneten Fenster bei Google an. Wenn du mehrere Kanäle hast, wähle den gewünschten für den Chat aus.",
+      "youtubeBlockedHint": "Google kann die Anmeldung bei einigen Konten oder Systemen blockieren. Schließe das Fenster und versuche es erneut oder prüfe deine Google-Sicherheitseinstellungen."
     },
     "backup": {
       "title": "Daten & Backup",
@@ -356,7 +359,25 @@
     "mention": "Erwähnen",
     "reward": "Kanalpunkte-Belohnung",
     "highlightedMessage": "Hervorgehobene Nachricht",
-    "loadError": "Der Chat konnte nicht geladen werden. Bitte starte die App neu."
+    "loadError": "Der Chat konnte nicht geladen werden. Bitte starte die App neu.",
+    "loginPromptYoutube": "Verbinde dein YouTube-Konto, um Nachrichten in diesem Live-Chat zu senden.",
+    "youtube": {
+      "disabled": "Der Live-Chat ist für diesen Stream deaktiviert.",
+      "superchat": "Super Chat",
+      "supersticker": "Super Sticker",
+      "membership": "Mitglied",
+      "authExpired": "Deine YouTube-Sitzung ist abgelaufen. Verbinde dein Konto erneut, um Nachrichten zu senden.",
+      "charLimit": "{count}/{max}",
+      "subscribersOnlyTitle": "Nur für Abonnenten",
+      "subscribersOnlyHint": "Abonniere diesen Kanal auf YouTube, um Nachrichten zu senden.",
+      "membersOnlyTitle": "Nur für Kanalmitglieder",
+      "membersOnlyHint": "Nur Kanalmitglieder können in diesem Chat Nachrichten senden.",
+      "restrictedTitle": "Chat eingeschränkt",
+      "closeSuperChat": "Super Chat schließen",
+      "subscribeButton": "Abonnieren",
+      "subscribedSuccess": "Kanal abonniert!",
+      "subscribedWaitHint": "Abonniert! Manche Kanäle erfordern nach dem Abonnieren einige Minuten Wartezeit (z. B. 10 Min.), bis der Chat freigeschaltet wird."
+    }
   },
   "confirm": {
     "deleteOrphan": {

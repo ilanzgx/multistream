@@ -69,7 +69,10 @@
       "disclaimer": "Multistream एक स्वतंत्र ओपन-सोर्स क्लाइंट है और Twitch, Kick, YouTube या Amazon से संबद्ध, समर्थित या प्रायोजित नहीं है।",
       "disconnectConfirmTitle": "खाता डिस्कनेक्ट करें?",
       "disconnectConfirmDescription": "क्या आप वाकई अपना {platform} खाता डिस्कनेक्ट करना चाहते हैं? चैट का उपयोग करने और फॉलो किए गए चैनलों को सिंक करने के लिए आपको फिर से साइन इन करना होगा।",
-      "disconnectConfirmButton": "डिस्कनेक्ट करें"
+      "disconnectConfirmButton": "डिस्कनेक्ट करें",
+      "youtubeConnect": "YouTube से कनेक्ट करें",
+      "youtubeWindowHint": "खुली हुई विंडो में Google से साइन इन करें। यदि आपके पास एक से अधिक चैनल हैं, तो चैट के लिए अपना पसंदीदा चैनल चुनें।",
+      "youtubeBlockedHint": "Google कुछ खातों या सिस्टम पर साइन-इन को ब्लॉक कर सकता है। बंद करके फिर से प्रयास करें, या अपनी Google सुरक्षा सेटिंग्स जांचें।"
     },
     "help": {
       "title": "मदद",
@@ -356,7 +359,25 @@
     "mention": "उल्लेख करें",
     "reward": "चैनल पॉइंट्स रिवॉर्ड",
     "highlightedMessage": "हाइलाइट किया गया संदेश",
-    "loadError": "चैट लोड नहीं हो सकी। कृपया ऐप दोबारा खोलें।"
+    "loadError": "चैट लोड नहीं हो सकी। कृपया ऐप दोबारा खोलें।",
+    "loginPromptYoutube": "इस लाइव चैट में संदेश भेजने के लिए अपना YouTube खाता कनेक्ट करें।",
+    "youtube": {
+      "disabled": "इस स्ट्रीम के लिए लाइव चैट अक्षम है।",
+      "superchat": "सुपर चैट",
+      "supersticker": "सुपर स्टिकर",
+      "membership": "सदस्य",
+      "authExpired": "आपका YouTube सत्र समाप्त हो गया है। संदेश भेजने के लिए कृपया अपना खाता फिर से कनेक्ट करें।",
+      "charLimit": "{count}/{max}",
+      "subscribersOnlyTitle": "केवल सब्सक्राइबर मोड",
+      "subscribersOnlyHint": "संदेश भेजने के लिए YouTube पर इस चैनल को सब्सक्राइब करें।",
+      "membersOnlyTitle": "केवल सदस्य मोड",
+      "membersOnlyHint": "इस चैट में केवल चैनल के सदस्य ही संदेश भेज सकते हैं।",
+      "restrictedTitle": "चैट प्रतिबंधित",
+      "closeSuperChat": "सुपर चैट बंद करें",
+      "subscribeButton": "सब्सक्राइब करें",
+      "subscribedSuccess": "चैनल सब्सक्राइब हो गया!",
+      "subscribedWaitHint": "सब्सक्राइब हो गया! कुछ चैनल चैट अनलॉक करने से पहले सब्सक्राइब करने के बाद कुछ मिनट (जैसे 10 मिनट) प्रतीक्षा करने की मांग करते हैं।"
+    }
   },
   "confirm": {
     "deleteOrphan": {

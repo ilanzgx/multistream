@@ -69,7 +69,10 @@
       "disclaimer": "O Multistream é um cliente independente de código aberto e não é afiliado, endossado ou patrocinado por Twitch, Kick, YouTube ou Amazon.",
       "disconnectConfirmTitle": "Desconectar conta?",
       "disconnectConfirmDescription": "Tem certeza de que deseja desconectar sua conta da {platform}? Você precisará fazer login novamente para usar o chat e sincronizar canais seguidos.",
-      "disconnectConfirmButton": "Desconectar"
+      "disconnectConfirmButton": "Desconectar",
+      "youtubeConnect": "Conectar com o YouTube",
+      "youtubeWindowHint": "Faça login com o Google na janela que foi aberta. Se você tiver mais de um canal, escolha o que deseja usar no chat.",
+      "youtubeBlockedHint": "O Google pode bloquear o login em algumas contas ou sistemas. Feche e tente novamente, ou verifique as configurações de segurança do Google."
     },
     "help": {
       "title": "Ajuda",
@@ -356,7 +359,25 @@
     "mention": "Mencionar",
     "reward": "Recompensa de Pontos do Canal",
     "highlightedMessage": "Mensagem destacada",
-    "loadError": "Não foi possível carregar o chat. Reabra o aplicativo."
+    "loadError": "Não foi possível carregar o chat. Reabra o aplicativo.",
+    "loginPromptYoutube": "Conecte sua conta do YouTube para enviar mensagens neste chat ao vivo.",
+    "youtube": {
+      "disabled": "O chat ao vivo está desativado para esta transmissão.",
+      "superchat": "Super Chat",
+      "supersticker": "Super Sticker",
+      "membership": "Membro",
+      "authExpired": "Sua sessão do YouTube expirou. Reconecte sua conta para enviar mensagens.",
+      "charLimit": "{count}/{max}",
+      "subscribersOnlyTitle": "Modo exclusivo para inscritos",
+      "subscribersOnlyHint": "Inscreva-se neste canal no YouTube para enviar mensagens.",
+      "membersOnlyTitle": "Modo exclusivo para membros",
+      "membersOnlyHint": "Apenas membros do canal podem enviar mensagens neste chat.",
+      "restrictedTitle": "Chat restrito",
+      "closeSuperChat": "Fechar Super Chat",
+      "subscribeButton": "Inscrever-se",
+      "subscribedSuccess": "Inscrito no canal!",
+      "subscribedWaitHint": "Inscrito! Alguns canais exigem aguardar alguns minutos (ex: 10 min) após se inscrever para liberar o chat."
+    }
   },
   "confirm": {
     "deleteOrphan": {

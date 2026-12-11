@@ -69,7 +69,10 @@
       "disclaimer": "Multistream est un client open source indépendant et n'est ni affilié à, ni approuvé, ni sponsorisé par Twitch, Kick, YouTube ou Amazon.",
       "disconnectConfirmTitle": "Déconnecter le compte ?",
       "disconnectConfirmDescription": "Êtes-vous sûr de vouloir déconnecter votre compte {platform} ? Vous devrez vous reconnecter pour utiliser le chat et synchroniser vos chaînes suivies.",
-      "disconnectConfirmButton": "Déconnecter"
+      "disconnectConfirmButton": "Déconnecter",
+      "youtubeConnect": "Se connecter à YouTube",
+      "youtubeWindowHint": "Connectez-vous avec Google dans la fenêtre ouverte. Si vous avez plusieurs chaînes, choisissez celle que vous souhaitez utiliser dans le chat.",
+      "youtubeBlockedHint": "Google peut bloquer la connexion sur certains comptes ou systèmes. Fermez et réessayez, ou vérifiez vos paramètres de sécurité Google."
     },
     "help": {
       "title": "Aide",
@@ -356,7 +359,25 @@
     "mention": "Mentionner",
     "reward": "Récompense de points de chaîne",
     "highlightedMessage": "Message mis en évidence",
-    "loadError": "Impossible de charger le chat. Rouvrez l'application."
+    "loadError": "Impossible de charger le chat. Rouvrez l'application.",
+    "loginPromptYoutube": "Connectez votre compte YouTube pour envoyer des messages dans ce chat en direct.",
+    "youtube": {
+      "disabled": "Le chat en direct est désactivé pour ce stream.",
+      "superchat": "Super Chat",
+      "supersticker": "Super Sticker",
+      "membership": "Membre",
+      "authExpired": "Votre session YouTube a expiré. Veuillez reconnecter votre compte pour envoyer des messages.",
+      "charLimit": "{count}/{max}",
+      "subscribersOnlyTitle": "Mode réservé aux abonnés",
+      "subscribersOnlyHint": "Abonnez-vous à cette chaîne sur YouTube pour envoyer des messages.",
+      "membersOnlyTitle": "Mode réservé aux membres",
+      "membersOnlyHint": "Seuls les membres de la chaîne peuvent envoyer des messages dans ce chat.",
+      "restrictedTitle": "Chat restreint",
+      "closeSuperChat": "Fermer le Super Chat",
+      "subscribeButton": "S'abonner",
+      "subscribedSuccess": "Abonné à la chaîne !",
+      "subscribedWaitHint": "Abonné ! Certaines chaînes demandent d'attendre quelques minutes (ex. 10 min) après l'abonnement pour débloquer le chat."
+    }
   },
   "confirm": {
     "deleteOrphan": {
