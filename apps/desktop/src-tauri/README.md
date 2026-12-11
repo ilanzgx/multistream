@@ -9,7 +9,7 @@ Backend of the Multistream application, built with [Tauri 2](https://v2.tauri.ap
 1. [Twitch Authentication](#1-twitch-authentication)
 2. [Kick Authentication](#2-kick-authentication)
 3. [Whisper Transcription](#3-whisper-transcription)
-4. [YouTube Live Suggestions](#4-youtube-live-suggestions)
+4. [YouTube Live Status, Authentication & Native Chat](#4-youtube-live-status-authentication--native-chat)
 5. [Global Commands (`lib.rs`)](#5-global-commands-librs)
 6. [Auto-update](#6-auto-update)
 7. [Build Script (`build.rs`)](#7-build-script-buildrs)
@@ -227,7 +227,7 @@ Available models: `tiny`, `base`, `small`.
 
 ---
 
-## 4. YouTube Live Status & Channel Discovery
+## 4. YouTube Live Status, Authentication & Native Chat
 
 Fetches trending live streams, checks channel live status with canonical handle resolution, and performs native channel search without requiring OAuth or YouTube Data API keys.
 
@@ -302,6 +302,48 @@ The parsing pipeline is rigorously tested with AAA unit tests against real JSON 
 - Channel search renderer traversal and handle extraction.
 - Locale mapping validation for all 10 supported app languages.
 
+### YouTube Authentication & Native Live Chat (Zero API Quota)
+
+Instead of using YouTube Data API v3 (whose 10,000 units/day project-level quota is exhausted in minutes by live chat polling and message inserts), Multistream uses YouTube's internal **InnerTube API** (`youtubei/v1/*`) directly from Rust over `reqwest` (`rustls-tls`).
+
+> For the full deep-dive architecture, reverse-engineering notes, and troubleshooting guide, see [`docs/youtube-native-chat-architecture.md`](../../../docs/youtube-native-chat-architecture.md).
+
+#### Login Flow (`youtube/auth.rs`)
+
+```
+youtube_login
+  ├─ Opens an isolated Tauri WebviewWindow ("youtube-login") with:
+  │    .incognito(true)
+  │    .user_agent(USER_AGENT)              // Shared with main & splashscreen (WebView2 requirement)
+  │    .additional_browser_args(BROWSER_ARGS)
+  ├─ Navigates to Google's official YouTube ServiceLogin URL
+  ├─ User signs in (+ picks Brand Account on Google's native channel switcher, if any)
+  ├─ on_page_load(Finished) on www.youtube.com (excluding /signin, /channel_switcher, etc.):
+  │    └─ Spawns async task OFF the WebView2 UI thread (calling cookies_for_url synchronously
+  │       inside on_page_load deadlocks the Windows STA thread!)
+  │    └─ Reads cookies exclusively from https://www.youtube.com (never accounts.google.com)
+  │    └─ Filters via strict allowlist (SAPISID, SID, HSID, SSID, APISID, __Secure-*PSID*, LOGIN_INFO, SIDCC)
+  │    └─ Closes the incognito window automatically
+  ├─ authenticate_from_cookies(http, cookies)  [decoupled from WebView for future fallback sources]
+  │    ├─ GET https://www.youtube.com/ → extracts INNERTUBE_API_KEY, INNERTUBE_CLIENT_VERSION,
+  │    │   DELEGATED_SESSION_ID (Brand Account → X-Goog-PageId), SESSION_INDEX (→ X-Goog-AuthUser)
+  │    └─ POST /youtubei/v1/account/account_menu (with SAPISIDHASH + SAPISID1PHASH + SAPISID3PHASH)
+  │        → recursively resolves activeAccountHeaderRenderer for @handle, display name, and avatar
+  ├─ Persists YouTubeAuthInfo atomically (.tmp → rename, 0600 on Unix) to youtube_auth[_dev].json
+  ├─ Emits youtube-auth-changed and calls resubscribe_all_channels() so active chats load send_params
+```
+
+**Cookie Rotation & Startup Validation:** On startup (`lib.rs`), stored credentials are validated asynchronously via `validate_stored_auth`. Both validation and `send_message` merge rotated `Set-Cookie` headers (`__Secure-1PSIDTS` / `3PSIDTS`) back into memory and disk. On `401`/`403`/`UNAUTHENTICATED`, credentials are cleared and `youtube-auth-expired` is emitted; transient network errors preserve credentials.
+
+#### Native Live Chat Engine (`youtube/chat.rs`)
+
+- **Anonymous Reading (`get_live_chat`):** Works with zero login (same UX as Kick). Each active `videoId` (case-sensitive 11-char base64url) runs in its own cooperative `tokio::spawn` task with `tokio::select!` shutdown:
+  1. **Bootstrap:** `GET https://www.youtube.com/watch?v={video_id}` → extracts `INNERTUBE_API_KEY`, `INNERTUBE_CLIENT_VERSION`, optional `VISITOR_DATA`, and `liveChatRenderer.continuations[0].reloadContinuationData.continuation` (using `continuations[0]` first — `subMenuItems[1]` returns HTTP 400).
+  2. **Polling Loop & Drip Pacing:** `POST /youtubei/v1/live_chat/get_live_chat` (omitting `visitorData` when `None` — sending `null` returns HTTP 400), sleeping for YouTube's own `timeoutMs` clamped to `[1000ms, 15000ms]`. The initial poll flushes immediately; subsequent polls drip new messages smoothly across `timeoutMs` (`40ms–500ms` per message via `compute_drip_interval_ms`) with instant cancellation via `tokio::select!`.
+  3. **Parsing, Colors, Ticker & Deduplication:** Parses `liveChatTextMessageRenderer`, `liveChatPaidMessageRenderer` (SuperChat), `liveChatPaidStickerRenderer` (SuperSticker), and `liveChatMembershipItemRenderer` (Memberships); maps `authorBadges` (`OWNER` → `broadcaster`, `MODERATOR` → `moderator`, `VERIFIED` → `vip`, custom thumbnail → `subscriber`) and assigns role colors (Owner `#FACC15`, Mod `#60A5FA`, Member `#4ADE80`, Verified `#38BDF8`, regular users `#959595`); parses `addLiveChatTickerItemAction` (`durationSec`, `fullDurationSec`, ARGB → `#RRGGBB`, inner `purchaseAmountText`) and `liveChatRestrictedParticipationRenderer` (`subscribers_only` / `members_only`); converts `message.runs` with emote domain validation; deduplicates with a rolling 500-ID `HashSet`.
+  4. **Send Context & Subscribe:** Automatically captures `sendLiveChatMessageEndpoint.params` and broadcaster `channelId` (`UC...`) into `YouTubeState::send_contexts`. `youtube_subscribe_channel` calls `POST /youtubei/v1/subscription/subscribe` directly for zero-browser subscribing on subscribers-only chats.
+- **Sending Messages (`youtube_send_message`):** Validates `video_id` and message length (`1..=200` chars), sends `POST /youtubei/v1/live_chat/send_message` with `SAPISIDHASH` + `X-Goog-PageId`, and returns readable InnerTube errors (slow mode, members-only, subscribers-only) for frontend optimistic rollback.
+
 ### IPC Commands
 
 | Command | Parameters | Description |
@@ -310,6 +352,25 @@ The parsing pipeline is rigorously tested with AAA unit tests against real JSON 
 | `youtube_resolve_live_id` | `channel_or_handle: string` | Resolves active video ID if the channel is currently live |
 | `youtube_check_channels_status` | `channels: string[]` | Batch checks live status, concurrent viewers, title, handle, and avatar for channels |
 | `youtube_search_channels` | `query: string` | Searches YouTube channels matching query, returning handles and live status |
+| `youtube_login` | — | Opens incognito Google/YouTube login WebView, captures session cookies, and validates profile |
+| `youtube_cancel_login` | — | Cancels an in-progress login and closes the login WebView |
+| `youtube_logout` | — | Clears YouTube session from memory/disk and resubscribes active chats anonymously |
+| `youtube_get_auth_state` | — | Returns `{ authenticated, username, avatarUrl }` |
+| `youtube_set_channels` | `channels: string[]` | Diffs active YouTube live chat pollers by exact case-sensitive `videoId` |
+| `youtube_send_message` | `video_id: string, message: string` | Sends a live chat message via InnerTube `send_message` |
+| `youtube_subscribe_channel` | `video_id: string` | Subscribes the authenticated account to the stream's broadcaster via InnerTube |
+
+### Emitted Events
+
+| Event | Payload | When |
+|---|---|---|
+| `youtube-auth-changed` | `{ authenticated, username, avatarUrl }` | Login, logout, or confirmed session expiration |
+| `youtube-auth-expired` | `()` | Session rejected with `401`/`403`/`UNAUTHENTICATED` |
+| `youtube-auth-error` | `string` | Error during login flow |
+| `youtube-connection-state` | `{ channel, state }` | `connected / reconnecting / disconnected / disabled` per `videoId` |
+| `youtube-chat-message` | `YouTubeChatMessage` | New chat message, SuperChat, SuperSticker, or membership event |
+| `youtube-chat-restriction` | `{ channel, restricted, mode, detail }` | Subscribers-only / members-only / unrestricted state transitions |
+| `youtube-ticker-item` | `YouTubeTickerItem` | Pinned SuperChat / SuperSticker ticker item with `durationSec` countdown |
 
 ---
 

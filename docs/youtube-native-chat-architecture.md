@@ -1,0 +1,108 @@
+# YouTube Authentication & Native Live Chat Architecture
+
+This document covers the architecture, design decisions, WebView2 gotchas, and maintenance notes for Multistream's quota-free YouTube Login and Native Live Chat implementation.
+
+---
+
+## 1. Why Not YouTube Data API v3?
+
+YouTube Data API v3 enforces a **10,000 units/day global quota per Google Cloud project**:
+- `liveChatMessages.list`: ~5 units per poll (1 viewer polling every 5s burns ~3,600 units/hour).
+- `liveChatMessages.insert`: **50 units per message** (200 messages across *all* users exhausts the entire project quota).
+- Public OAuth verification for `youtube.force-ssl` also requires a paid CASA security assessment, while asking end users to create their own Google Cloud credentials (BYOK) creates an unacceptable UX.
+
+To preserve Multistream's **100% local, zero-server, zero-API-key** philosophy, both chat reading and message sending run directly against YouTube's internal **InnerTube API** (`youtubei/v1/*`) from the Rust backend using `reqwest` (`rustls-tls`).
+
+---
+
+## 2. End-to-End Architecture
+
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant FE as Vue 3 Frontend
+    participant RS as Rust Backend (youtube/)
+    participant WV as Tauri Incognito WebView
+    participant YT as YouTube InnerTube
+
+    Note over FE,YT: Anonymous / Authenticated Reading
+    FE->>RS: invoke("youtube_set_channels", [videoId])
+    RS->>YT: GET /watch?v=videoId (+ auth headers if logged in)
+    YT-->>RS: INNERTUBE_API_KEY, clientVersion, liveChatRenderer.continuations[0]
+    loop Cooperative Poll (timeoutMs clamped 1s–15s)
+        RS->>YT: POST /youtubei/v1/live_chat/get_live_chat
+        YT-->>RS: actions[] + next continuation + sendLiveChatMessageEndpoint.params
+        RS-->>FE: emit("youtube-chat-message", msg)
+    end
+
+    Note over U,YT: Incognito WebView Login
+    U->>FE: Clicks "Connect YouTube"
+    FE->>RS: invoke("youtube_login")
+    RS->>WV: Opens incognito WebviewWindow at Google ServiceLogin?service=youtube
+    U->>WV: Signs in (+ selects Brand Account if applicable)
+    WV-->>RS: on_page_load(Finished, www.youtube.com)
+    RS->>WV: [spawned off UI thread] cookies_for_url("https://www.youtube.com")
+    RS->>YT: GET / + POST /youtubei/v1/account/account_menu
+    RS->>WV: close()
+    RS-->>FE: emit("youtube-auth-changed", { authenticated: true, username })
+
+    Note over U,YT: Sending Messages
+    U->>FE: Submits message (optimistic UI)
+    FE->>RS: invoke("youtube_send_message", { videoId, message })
+    RS->>YT: POST /youtubei/v1/live_chat/send_message (SAPISIDHASH + X-Goog-PageId)
+```
+
+---
+
+## 3. Authentication & Session Lifecycle (`youtube/auth.rs`)
+
+### Incognito WebView Login
+- Uses `WebviewWindowBuilder::new(app, "youtube-login", ...).incognito(true)` so:
+  - Every login starts clean (users can switch Google accounts or Brand Accounts on re-login).
+  - Logging out in Multistream leaves zero Google cookies in the main WebView2 profile.
+- **Shared WebView2 Environment (Windows):** `USER_AGENT` (`Chrome/134.0.0.0`) and `BROWSER_ARGS` are shared across `main`, `splashscreen` (`tauri.conf.json`), and `youtube-login` to prevent `CoreWebView2Environment` crashes.
+
+### Critical Gotchas (Verified Live)
+1. **WebView2 STA Deadlock:** `on_page_load` executes synchronously on the Windows UI thread. Calling `window.cookies_for_url(...)` synchronously inside `on_page_load` deadlocks that window's STA thread (freezing both cookie extraction and the window close button). Always offload `cookies_for_url` and `window.close()` to `tauri::async_runtime::spawn`.
+2. **Cookie Domain Isolation:** Only read `cookies_for_url("https://www.youtube.com")`. Reading `accounts.google.com` afterwards overwrites `.youtube.com` cookies in the map and causes `UNAUTHENTICATED`.
+3. **Full `Authorization` Header:** Modern YouTube sessions require all available SAPISID hashes joined by spaces:
+   ```text
+   Authorization: SAPISIDHASH <ts>_<sha1> SAPISID1PHASH <ts>_<sha1_1p> SAPISID3PHASH <ts>_<sha1_3p>
+   ```
+   Alongside `Cookie`, `Origin: https://www.youtube.com`, `X-Origin: https://www.youtube.com`, `X-Goog-AuthUser` (`SESSION_INDEX`), and `X-Goog-PageId` (`DELEGATED_SESSION_ID` for Brand Accounts).
+4. **Resilient `account_menu` Parsing:** `parse_account_menu_profile` recursively locates `activeAccountHeaderRenderer` and supports both `simpleText` and `runs[].text`.
+
+### Storage & Cookie Rotation
+- Only allowlisted cookies (`SAPISID`, `APISID`, `HSID`, `SSID`, `SID`, `LOGIN_INFO`, `SIDCC`, `PREF`, `__Secure-1PSID`, `__Secure-3PSID`, `__Secure-1PAPISID`, `__Secure-3PAPISID`, `__Secure-1PSIDTS`, `__Secure-3PSIDTS`, `__Secure-1PSIDCC`, `__Secure-3PSIDCC`) are stored.
+- Persisted atomically (`.tmp` → `rename`, `0600` on Unix) in `<config_dir>/multistream/youtube_auth[_dev].json`.
+- `merge_set_cookie_headers` captures rotated `__Secure-1PSIDTS`/`3PSIDTS` cookies from YouTube responses and persists updates automatically.
+- `authenticate_from_cookies(http, cookies)` is decoupled from the WebView so a future fallback (e.g., via the Multistream Browser Extension) can plug in without modifying the chat engine.
+
+---
+
+## 4. Native Live Chat Engine (`youtube/chat.rs`)
+
+### Bootstrap & Polling Gotchas
+1. **Bootstrap from `/watch?v={video_id}`, not `/live_chat`:** YouTube's `/live_chat?is_popout=1&v=...` HTML does not reliably embed `liveChatContinuation` on initial GET. Fetching `https://www.youtube.com/watch?v={video_id}` reliably exposes `liveChatRenderer` inside `ytInitialData`.
+2. **Use `continuations[0]` first:** `liveChatRenderer.continuations[0].reloadContinuationData.continuation` returns `200 OK` on `get_live_chat`, whereas `subMenuItems[1]` returns `400 Bad Request`.
+3. **Never serialize `"visitorData": null`:** InnerTube rejects `null` for `visitorData` with `400 Bad Request`. Always omit the key when `visitor_data` is `None`.
+4. **Case-sensitive `videoId`:** YouTube video IDs are 11-character base64url strings and are case-sensitive. Never call `.toLowerCase()` on YouTube channel IDs.
+
+### Supported Renderers, Pacing, Restrictions & Ticker
+- `liveChatTextMessageRenderer` (standard messages)
+- `liveChatPaidMessageRenderer` (SuperChat → `youtube_meta.kind = "superchat"`, `amount`)
+- `liveChatPaidStickerRenderer` (SuperSticker → `youtube_meta.kind = "supersticker"`, `amount`)
+- `liveChatMembershipItemRenderer` (Memberships → `youtube_meta.kind = "membership"`, `header`)
+- **Role Colors:** Owner `#FACC15`, Moderator `#60A5FA`, Member `#4ADE80`, Verified `#38BDF8`, regular users `#959595`.
+- **Drip Pacing:** Initial poll flushes immediately; subsequent polls drip new messages smoothly across `timeoutMs` (`40ms–500ms` per message).
+- **Restricted Mode & 1-Click Subscribe:** `liveChatRestrictedParticipationRenderer` emits `youtube-chat-restriction` (`subscribers_only` / `members_only`). For `subscribers_only`, `YoutubeNativeChat.vue` renders a YouTube-style pill **Subscribe** button calling `youtube_subscribe_channel` (`POST /youtubei/v1/subscription/subscribe`) and informs users about potential channel wait times (e.g. 10 min) until YouTube unlocks chat.
+- **SuperChat Ticker:** `addLiveChatTickerItemAction` emits `youtube-ticker-item` (`durationSec`, `fullDurationSec`, ARGB → `#RRGGBB`, `amount` with `inner.purchaseAmountText` fallback) rendered by `YoutubeSuperChatTicker.vue` with live countdown progress bars and expandable message cards.
+- Custom emote URLs in `message.runs` are validated against an allowlist (`https://yt3.ggpht.com/`, `https://www.youtube.com/`, `https://fonts.gstatic.com/`).
+
+---
+
+## 5. Frontend Integration (`apps/desktop/src/`)
+
+- **Composables:** `useYoutubeAuth.ts`, `useYoutubeChat.ts`, `useUnifiedChat.ts`, `useUnifiedChatState.ts`, `useEmotes.ts` (`parseYouTubeRuns`).
+- **Components:** `YoutubeChat.vue` (renders `YoutubeNativeChat.vue` on Tauri, iframe fallback on web), `YoutubeNativeChat.vue`, `YoutubeSuperChatTicker.vue`, `YoutubeAuthDialog.vue`, `LoginPrompt.vue`, `UnifiedChat.vue`, `UnifiedChatMessage.vue`, `SettingsConnectionsTab.vue`, `SidebarPanel.vue`, `App.vue`.
+- **i18n:** 19 keys synced across all 10 locales via `bun run i18n`.
