@@ -467,6 +467,11 @@ const _useUnifiedChat = () => {
         (event) => {
           const msg = event.payload;
           msg.platform = "youtube";
+          const isSameMessage = (message: UnifiedChatMessage) =>
+            message.platform === "youtube" &&
+            message.channel === msg.channel &&
+            message.id === msg.id;
+          if (pendingMessages.some(isSameMessage) || messages.value.some(isSameMessage)) return;
           pendingMessages.push(msg);
 
           if (!flushTimer) {

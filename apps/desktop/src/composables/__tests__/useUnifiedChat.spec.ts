@@ -838,6 +838,32 @@ describe("useUnifiedChat", () => {
     expect(chat.channelAvatars["somekick"]).toBe("https://avatar.url/kick.png");
   });
 
+  it("deduplicates YouTube events within and across batches while preserving other videos", async () => {
+    // Arrange
+    const firstId = "AbCdEfGhIjK";
+    const secondId = firstId.toLowerCase();
+    mockStreams.value = [
+      { id: "first", channel: firstId, platform: "youtube" },
+      { id: "second", channel: secondId, platform: "youtube" },
+    ];
+    const chat = scope.run(useUnifiedChat)!;
+    await chat.ensureInitialized();
+
+    // Act
+    emitChatMessage("youtube-chat-message", firstId, "replayed-id");
+    emitChatMessage("youtube-chat-message", firstId, "replayed-id");
+    await vi.advanceTimersByTimeAsync(50);
+    emitChatMessage("youtube-chat-message", firstId, "replayed-id");
+    emitChatMessage("youtube-chat-message", secondId, "replayed-id");
+    await vi.advanceTimersByTimeAsync(50);
+
+    // Assert
+    expect(chat.messagesForActiveTab.value.map(({ channel }) => channel)).toEqual([
+      secondId,
+      firstId,
+    ]);
+  });
+
   it("isolates incoming YouTube messages by tab and follows a moved live with its history", async () => {
     // Arrange
     localStorage.clear();

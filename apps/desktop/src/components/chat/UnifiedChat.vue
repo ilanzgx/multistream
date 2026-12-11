@@ -186,7 +186,7 @@ onMounted(() => {
           >
             <UnifiedChatMessage
               v-for="msg in messagesForActiveTab"
-              :key="msg.id"
+              :key="[msg.platform ?? 'twitch', msg.channel, msg.id].join(':')"
               :message="msg"
               :is-pending="msg.isPending"
               :channel-color="channelColor(msg.channel)"
