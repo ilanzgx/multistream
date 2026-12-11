@@ -1,0 +1,35 @@
+use serde::Serialize;
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+pub enum YouTubeError {
+    #[error("HTTP request failed: {0}")]
+    Http(#[from] reqwest::Error),
+
+    #[error("Authentication failed: {0}")]
+    Auth(String),
+
+    #[error("YouTube session expired")]
+    AuthExpired,
+
+    #[error("Chat error: {0}")]
+    Chat(String),
+
+    #[error("Validation error: {0}")]
+    Validation(String),
+
+    #[error("Storage error: {0}")]
+    Storage(String),
+
+    #[error("WebView error: {0}")]
+    Webview(String),
+}
+
+impl Serialize for YouTubeError {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str(&self.to_string())
+    }
+}

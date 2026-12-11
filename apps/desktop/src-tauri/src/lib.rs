@@ -29,9 +29,11 @@ use kick::state::KickState;
 
 mod youtube;
 use youtube::commands::{
-    youtube_check_channels_status, youtube_get_suggested_streams, youtube_resolve_live_id,
-    youtube_search_channels,
+    youtube_cancel_login, youtube_check_channels_status, youtube_get_auth_state,
+    youtube_get_suggested_streams, youtube_login, youtube_logout, youtube_resolve_live_id,
+    youtube_search_channels, youtube_send_message, youtube_set_channels, youtube_subscribe_channel,
 };
+use youtube::state::YouTubeState;
 
 mod recording;
 use recording::commands::{
@@ -51,8 +53,17 @@ use network::check_network_connectivity;
 // fixed port
 const LOCALHOST_PORT: u16 = 14831;
 
-// realistic Chrome user-agent to avoid Cloudflare WebView fingerprint detection
-const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+// realistic Chrome user-agent to avoid Cloudflare/Google WebView fingerprint detection
+pub(crate) const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36";
+
+// Windows WebView2 requires all windows in the same app to share identical
+// browser arguments and user agent, otherwise it crashes.
+pub(crate) const BROWSER_ARGS: &str =
+    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
+                                       --disable-background-timer-throttling \
+                                       --disable-backgrounding-occluded-windows \
+                                       --disable-renderer-backgrounding \
+                                       --autoplay-policy=no-user-gesture-required";
 
 const SCREENSHOT_SCRIPT: &str = include_str!("core/screenshot_capture.js");
 const KEYBOARD_SCRIPT: &str = include_str!("core/keyboard_shortcuts.js");
@@ -194,6 +205,13 @@ pub fn run() {
             youtube_resolve_live_id,
             youtube_check_channels_status,
             youtube_search_channels,
+            youtube_login,
+            youtube_cancel_login,
+            youtube_logout,
+            youtube_get_auth_state,
+            youtube_set_channels,
+            youtube_send_message,
+            youtube_subscribe_channel,
             check_network_connectivity,
             linux_graphics::linux_get_graphics_status,
             linux_graphics::linux_set_hardware_acceleration,
@@ -288,6 +306,36 @@ pub fn run() {
                 });
             }
 
+            let youtube_state = YouTubeState::new();
+            app.manage(youtube_state);
+            let yt_state = app.state::<YouTubeState>();
+            if let Some(stored_auth) = youtube::commands::init_stored_auth() {
+                *yt_state.auth.try_lock().expect("lock on startup") = Some(stored_auth.clone());
+
+                let app_handle = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    let Ok(http) = youtube::auth::build_innertube_http_client() else {
+                        return;
+                    };
+                    let mut auth_copy = stored_auth;
+                    match youtube::auth::validate_stored_auth(&http, &mut auth_copy).await {
+                        Ok(changed) => {
+                            if changed {
+                                let _ = youtube::auth::store_auth(&auth_copy);
+                                let state = app_handle.state::<YouTubeState>();
+                                *state.auth.lock().await = Some(auth_copy);
+                            }
+                        }
+                        Err(youtube::error::YouTubeError::AuthExpired) => {
+                            youtube::chat::revoke_auth(&app_handle).await;
+                        }
+                        Err(_) => {
+                            // Network error during validation - preserve credentials
+                        }
+                    }
+                });
+            }
+
             if cfg!(debug_assertions) {
                 app.handle().plugin(
                     tauri_plugin_log::Builder::default()
@@ -345,15 +393,6 @@ pub fn run() {
                 });
             "#;
 
-            // Windows WebView2 requires all windows in the same app to share identical 
-            // browser arguments and user agent, otherwise it crashes.
-            let browser_args = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
-                                --disable-background-timer-throttling \
-                                --disable-backgrounding-occluded-windows \
-                                --disable-renderer-backgrounding \
-                                --autoplay-policy=no-user-gesture-required";
-
-
             // resolve url for main window
             let url = if cfg!(debug_assertions) {
                 tauri::WebviewUrl::External("http://localhost:5173".parse().unwrap())
@@ -393,7 +432,7 @@ pub fn run() {
                 .maximized(true)
                 .background_color(Color(31, 34, 39, 255))
                 .user_agent(USER_AGENT)
-                .additional_browser_args(browser_args)
+                .additional_browser_args(BROWSER_ARGS)
                 .initialization_script_for_all_frames(STREAM_FILTER_SCRIPT)
                 .initialization_script_for_all_frames(graveyard_script)
                 .initialization_script_for_all_frames(TAB_AUDIO_SCRIPT)
