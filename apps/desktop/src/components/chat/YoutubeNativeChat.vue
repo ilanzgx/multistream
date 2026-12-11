@@ -28,8 +28,9 @@ const {
   isJoining,
   joinChannel,
   leaveChannel,
-  removeLastLocalMessage,
+  removeLocalMessage,
   addLocalMessage,
+  sendMessage,
   pruneExpiredTickerItems,
 } = useYoutubeChat(props.channel);
 
@@ -143,12 +144,9 @@ async function handleSend() {
   isSending.value = true;
 
   try {
-    await invoke("youtube_send_message", {
-      videoId: props.channel,
-      message: text,
-    });
+    await sendMessage(pendingId, text);
   } catch (error) {
-    const restored = removeLastLocalMessage(sender);
+    const restored = removeLocalMessage(pendingId);
     if (restored && !newMessage.value) {
       newMessage.value = restored;
     }

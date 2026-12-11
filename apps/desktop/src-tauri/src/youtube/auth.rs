@@ -289,12 +289,18 @@ pub async fn validate_stored_auth(
         .header("Accept-Language", "en-US,en;q=0.9")
         .send()
         .await?;
+    if home_resp.status() == reqwest::StatusCode::UNAUTHORIZED {
+        return Err(YouTubeError::AuthExpired);
+    }
+    let home_resp = home_resp.error_for_status()?;
 
     let mut changed = merge_set_cookie_headers(&mut auth.cookies, home_resp.headers());
     let html = home_resp.text().await?;
 
     let Some(api_key) = extract_ytcfg_string(&html, "INNERTUBE_API_KEY") else {
-        return Err(YouTubeError::AuthExpired);
+        return Err(YouTubeError::Auth(
+            "YouTube homepage metadata is unavailable".to_owned(),
+        ));
     };
     let client_version = extract_ytcfg_string(&html, "INNERTUBE_CLIENT_VERSION")
         .unwrap_or_else(|| "2.20260101.00.00".to_owned());
@@ -342,30 +348,44 @@ async fn fetch_account_menu(
         .send()
         .await?;
 
-    merge_set_cookie_headers(&mut auth.cookies, resp.headers());
-
-    if resp.status() == reqwest::StatusCode::UNAUTHORIZED
-        || resp.status() == reqwest::StatusCode::FORBIDDEN
-    {
-        return Err(YouTubeError::AuthExpired);
-    }
-
-    let data: Value = resp.json().await?;
-    if let Some(err_status) = data.pointer("/error/status").and_then(Value::as_str) {
-        if err_status == "UNAUTHENTICATED" {
-            return Err(YouTubeError::AuthExpired);
-        }
+    let (data, headers) = read_authenticated_json(resp).await?;
+    if data.pointer("/error/status").is_some() {
         let msg = data
             .pointer("/error/message")
             .and_then(Value::as_str)
             .unwrap_or("Account menu error");
         return Err(YouTubeError::Auth(msg.to_owned()));
     }
+    merge_set_cookie_headers(&mut auth.cookies, &headers);
 
     parse_account_menu_profile(&data).ok_or_else(|| {
         log::warn!("[YouTubeAuth] account_menu returned unexpected payload without activeAccountHeaderRenderer");
         YouTubeError::Auth("Could not read YouTube channel profile from session".to_owned())
     })
+}
+
+fn is_auth_expired(status: reqwest::StatusCode, data: &Value) -> bool {
+    status == reqwest::StatusCode::UNAUTHORIZED
+        || data.pointer("/error/status").and_then(Value::as_str) == Some("UNAUTHENTICATED")
+}
+
+pub async fn read_authenticated_json(
+    response: reqwest::Response,
+) -> Result<(Value, HeaderMap), YouTubeError> {
+    let status = response.status();
+    if is_auth_expired(status, &Value::Null) {
+        return Err(YouTubeError::AuthExpired);
+    }
+    let headers = response.headers().clone();
+    let http_error = response.error_for_status_ref().err();
+    let data = response.json().await?;
+    if is_auth_expired(status, &data) {
+        return Err(YouTubeError::AuthExpired);
+    }
+    if let Some(error) = http_error {
+        return Err(error.into());
+    }
+    Ok((data, headers))
 }
 
 fn extract_text(val: Option<&Value>) -> Option<String> {
@@ -541,6 +561,27 @@ pub async fn start_webview_login(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_revokes_an_explicitly_rejected_session() {
+        // Arrange
+        use reqwest::StatusCode;
+        let denied = json!({ "error": { "status": "PERMISSION_DENIED" } });
+        let expired = json!({ "error": { "status": "UNAUTHENTICATED" } });
+
+        // Act & Assert
+        assert!(is_auth_expired(StatusCode::UNAUTHORIZED, &Value::Null));
+        assert!(is_auth_expired(StatusCode::FORBIDDEN, &expired));
+        assert!(!is_auth_expired(StatusCode::FORBIDDEN, &denied));
+        assert!(!is_auth_expired(
+            StatusCode::TOO_MANY_REQUESTS,
+            &Value::Null
+        ));
+        assert!(!is_auth_expired(
+            StatusCode::SERVICE_UNAVAILABLE,
+            &Value::Null
+        ));
+    }
     use reqwest::header::HeaderValue;
 
     #[test]

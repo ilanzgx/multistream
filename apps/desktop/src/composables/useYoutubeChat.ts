@@ -34,7 +34,13 @@ export interface YouTubeChatMessage {
   runs?: YouTubeMessageRun[];
   youtube_meta?: YouTubeMessageMeta;
   isPending?: boolean;
+  awaitingEcho?: boolean;
   platform?: "youtube";
+}
+
+interface YouTubeSendReceipt {
+  message: YouTubeChatMessage | null;
+  channelName: string | null;
 }
 
 export type YouTubeConnectionState = "connected" | "disconnected" | "reconnecting" | "disabled";
@@ -106,10 +112,13 @@ export function flushPendingYoutubeMessages() {
     const existing = newMap[chan] ? [...newMap[chan]] : [];
 
     for (const msg of msgs) {
-      const pendingIdx = existing.findIndex(
+      if (existing.some((message) => message.id === msg.id)) continue;
+
+      const author = msg.username.toLowerCase();
+      const pendingIdx = existing.findLastIndex(
         (m) =>
-          m.isPending &&
-          m.username.toLowerCase() === msg.username.toLowerCase() &&
+          (m.isPending || m.awaitingEcho) &&
+          (m.username.toLowerCase() === author || m.display_name.toLowerCase() === author) &&
           m.message === msg.message
       );
 
@@ -117,9 +126,7 @@ export function flushPendingYoutubeMessages() {
         existing.splice(pendingIdx, 1);
       }
 
-      if (!existing.some((m) => m.id === msg.id)) {
-        existing.unshift(msg);
-      }
+      existing.unshift(msg);
     }
 
     if (existing.length > MAX_FRONTEND_MESSAGES) {
@@ -272,6 +279,7 @@ export function useYoutubeChat(videoId: string) {
   });
 
   const isJoining = ref(false);
+  let joinGeneration = 0;
   const connectionState = computed<YouTubeConnectionState>(
     () => connectionStateMap.value[cleanVideoId] ?? "disconnected"
   );
@@ -296,22 +304,26 @@ export function useYoutubeChat(videoId: string) {
   }
 
   async function joinChannel() {
-    if (!cleanVideoId || activeYoutubeChannels.has(cleanVideoId)) return;
+    if (!cleanVideoId || isJoining.value || activeYoutubeChannels.has(cleanVideoId)) return;
 
+    const generation = ++joinGeneration;
     isJoining.value = true;
     try {
       await setupListeners();
+      if (generation !== joinGeneration) return;
       activeYoutubeChannels.add(cleanVideoId);
       await updateSubscriptions();
     } catch (e) {
-      activeYoutubeChannels.delete(cleanVideoId);
+      if (generation === joinGeneration) activeYoutubeChannels.delete(cleanVideoId);
       console.error("Failed to join YouTube chat for", cleanVideoId, e);
     } finally {
-      isJoining.value = false;
+      if (generation === joinGeneration) isJoining.value = false;
     }
   }
 
   async function leaveChannel() {
+    joinGeneration++;
+    isJoining.value = false;
     if (activeYoutubeChannels.has(cleanVideoId)) {
       activeYoutubeChannels.delete(cleanVideoId);
       await updateSubscriptions();
@@ -327,12 +339,41 @@ export function useYoutubeChat(videoId: string) {
     };
   }
 
-  function removeLastLocalMessage(username: string): string | null {
+  async function sendMessage(pendingId: string, text: string) {
+    const receipt = await invoke<YouTubeSendReceipt | null>("youtube_send_message", {
+      videoId: cleanVideoId,
+      message: text,
+    });
+
+    const existing = channelMessagesMap.value[cleanVideoId] ?? [];
+    const index = existing.findIndex((message) => message.id === pendingId && message.isPending);
+    const pending = existing[index];
+    if (!pending) return;
+
+    const updated = [...existing];
+    const confirmed = receipt?.message;
+    if (confirmed) {
+      if (existing.some((message) => message.id === confirmed.id)) {
+        updated.splice(index, 1);
+      } else {
+        updated[index] = confirmed;
+      }
+    } else {
+      updated[index] = {
+        ...pending,
+        display_name: receipt?.channelName || pending.display_name,
+        isPending: false,
+        awaitingEcho: true,
+      };
+    }
+    channelMessagesMap.value = { ...channelMessagesMap.value, [cleanVideoId]: updated };
+    flushPendingYoutubeMessages();
+  }
+
+  function removeLocalMessage(pendingId: string): string | null {
     flushPendingYoutubeMessages();
     const existing = channelMessagesMap.value[cleanVideoId] || [];
-    const idx = existing.findIndex(
-      (m) => m && m.username.toLowerCase() === username.toLowerCase() && m.isPending
-    );
+    const idx = existing.findIndex((message) => message.id === pendingId && message.isPending);
     if (idx !== -1) {
       const msg = existing[idx];
       if (!msg) return null;
@@ -357,7 +398,8 @@ export function useYoutubeChat(videoId: string) {
     joinChannel,
     leaveChannel,
     addLocalMessage,
-    removeLastLocalMessage,
+    sendMessage,
+    removeLocalMessage,
     pruneExpiredTickerItems,
   };
 }

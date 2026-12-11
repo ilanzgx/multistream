@@ -103,13 +103,120 @@ describe("useYoutubeChat composable", () => {
     expect(msgs[0]?.isPending).toBeUndefined();
   });
 
-  it("should rollback pending local message and return its text", async () => {
+  it("does not subscribe if the chat closes while listeners are being registered", async () => {
+    // Arrange
+    let releaseListeners = () => {};
+    vi.mocked(listen).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          releaseListeners = () => resolve(() => {});
+        })
+    );
+    const chat = useYoutubeChat("XyZ98765432");
+
+    // Act
+    const joining = chat.joinChannel();
+    await chat.leaveChannel();
+    releaseListeners();
+    await joining;
+
+    // Assert
+    expect(invoke).not.toHaveBeenCalledWith("youtube_set_channels", { channels: ["XyZ98765432"] });
+    expect(chat.isJoining.value).toBe(false);
+  });
+
+  it.each([false, true])(
+    "uses the canonical send response (poll arrives first: %s)",
+    async (pollFirst) => {
+      // Arrange
+      const channel = "AbCdEf12345";
+      const chat = useYoutubeChat(channel);
+      await chat.joinChannel();
+      const confirmed: YouTubeChatMessage = {
+        id: "server-id",
+        channel,
+        username: "canal",
+        display_name: "Canal",
+        message: "Olá!",
+        timestamp_ms: 1000,
+        badges: ["moderator"],
+      };
+      chat.addLocalMessage({ ...confirmed, id: "pending", isPending: true, badges: [] });
+      vi.mocked(invoke).mockResolvedValueOnce({ message: confirmed, channelName: "Canal" });
+
+      // Act
+      const sending = chat.sendMessage("pending", "Olá!");
+      if (pollFirst) {
+        listeners.get("youtube-chat-message")?.({ payload: confirmed });
+        flushPendingYoutubeMessages();
+      }
+      await sending;
+      const afterSend = chat.channelMessagesMap.value[channel];
+      chat.addLocalMessage({ ...confirmed, id: "next-pending", isPending: true });
+      listeners.get("youtube-chat-message")?.({ payload: confirmed });
+      flushPendingYoutubeMessages();
+
+      // Assert
+      expect(afterSend).toEqual([confirmed]);
+      expect(invoke).toHaveBeenCalledWith("youtube_send_message", {
+        videoId: channel,
+        message: "Olá!",
+      });
+      expect(chat.channelMessagesMap.value[channel]?.map(({ id }) => id)).toEqual([
+        "next-pending",
+        "server-id",
+      ]);
+    }
+  );
+
+  it.each([false, true])(
+    "reconciles a receipt without a server item (echo queued first: %s)",
+    async (queuedFirst) => {
+      // Arrange
+      const channel = "AbCdEf12345";
+      const chat = useYoutubeChat(channel);
+      await chat.joinChannel();
+      const pending: YouTubeChatMessage = {
+        id: "pending",
+        channel,
+        username: "handle",
+        display_name: "handle",
+        message: "Olá!",
+        timestamp_ms: 1000,
+        badges: [],
+        isPending: true,
+      };
+      chat.addLocalMessage(pending);
+      vi.mocked(invoke).mockResolvedValueOnce({ message: null, channelName: "Nome do Canal" });
+      const echo = { ...pending, id: "server-id", username: "Nome do Canal", isPending: false };
+
+      // Act
+      const sending = chat.sendMessage(pending.id, pending.message);
+      if (queuedFirst) listeners.get("youtube-chat-message")?.({ payload: echo });
+      await sending;
+      const afterSend = chat.channelMessagesMap.value[channel];
+      if (!queuedFirst) {
+        listeners.get("youtube-chat-message")?.({ payload: echo });
+        flushPendingYoutubeMessages();
+      }
+
+      // Assert
+      expect(afterSend).toEqual(
+        queuedFirst
+          ? [echo]
+          : [{ ...pending, display_name: "Nome do Canal", isPending: false, awaitingEcho: true }]
+      );
+      expect(chat.channelMessagesMap.value[channel]).toEqual([echo]);
+    }
+  );
+
+  it("rolls back only the failed attempt when the same sender has multiple pending messages", async () => {
     // Arrange
     const chat = useYoutubeChat("XyZ98765432");
     await chat.joinChannel();
 
-    chat.addLocalMessage({
-      id: "local-yt-2",
+    const failed: YouTubeChatMessage = {
+      id: "failed",
       channel: "XyZ98765432",
       username: "ilan",
       display_name: "ilan",
@@ -118,14 +225,18 @@ describe("useYoutubeChat composable", () => {
       badges: [],
       isPending: true,
       platform: "youtube",
-    });
+    };
+    chat.addLocalMessage(failed);
+    chat.addLocalMessage({ ...failed, id: "other", message: "Outra mensagem" });
 
     // Act
-    const restored = chat.removeLastLocalMessage("ilan");
+    const restored = chat.removeLocalMessage(failed.id);
+    const repeatedRollback = chat.removeLocalMessage(failed.id);
 
     // Assert
     expect(restored).toBe("Mensagem que falhou");
-    expect(chat.channelMessagesMap.value["XyZ98765432"]).toHaveLength(0);
+    expect(repeatedRollback).toBeNull();
+    expect(chat.channelMessagesMap.value["XyZ98765432"]?.map(({ id }) => id)).toEqual(["other"]);
   });
 
   it("should track chat restrictions and prune expired ticker items", async () => {

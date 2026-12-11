@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use tokio::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
+use tokio::sync::{Mutex, MutexGuard};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct YouTubeAuthInfo {
@@ -60,6 +61,13 @@ pub struct YouTubeChatMessage {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub youtube_meta: Option<YouTubeMessageMeta>,
     pub platform: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct YouTubeSendReceipt {
+    pub message: Option<YouTubeChatMessage>,
+    pub channel_name: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -129,6 +137,7 @@ type LoginCancelSender = tokio::sync::oneshot::Sender<Result<(), String>>;
 
 pub struct YouTubeState {
     pub auth: Mutex<Option<YouTubeAuthInfo>>,
+    auth_generation: AtomicU64,
     pub login_cancel_tx: Mutex<Option<LoginCancelSender>>,
     pub chat_tasks: Mutex<HashMap<String, tokio::sync::oneshot::Sender<()>>>,
     pub send_contexts: Mutex<HashMap<String, YouTubeLiveChatContext>>,
@@ -138,15 +147,56 @@ impl YouTubeState {
     pub fn new() -> Self {
         Self {
             auth: Mutex::new(None),
+            auth_generation: AtomicU64::new(0),
             login_cancel_tx: Mutex::new(None),
             chat_tasks: Mutex::new(HashMap::new()),
             send_contexts: Mutex::new(HashMap::new()),
         }
+    }
+
+    pub fn auth_generation(&self) -> u64 {
+        self.auth_generation.load(Ordering::Relaxed)
+    }
+
+    pub fn advance_auth_generation(&self) {
+        self.auth_generation.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub async fn lock_current_auth(
+        &self,
+        generation: u64,
+    ) -> Option<MutexGuard<'_, Option<YouTubeAuthInfo>>> {
+        let auth = self.auth.lock().await;
+        (self.auth_generation() == generation).then_some(auth)
     }
 }
 
 impl Default for YouTubeState {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn rejects_an_auth_update_after_the_session_changes() {
+        // Arrange
+        let state = YouTubeState::new();
+        let old_generation = state.auth_generation();
+
+        // Act
+        let auth = state.auth.lock().await;
+        state.advance_auth_generation();
+        drop(auth);
+
+        // Assert
+        assert!(state.lock_current_auth(old_generation).await.is_none());
+        assert!(state
+            .lock_current_auth(state.auth_generation())
+            .await
+            .is_some());
     }
 }

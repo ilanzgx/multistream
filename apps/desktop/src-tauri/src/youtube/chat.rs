@@ -6,14 +6,14 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use super::auth::{
     apply_auth_headers, build_innertube_http_client, extract_ytcfg_string,
-    merge_set_cookie_headers, store_auth,
+    merge_set_cookie_headers, read_authenticated_json, store_auth,
 };
 use super::error::YouTubeError;
-use super::parser::extract_yt_initial_data;
+use super::parser::{extract_yt_initial_data, extract_yt_initial_player_response};
 use super::state::{
     YouTubeAuthInfo, YouTubeAuthState, YouTubeChatMessage, YouTubeChatRestrictionEvent,
     YouTubeConnectionStateEvent, YouTubeEmote, YouTubeEmotesEvent, YouTubeLiveChatContext,
-    YouTubeMessageMeta, YouTubeMessageRun, YouTubeState, YouTubeTickerItem,
+    YouTubeMessageMeta, YouTubeMessageRun, YouTubeSendReceipt, YouTubeState, YouTubeTickerItem,
 };
 
 const YOUTUBE_ORIGIN: &str = "https://www.youtube.com";
@@ -419,26 +419,15 @@ pub fn extract_live_chat_bootstrap(html: &str) -> Option<BootstrapResult> {
     let client_version = extract_ytcfg_string(html, "INNERTUBE_CLIENT_VERSION")
         .unwrap_or_else(|| "2.20260101.00.00".to_owned());
     let visitor_data = extract_ytcfg_string(html, "VISITOR_DATA");
-    let channel_id = extract_ytcfg_string(html, "channelId")
-        .or_else(|| extract_ytcfg_string(html, "externalChannelId"))
+    let channel_id = extract_yt_initial_player_response(html)
+        .and_then(|data| {
+            data.pointer("/videoDetails/channelId")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        })
         .filter(|id| id.starts_with("UC") && id.len() >= 12);
 
-    let initial_data = extract_yt_initial_data(html);
-    let Some(data) = initial_data else {
-        return Some(BootstrapResult {
-            context: YouTubeLiveChatContext {
-                api_key,
-                client_version,
-                visitor_data,
-                channel_id,
-                subscribe_params: None,
-                send_params: None,
-                emote_ids: std::collections::HashMap::new(),
-            },
-            continuation: None,
-            disabled: true,
-        });
-    };
+    let data = extract_yt_initial_data(html)?;
 
     let live_chat = data
         .pointer("/continuationContents/liveChatContinuation")
@@ -475,11 +464,10 @@ pub fn extract_live_chat_bootstrap(html: &str) -> Option<BootstrapResult> {
 
     let continuation = primary_continuation.or(fallback_menu_continuation);
     let send_params = extract_send_params(&data);
-    let subscribe_params = find_json_key(&data, "subscribeEndpoint")
-        .and_then(|ep| ep.get("params"))
-        .and_then(Value::as_str)
+    let subscribe_params = channel_id
+        .as_deref()
+        .and_then(|id| find_subscribe_params(&data, id))
         .map(str::to_owned);
-    let disabled = continuation.is_none();
 
     Some(BootstrapResult {
         context: YouTubeLiveChatContext {
@@ -492,8 +480,31 @@ pub fn extract_live_chat_bootstrap(html: &str) -> Option<BootstrapResult> {
             emote_ids: std::collections::HashMap::new(),
         },
         continuation,
-        disabled,
+        disabled: false,
     })
+}
+
+fn find_subscribe_params<'a>(data: &'a Value, channel_id: &str) -> Option<&'a str> {
+    match data {
+        Value::Object(fields) => {
+            if let Some(endpoint) = fields.get("subscribeEndpoint") {
+                if endpoint
+                    .get("channelIds")
+                    .and_then(Value::as_array)
+                    .is_some_and(|ids| ids.len() == 1 && ids[0].as_str() == Some(channel_id))
+                {
+                    return endpoint.get("params").and_then(Value::as_str);
+                }
+            }
+            fields
+                .values()
+                .find_map(|item| find_subscribe_params(item, channel_id))
+        }
+        Value::Array(items) => items
+            .iter()
+            .find_map(|item| find_subscribe_params(item, channel_id)),
+        _ => None,
+    }
 }
 
 fn extract_next_continuation(live_chat: &Value) -> (Option<String>, u64) {
@@ -804,7 +815,7 @@ async fn bootstrap_live_chat_http(
         req = apply_auth_headers(req, auth_info);
     }
 
-    let html = req.send().await?.text().await?;
+    let html = req.send().await?.error_for_status()?.text().await?;
     extract_live_chat_bootstrap(&html)
         .ok_or_else(|| YouTubeError::Chat("Failed to initialize YouTube live chat".to_owned()))
 }
@@ -832,7 +843,7 @@ pub async fn update_youtube_subscriptions(app: &AppHandle, channels: Vec<String>
     }
 
     for video_id in desired {
-        if tasks.contains_key(&video_id) {
+        if tasks.get(&video_id).is_some_and(|task| !task.is_closed()) {
             continue;
         }
         let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel();
@@ -873,8 +884,8 @@ fn spawn_channel_poller(
         let mut seen_order: VecDeque<String> = VecDeque::new();
         let mut seen_ticker_ids: HashSet<String> = HashSet::new();
         let mut last_restriction: Option<YouTubeChatRestrictionEvent> = None;
-        let mut emotes_emitted = false;
         let mut backoff_secs: u64 = 2;
+        let mut consecutive_missing_cont: u8 = 0;
 
         loop {
             let auth = {
@@ -916,14 +927,19 @@ fn spawn_channel_poller(
             }
 
             let Some(mut continuation) = bootstrap.continuation else {
-                emit_connection_state(&app, &video_id, "disabled");
-                return;
+                emit_connection_state(&app, &video_id, "reconnecting");
+                tokio::select! {
+                    _ = &mut shutdown_rx => return,
+                    _ = tokio::time::sleep(Duration::from_secs(backoff_secs)) => {}
+                }
+                backoff_secs = (backoff_secs * 2).min(30);
+                continue;
             };
 
             backoff_secs = 2;
             emit_connection_state(&app, &video_id, "connected");
             let mut is_first_poll = true;
-            let mut consecutive_missing_cont: u8 = 0;
+            let mut emotes_emitted = false;
 
             loop {
                 let auth_now = {
@@ -984,10 +1000,16 @@ fn spawn_channel_poller(
                     },
                     Ok(r) => {
                         let status = r.status();
-                        let snippet = r.text().await.unwrap_or_default();
+                        let snippet: String = r
+                            .text()
+                            .await
+                            .unwrap_or_default()
+                            .chars()
+                            .take(300)
+                            .collect();
                         log::warn!(
                             "[YouTubeChat] get_live_chat HTTP {status} for {video_id}: {}",
-                            &snippet[..snippet.len().min(300)]
+                            snippet
                         );
                         emit_connection_state(&app, &video_id, "reconnecting");
                         break;
@@ -1112,7 +1134,7 @@ pub async fn send_chat_message(
     app: &AppHandle,
     video_id: &str,
     message: &str,
-) -> Result<(), YouTubeError> {
+) -> Result<YouTubeSendReceipt, YouTubeError> {
     if !is_valid_video_id(video_id) {
         return Err(YouTubeError::Validation(
             "Invalid YouTube video ID".to_owned(),
@@ -1131,11 +1153,12 @@ pub async fn send_chat_message(
     }
 
     let state = app.state::<YouTubeState>();
-    let mut auth = {
+    let (auth, generation) = {
         let guard = state.auth.lock().await;
-        guard
+        let auth = guard
             .clone()
-            .ok_or_else(|| YouTubeError::Auth("Not authenticated with YouTube".to_owned()))?
+            .ok_or_else(|| YouTubeError::Auth("Not authenticated with YouTube".to_owned()))?;
+        (auth, state.auth_generation())
     };
 
     let http = build_innertube_http_client()?;
@@ -1193,23 +1216,18 @@ pub async fn send_chat_message(
         .send()
         .await?;
 
-    if merge_set_cookie_headers(&mut auth.cookies, resp.headers()) {
-        let _ = store_auth(&auth);
-        *state.auth.lock().await = Some(auth.clone());
-    }
+    let data = read_chat_response(app, generation, resp).await?;
+    Ok(YouTubeSendReceipt {
+        message: parse_send_confirmation(video_id, &data)?,
+        channel_name: auth.channel_name,
+    })
+}
 
-    let status = resp.status();
-    if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FORBIDDEN {
-        revoke_auth(app).await;
-        return Err(YouTubeError::AuthExpired);
-    }
-
-    let data: Value = resp.json().await?;
-    if let Some(err_status) = data.pointer("/error/status").and_then(Value::as_str) {
-        if err_status == "UNAUTHENTICATED" {
-            revoke_auth(app).await;
-            return Err(YouTubeError::AuthExpired);
-        }
+fn parse_send_confirmation(
+    video_id: &str,
+    data: &Value,
+) -> Result<Option<YouTubeChatMessage>, YouTubeError> {
+    if !data.is_object() || data.get("error").is_some() {
         let err_msg = data
             .pointer("/error/message")
             .and_then(Value::as_str)
@@ -1218,6 +1236,7 @@ pub async fn send_chat_message(
     }
 
     if let Some(actions) = data.get("actions").and_then(Value::as_array) {
+        let mut confirmed = None;
         for action in actions {
             if let Some(err_text) = extract_simple_or_runs_text(action.pointer(
                 "/showLiveChatActionPanelAction/panelToShow/liveChatErrorMessageRenderer/errorText",
@@ -1230,10 +1249,17 @@ pub async fn send_chat_message(
             }) {
                 return Err(YouTubeError::Chat(err_text));
             }
+            if confirmed.is_none() {
+                confirmed = action
+                    .pointer("/addChatItemAction/item")
+                    .filter(|item| item.get("liveChatTextMessageRenderer").is_some())
+                    .and_then(|item| parse_single_item(video_id, item));
+            }
         }
+        return Ok(confirmed);
     }
 
-    Ok(())
+    Ok(None)
 }
 
 pub async fn subscribe_to_channel(app: &AppHandle, video_id: &str) -> Result<(), YouTubeError> {
@@ -1244,11 +1270,12 @@ pub async fn subscribe_to_channel(app: &AppHandle, video_id: &str) -> Result<(),
     }
 
     let state = app.state::<YouTubeState>();
-    let mut auth = {
+    let (auth, generation) = {
         let guard = state.auth.lock().await;
-        guard
+        let auth = guard
             .clone()
-            .ok_or_else(|| YouTubeError::Auth("Not authenticated with YouTube".to_owned()))?
+            .ok_or_else(|| YouTubeError::Auth("Not authenticated with YouTube".to_owned()))?;
+        (auth, state.auth_generation())
     };
 
     let http = build_innertube_http_client()?;
@@ -1305,24 +1332,8 @@ pub async fn subscribe_to_channel(app: &AppHandle, video_id: &str) -> Result<(),
         .send()
         .await?;
 
-    if merge_set_cookie_headers(&mut auth.cookies, resp.headers()) {
-        let _ = store_auth(&auth);
-        *state.auth.lock().await = Some(auth);
-    }
-
-    if resp.status() == reqwest::StatusCode::UNAUTHORIZED
-        || resp.status() == reqwest::StatusCode::FORBIDDEN
-    {
-        revoke_auth(app).await;
-        return Err(YouTubeError::AuthExpired);
-    }
-
-    let data: Value = resp.json().await?;
-    if let Some(err_status) = data.pointer("/error/status").and_then(Value::as_str) {
-        if err_status == "UNAUTHENTICATED" {
-            revoke_auth(app).await;
-            return Err(YouTubeError::AuthExpired);
-        }
+    let data = read_chat_response(app, generation, resp).await?;
+    if data.pointer("/error/status").is_some() {
         let err_msg = data
             .pointer("/error/message")
             .and_then(Value::as_str)
@@ -1333,9 +1344,37 @@ pub async fn subscribe_to_channel(app: &AppHandle, video_id: &str) -> Result<(),
     Ok(())
 }
 
-pub async fn revoke_auth(app: &AppHandle) {
+async fn read_chat_response(
+    app: &AppHandle,
+    generation: u64,
+    response: reqwest::Response,
+) -> Result<Value, YouTubeError> {
+    let (data, headers) = match read_authenticated_json(response).await {
+        Err(YouTubeError::AuthExpired) => {
+            revoke_auth(app, generation).await;
+            return Err(YouTubeError::AuthExpired);
+        }
+        result => result?,
+    };
     let state = app.state::<YouTubeState>();
-    *state.auth.lock().await = None;
+    if let Some(mut current) = state.lock_current_auth(generation).await {
+        if let Some(auth) = current.as_mut() {
+            if merge_set_cookie_headers(&mut auth.cookies, &headers) {
+                let _ = store_auth(auth);
+                state.advance_auth_generation();
+            }
+        }
+    }
+    Ok(data)
+}
+
+pub async fn revoke_auth(app: &AppHandle, generation: u64) {
+    let state = app.state::<YouTubeState>();
+    let Some(mut current) = state.lock_current_auth(generation).await else {
+        return;
+    };
+    *current = None;
+    state.advance_auth_generation();
     super::auth::clear_auth();
     let _ = app.emit(
         "youtube-auth-changed",
@@ -1351,6 +1390,63 @@ pub async fn revoke_auth(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn returns_the_message_from_the_send_response() {
+        // Arrange
+        let response = json!({ "actions": [{ "addChatItemAction": { "item": {
+            "liveChatTextMessageRenderer": {
+                "id": "official-id",
+                "authorName": { "simpleText": "Channel" },
+                "message": { "runs": [{ "text": "Hello" }] }
+            }
+        }}}] });
+
+        // Act
+        let message = parse_send_confirmation("AbCdEf12345", &response)
+            .unwrap()
+            .unwrap();
+
+        // Assert
+        assert_eq!(message.id, "official-id");
+        assert_eq!(message.channel, "AbCdEf12345");
+        assert_eq!(message.message, "Hello");
+    }
+
+    #[test]
+    fn distinguishes_an_acknowledgement_from_a_send_error() {
+        // Arrange
+        let acknowledgement = json!({ "responseContext": {} });
+        let denial = json!({ "actions": [{ "addChatItemAction": { "item": {
+            "liveChatPlaceholderItemRenderer": { "message": { "simpleText": "Slow mode" } }
+        }}}] });
+
+        // Act
+        let accepted = parse_send_confirmation("AbCdEf12345", &acknowledgement);
+        let rejected = parse_send_confirmation("AbCdEf12345", &denial);
+
+        // Assert
+        assert!(matches!(accepted, Ok(None)));
+        assert!(matches!(rejected, Err(YouTubeError::Chat(message)) if message == "Slow mode"));
+    }
+
+    #[test]
+    fn uses_the_player_owner_and_its_subscribe_endpoint() {
+        // Arrange
+        let html = r#"<script>ytcfg.set({"INNERTUBE_API_KEY":"test"});</script>
+          <script>var ytInitialData = {"a":{"channelId":"UCother1234567","subscribeEndpoint":{"channelIds":["UCother1234567"],"params":"other"}},"b":{"subscribeEndpoint":{"channelIds":["UCowner1234567"],"params":"owner"}},"liveChatRenderer":{"continuations":[{"reloadContinuationData":{"continuation":"test"}}]}};</script>
+          <script>var ytInitialPlayerResponse = {"videoDetails":{"channelId":"UCowner1234567"}};</script>"#;
+
+        // Act
+        let bootstrap = extract_live_chat_bootstrap(html).expect("valid bootstrap");
+
+        // Assert
+        assert_eq!(
+            bootstrap.context.channel_id.as_deref(),
+            Some("UCowner1234567")
+        );
+        assert_eq!(bootstrap.context.subscribe_params.as_deref(), Some("owner"));
+    }
 
     #[test]
     fn should_extract_unlocked_youtube_emotes_and_build_rich_segments() {

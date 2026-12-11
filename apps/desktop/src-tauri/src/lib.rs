@@ -312,6 +312,7 @@ pub fn run() {
             if let Some(stored_auth) = youtube::commands::init_stored_auth() {
                 *yt_state.auth.try_lock().expect("lock on startup") = Some(stored_auth.clone());
 
+                let generation = yt_state.auth_generation();
                 let app_handle = app.handle().clone();
                 tauri::async_runtime::spawn(async move {
                     let Ok(http) = youtube::auth::build_innertube_http_client() else {
@@ -319,17 +320,19 @@ pub fn run() {
                     };
                     let mut auth_copy = stored_auth;
                     match youtube::auth::validate_stored_auth(&http, &mut auth_copy).await {
-                        Ok(changed) => {
-                            if changed {
+                        Ok(true) => {
+                            let state = app_handle.state::<YouTubeState>();
+                            let current = state.lock_current_auth(generation).await;
+                            if let Some(mut current) = current {
                                 let _ = youtube::auth::store_auth(&auth_copy);
-                                let state = app_handle.state::<YouTubeState>();
-                                *state.auth.lock().await = Some(auth_copy);
-                            }
+                                *current = Some(auth_copy);
+                                state.advance_auth_generation();
+                            };
                         }
                         Err(youtube::error::YouTubeError::AuthExpired) => {
-                            youtube::chat::revoke_auth(&app_handle).await;
+                            youtube::chat::revoke_auth(&app_handle, generation).await;
                         }
-                        Err(_) => {
+                        Ok(false) | Err(_) => {
                             // Network error during validation - preserve credentials
                         }
                     }

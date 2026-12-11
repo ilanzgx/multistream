@@ -7,7 +7,7 @@ use super::api::{
 use super::auth;
 use super::chat;
 use super::error::YouTubeError;
-use super::state::{YouTubeAuthInfo, YouTubeAuthState, YouTubeState};
+use super::state::{YouTubeAuthInfo, YouTubeAuthState, YouTubeSendReceipt, YouTubeState};
 use super::types::{YouTubeChannelStatus, YouTubeSearchResult, YouTubeSuggestedStream};
 
 #[tauri::command]
@@ -56,6 +56,7 @@ pub async fn youtube_login(
     app: AppHandle,
     state: State<'_, YouTubeState>,
 ) -> Result<(), YouTubeError> {
+    let generation = state.auth_generation();
     let (cancel_tx, cancel_rx) = tokio::sync::oneshot::channel::<Result<(), String>>();
 
     {
@@ -75,8 +76,12 @@ pub async fn youtube_login(
     let http = auth::build_innertube_http_client()?;
     let auth_info = auth::authenticate_from_cookies(&http, cookies).await?;
 
+    let Some(mut current) = state.lock_current_auth(generation).await else {
+        return Ok(());
+    };
     auth::store_auth(&auth_info)?;
-    *state.auth.lock().await = Some(auth_info.clone());
+    *current = Some(auth_info.clone());
+    state.advance_auth_generation();
 
     let _ = app.emit(
         "youtube-auth-changed",
@@ -87,6 +92,7 @@ pub async fn youtube_login(
         },
     );
 
+    drop(current);
     chat::resubscribe_all_channels(&app).await;
 
     Ok(())
@@ -106,7 +112,9 @@ pub async fn youtube_logout(
     app: AppHandle,
     state: State<'_, YouTubeState>,
 ) -> Result<(), YouTubeError> {
-    *state.auth.lock().await = None;
+    let mut current = state.auth.lock().await;
+    *current = None;
+    state.advance_auth_generation();
     auth::clear_auth();
 
     let _ = app.emit(
@@ -118,6 +126,7 @@ pub async fn youtube_logout(
         },
     );
 
+    drop(current);
     chat::resubscribe_all_channels(&app).await;
 
     Ok(())
@@ -149,7 +158,7 @@ pub async fn youtube_send_message(
     app: AppHandle,
     video_id: String,
     message: String,
-) -> Result<(), YouTubeError> {
+) -> Result<YouTubeSendReceipt, YouTubeError> {
     chat::send_chat_message(&app, &video_id, &message).await
 }
 
