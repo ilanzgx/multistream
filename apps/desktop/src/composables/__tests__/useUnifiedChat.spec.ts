@@ -152,7 +152,7 @@ describe("useUnifiedChat", () => {
     expect(invoke).not.toHaveBeenCalledWith("twitch_set_channels", expect.anything());
 
     // Act
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 6; i++) {
       pending.shift()?.();
       await vi.advanceTimersByTimeAsync(0);
     }
@@ -176,7 +176,7 @@ describe("useUnifiedChat", () => {
     // Act
     mockStreams.value = [{ id: "4", channel: "newchannel", platform: "twitch" }];
     await vi.advanceTimersByTimeAsync(0);
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 6; i++) {
       pending.shift()?.();
       await vi.advanceTimersByTimeAsync(0);
     }
@@ -202,14 +202,14 @@ describe("useUnifiedChat", () => {
 
     // Act
     scope.stop();
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 6; i++) {
       pending.shift()?.();
       await vi.advanceTimersByTimeAsync(0);
     }
 
     // Assert
     expect(invoke).not.toHaveBeenCalledWith("twitch_set_channels", expect.anything());
-    expect(unlisten).toHaveBeenCalledTimes(5);
+    expect(unlisten).toHaveBeenCalledTimes(6);
   });
 
   it("cleans up partial initialization and retries when channels change", async () => {
@@ -230,7 +230,7 @@ describe("useUnifiedChat", () => {
 
     // Assert
     expect(invoke).toHaveBeenCalledWith("twitch_set_channels", { channels: ["newchannel"] });
-    expect(listen).toHaveBeenCalledTimes(7);
+    expect(listen).toHaveBeenCalledTimes(8);
     log.mockRestore();
   });
 
