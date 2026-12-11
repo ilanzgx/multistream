@@ -14,8 +14,14 @@ import { TwitchIcon, KickIcon, YoutubeIcon } from "../icons";
 import LoginPrompt from "./LoginPrompt.vue";
 import { useNetworkStatus } from "@/composables/useNetworkStatus";
 
-const { messages, connectionState, channelColor, channelAvatars, twitchChannels } =
-  useUnifiedChat();
+const {
+  messages,
+  connectionState,
+  channelColor,
+  channelAvatars,
+  youtubeChannelMetadata,
+  twitchChannels,
+} = useUnifiedChat();
 const { streams } = useStreams();
 const { loading: authLoading } = useTwitchAuth();
 const { t } = useI18n();
@@ -185,7 +191,17 @@ onMounted(() => {
               :message="msg"
               :is-pending="msg.isPending"
               :channel-color="channelColor(msg.channel)"
-              :channel-avatar="channelAvatars[msg.channel]"
+              :channel-avatar="
+                msg.platform === 'youtube'
+                  ? youtubeChannelMetadata[msg.channel]?.avatarUrl
+                  : channelAvatars[msg.channel]
+              "
+              :channel-name="
+                msg.platform === 'youtube'
+                  ? youtubeChannelMetadata[msg.channel]?.displayName ||
+                    youtubeChannelMetadata[msg.channel]?.handle
+                  : undefined
+              "
               :show-platform-icon="true"
             />
           </div>

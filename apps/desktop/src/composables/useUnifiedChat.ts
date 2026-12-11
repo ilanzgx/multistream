@@ -1,4 +1,4 @@
-import { ref, shallowRef, computed, watch, onScopeDispose, reactive } from "vue";
+import { ref, shallowRef, computed, watch, watchEffect, onScopeDispose, reactive } from "vue";
 import { createSharedComposable } from "@vueuse/core";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn, type Event } from "@tauri-apps/api/event";
@@ -8,6 +8,7 @@ import { useTwitchAuth } from "./useTwitchAuth";
 import { useLiveStatus } from "./useLiveStatus";
 import type { YouTubeMessageMeta, YouTubeMessageRun } from "./useYoutubeChat";
 import { API_CONFIG } from "@/config/api";
+import { isYouTubeVideoId, youtubeStatusKey } from "@/lib/youtubeStatus";
 
 export const UNIFIED_CHAT_ID = "__unified_twitch__";
 const MAX_FRONTEND_MESSAGES = 1_000;
@@ -42,6 +43,12 @@ interface ConnectionStateEvent {
   state: ConnectionState;
 }
 
+interface YouTubeChannelMetadata {
+  displayName?: string;
+  handle?: string;
+  avatarUrl?: string;
+}
+
 const CHANNEL_PALETTE = [
   "#FF0055", // Neon Pink
   "#00FFCC", // Cyan
@@ -65,9 +72,10 @@ const _useUnifiedChat = () => {
   const channelMessagesMap = shallowRef<Record<string, UnifiedChatMessage[]>>({});
   const connectionState = ref<ConnectionState>("disconnected");
   const channelAvatars = reactive<Record<string, string>>({});
+  const youtubeChannelMetadata = reactive<Record<string, YouTubeChannelMetadata>>({});
   const { streams } = useStreams();
   const { authenticated } = useTwitchAuth();
-  const { getStatus } = useLiveStatus();
+  const { statuses, getStatus } = useLiveStatus();
 
   const assignedColors = new Map<string, string>();
 
@@ -106,10 +114,6 @@ const _useUnifiedChat = () => {
 
   const kickChannels = computed(() =>
     streams.value.filter((s) => s.platform === "kick").map((s) => s.channel.toLowerCase())
-  );
-
-  const youtubeChannels = computed(() =>
-    streams.value.filter((s) => s.platform === "youtube").map((s) => s.channel)
   );
 
   let disposed = false;
@@ -549,23 +553,37 @@ const _useUnifiedChat = () => {
     { deep: true, immediate: true }
   );
 
-  watch(
-    youtubeChannels,
-    () => {
-      streams.value
-        .filter((s) => s.platform === "youtube")
-        .forEach((s) => {
-          if (!channelAvatars[s.channel]) {
-            const status =
-              getStatus(s.displayName || s.channel, "youtube") || getStatus(s.channel, "youtube");
-            if (status?.avatarUrl) {
-              channelAvatars[s.channel] = status.avatarUrl;
-            }
-          }
-        });
-    },
-    { deep: true, immediate: true }
-  );
+  watchEffect(() => {
+    for (const stream of streams.value) {
+      if (stream.platform !== "youtube") continue;
+
+      const { channel } = stream;
+      const previous = youtubeChannelMetadata[channel];
+      const isVideoId = isYouTubeVideoId(channel);
+      const status = isVideoId
+        ? statuses.value[youtubeStatusKey(channel)]
+        : getStatus(channel, "youtube");
+      const handle =
+        status?.handle || stream.handle || previous?.handle || (isVideoId ? undefined : channel);
+      const channelStatus =
+        isVideoId && handle ? getStatus(`@${handle.replace(/^@+/, "")}`, "youtube") : null;
+      const displayName = [
+        status?.displayName,
+        channelStatus?.displayName,
+        previous?.displayName,
+        stream.displayName,
+      ].find((name) => name && (!isVideoId || name !== channel));
+      const avatarUrl = status?.avatarUrl || channelStatus?.avatarUrl || previous?.avatarUrl;
+
+      if (
+        displayName !== previous?.displayName ||
+        handle !== previous?.handle ||
+        avatarUrl !== previous?.avatarUrl
+      ) {
+        youtubeChannelMetadata[channel] = { displayName, handle, avatarUrl };
+      }
+    }
+  });
 
   onScopeDispose(() => {
     disposed = true;
@@ -671,9 +689,9 @@ const _useUnifiedChat = () => {
     connectionState,
     channelColor,
     channelAvatars,
+    youtubeChannelMetadata,
     twitchChannels,
     kickChannels,
-    youtubeChannels,
     ensureInitialized,
     sendMessage,
     sendKickMessage,

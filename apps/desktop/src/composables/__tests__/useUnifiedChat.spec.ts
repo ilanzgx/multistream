@@ -1,4 +1,4 @@
-import { effectScope, type EffectScope, ref } from "vue";
+import { effectScope, type EffectScope, nextTick, ref } from "vue";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { UNIFIED_CHAT_ID } from "../useUnifiedChat";
 
@@ -15,7 +15,7 @@ vi.mock("@/composables/useUpdater", () => ({
   isTauri: () => mockIsTauri.value,
 }));
 
-const mockStreams = ref([
+const mockStreams = ref<Stream[]>([
   { id: "1", channel: "gaules", platform: "twitch" },
   { id: "2", channel: "cellbit", platform: "twitch" },
   { id: "3", channel: "somekick", platform: "kick" },
@@ -36,8 +36,16 @@ vi.mock("@/composables/useTwitchAuth", () => ({
   }),
 }));
 
+let sharedLiveStatus: ReturnType<typeof useLiveStatus> | undefined;
+vi.mock("../useLiveStatus", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../useLiveStatus")>();
+  return { ...actual, useLiveStatus: () => (sharedLiveStatus ??= actual.useLiveStatus()) };
+});
+
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { useLiveStatus } from "../useLiveStatus";
+import type { Stream } from "../useStreams";
 import { useUnifiedChat } from "../useUnifiedChat";
 
 type EventCallback = (event?: any) => void;
@@ -49,6 +57,7 @@ describe("useUnifiedChat", () => {
 
   beforeEach(() => {
     scope = effectScope();
+    sharedLiveStatus = undefined;
     vi.clearAllMocks();
     vi.useFakeTimers();
     mockIsTauri.value = true;
@@ -810,6 +819,120 @@ describe("useUnifiedChat", () => {
     // Assert
     expect(chat.channelAvatars["gaules"]).toBe("https://avatar.url/twitch.png");
     expect(chat.channelAvatars["somekick"]).toBe("https://avatar.url/kick.png");
+  });
+
+  it("updates the YouTube channel name and avatar when the live status arrives late", async () => {
+    // Arrange
+    const videoId = "AbCdEfGhIjK";
+    const avatarUrl = "https://avatar.url/youtube.png";
+    mockStreams.value = [{ id: "yt", channel: videoId, platform: "youtube", displayName: videoId }];
+    mockIsTauri.value = false;
+    const { chat, liveStatus } = scope.run(() => ({
+      chat: useUnifiedChat(),
+      liveStatus: useLiveStatus(),
+    }))!;
+    vi.mocked(invoke).mockResolvedValueOnce([
+      {
+        channel: videoId,
+        observationId: 1,
+        isLive: true,
+        videoId,
+        displayName: "Canal Ao Vivo",
+        avatarUrl,
+      },
+    ]);
+
+    // Act
+    const before = chat.youtubeChannelMetadata[videoId];
+    await liveStatus.refreshYouTubeChannels([videoId]);
+    await nextTick();
+
+    // Assert
+    expect(before).toBeUndefined();
+    expect(chat.youtubeChannelMetadata[videoId]).toMatchObject({
+      displayName: "Canal Ao Vivo",
+      avatarUrl,
+    });
+  });
+
+  it("uses the saved handle when the exact YouTube video status has no channel metadata", async () => {
+    // Arrange
+    const videoId = "AbCdEfGhIjK";
+    const handle = "canal-ao-vivo";
+    const avatarUrl = "https://avatar.url/channel.png";
+    mockIsTauri.value = false;
+    mockStreams.value = [{ id: "yt", channel: videoId, platform: "youtube", handle }];
+    const { chat, liveStatus } = scope.run(() => ({
+      chat: useUnifiedChat(),
+      liveStatus: useLiveStatus(),
+    }))!;
+    vi.mocked(invoke).mockResolvedValueOnce([
+      { channel: videoId, observationId: 2, isLive: false },
+      {
+        channel: `@${handle}`,
+        observationId: 1,
+        isLive: true,
+        displayName: "Canal Ao Vivo",
+        avatarUrl,
+      },
+    ]);
+
+    // Act
+    await liveStatus.refreshYouTubeChannels([videoId, `@${handle}`]);
+    await nextTick();
+
+    // Assert
+    expect(chat.youtubeChannelMetadata[videoId]).toEqual({
+      displayName: "Canal Ao Vivo",
+      handle,
+      avatarUrl,
+    });
+  });
+
+  it("preserves exact video identities and keeps metadata for messages after a stream closes", async () => {
+    // Arrange
+    const firstId = "AbCdEfGhIjK";
+    const secondId = firstId.toLowerCase();
+    const avatarUrl = "https://avatar.url/first.png";
+    mockIsTauri.value = false;
+    mockStreams.value = [
+      { id: "first", channel: firstId, platform: "youtube" },
+      { id: "second", channel: secondId, platform: "youtube" },
+    ];
+    const { chat, liveStatus } = scope.run(() => ({
+      chat: useUnifiedChat(),
+      liveStatus: useLiveStatus(),
+    }))!;
+    vi.mocked(invoke).mockResolvedValueOnce([
+      {
+        channel: firstId,
+        observationId: 1,
+        isLive: true,
+        videoId: firstId,
+        displayName: "Primeiro canal",
+        avatarUrl,
+      },
+      {
+        channel: "@outro",
+        observationId: 1,
+        isLive: true,
+        displayName: secondId,
+        avatarUrl: "https://avatar.url/unrelated.png",
+      },
+    ]);
+
+    // Act
+    await liveStatus.refreshYouTubeChannels([firstId, "@outro"]);
+    await nextTick();
+    mockStreams.value = mockStreams.value.filter((stream) => stream.channel !== firstId);
+    await nextTick();
+
+    // Assert
+    expect(chat.youtubeChannelMetadata[firstId]).toMatchObject({
+      displayName: "Primeiro canal",
+      avatarUrl,
+    });
+    expect(chat.youtubeChannelMetadata[secondId]).toBeUndefined();
   });
 
   it("syncs channels when authenticated status changes to true", async () => {

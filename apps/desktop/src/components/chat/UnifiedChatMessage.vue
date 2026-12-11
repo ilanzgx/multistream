@@ -22,6 +22,7 @@ const props = withDefaults(
     };
     channelColor: string;
     channelAvatar?: string;
+    channelName?: string;
     compact?: boolean;
     showPlatformIcon?: boolean;
     isPending?: boolean;
@@ -45,6 +46,15 @@ const emit = defineEmits<{
 const { username: twitchUsername } = useTwitchAuth();
 const { username: kickUsername } = useKickAuth();
 const { username: youtubeUsername } = useYoutubeAuth();
+const { t } = useI18n();
+
+const channelLabel = computed(
+  () =>
+    props.channelName ?? (props.message.platform === "youtube" ? undefined : props.message.channel)
+);
+const channelTooltip = computed(() =>
+  channelLabel.value ? t("chat.streamTooltip", { channel: channelLabel.value }) : undefined
+);
 
 const activeUsername = computed(() => {
   if (props.currentUsername) return props.currentUsername;
@@ -165,8 +175,6 @@ const cleanParentMessage = computed(() => {
   const cleaned = raw.replace(/^@[a-zA-Z0-9_]+[,:]?\s*/, "").trim();
   return cleaned || raw;
 });
-
-const { t } = useI18n();
 
 const parsedBadges = computed(() => {
   const badges = [];
@@ -298,8 +306,8 @@ const handleLinkClick = async (url: string) => {
         <img
           v-if="props.channelAvatar"
           :src="props.channelAvatar"
-          :alt="props.message.channel"
-          :title="$t('chat.streamTooltip', { channel: props.message.channel })"
+          :alt="channelLabel || ''"
+          :title="channelTooltip"
           class="w-[18px] h-[18px] rounded-full object-cover mt-[1px] shrink-0 border border-white/5"
           loading="lazy"
           decoding="async"
@@ -308,9 +316,9 @@ const handleLinkClick = async (url: string) => {
           v-else
           class="w-[18px] h-[18px] rounded-full mt-[1px] shrink-0 border border-white/5 flex items-center justify-center text-[8px] font-bold text-white/50 uppercase"
           :style="{ backgroundColor: props.channelColor + '40' }"
-          :title="$t('chat.streamTooltip', { channel: props.message.channel })"
+          :title="channelTooltip"
         >
-          {{ props.message.channel.charAt(0) }}
+          {{ channelLabel?.charAt(0) }}
         </div>
       </template>
 
