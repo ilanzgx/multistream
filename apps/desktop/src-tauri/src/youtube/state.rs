@@ -104,6 +104,7 @@ pub struct YouTubeLiveChatContext {
     pub client_version: String,
     pub visitor_data: Option<String>,
     pub channel_id: Option<String>,
+    pub subscribe_params: Option<String>,
     pub send_params: Option<String>,
 }
 

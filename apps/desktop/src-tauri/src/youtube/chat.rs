@@ -303,6 +303,7 @@ pub fn extract_live_chat_bootstrap(html: &str) -> Option<BootstrapResult> {
                 client_version,
                 visitor_data,
                 channel_id,
+                subscribe_params: None,
                 send_params: None,
             },
             continuation: None,
@@ -320,6 +321,7 @@ pub fn extract_live_chat_bootstrap(html: &str) -> Option<BootstrapResult> {
                 client_version,
                 visitor_data,
                 channel_id,
+                subscribe_params: None,
                 send_params: None,
             },
             continuation: None,
@@ -343,6 +345,10 @@ pub fn extract_live_chat_bootstrap(html: &str) -> Option<BootstrapResult> {
 
     let continuation = primary_continuation.or(fallback_menu_continuation);
     let send_params = extract_send_params(&data);
+    let subscribe_params = find_json_key(&data, "subscribeEndpoint")
+        .and_then(|ep| ep.get("params"))
+        .and_then(Value::as_str)
+        .map(str::to_owned);
     let disabled = continuation.is_none();
 
     Some(BootstrapResult {
@@ -351,6 +357,7 @@ pub fn extract_live_chat_bootstrap(html: &str) -> Option<BootstrapResult> {
             client_version,
             visitor_data,
             channel_id,
+            subscribe_params,
             send_params,
         },
         continuation,
@@ -1118,9 +1125,15 @@ pub async fn subscribe_to_channel(app: &AppHandle, video_id: &str) -> Result<(),
     if let Some(vd) = ctx.visitor_data.as_deref().filter(|s| !s.is_empty()) {
         client_obj["visitorData"] = json!(vd);
     }
+    let subscribe_params = ctx
+        .subscribe_params
+        .as_deref()
+        .filter(|s| !s.is_empty())
+        .unwrap_or("EgIIAhgA");
     let body = json!({
         "context": { "client": client_obj },
-        "channelIds": [channel_id]
+        "channelIds": [channel_id],
+        "params": subscribe_params
     });
 
     let resp = apply_auth_headers(http.post(&url), &auth)
