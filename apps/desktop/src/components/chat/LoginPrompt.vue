@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { Button } from "@/components/ui/button";
-import { KickIcon, TwitchIcon } from "@/components/icons";
+import { KickIcon, TwitchIcon, YoutubeIcon } from "@/components/icons";
 
 defineProps<{
-  platform: "twitch" | "kick";
+  platform: "twitch" | "kick" | "youtube";
   loading?: boolean;
   position?: "top" | "bottom";
   titleKey?: string;
@@ -34,7 +34,12 @@ const emit = defineEmits<{
           :size="compact ? 12 : 16"
           :style="{ color: '#9146FF' }"
         />
-        <KickIcon v-else :size="compact ? 12 : 16" :style="{ color: '#53fc18' }" />
+        <KickIcon
+          v-else-if="platform === 'kick'"
+          :size="compact ? 12 : 16"
+          :style="{ color: '#53fc18' }"
+        />
+        <YoutubeIcon v-else :size="compact ? 12 : 16" :style="{ color: '#FF0000' }" />
       </div>
       <div class="flex flex-col overflow-hidden leading-tight">
         <span
@@ -49,7 +54,9 @@ const emit = defineEmits<{
               ? $t(subtitleKey)
               : platform === "twitch"
                 ? $t("chat.loginPromptTwitch")
-                : $t("chat.loginPromptKick")
+                : platform === "kick"
+                  ? $t("chat.loginPromptKick")
+                  : $t("chat.loginPromptYoutube")
           }}
         </span>
       </div>
@@ -62,7 +69,9 @@ const emit = defineEmits<{
         compact ? 'h-6 px-2 text-[10px]' : 'h-8 px-3.5 text-xs',
         platform === 'twitch'
           ? 'text-[#bf94ff] hover:bg-[#9146FF]/10 hover:text-white hover:border-[#9146FF]/40'
-          : 'text-[#53fc18] hover:bg-[#53fc18]/10 hover:text-white hover:border-[#53fc18]/40',
+          : platform === 'kick'
+            ? 'text-[#53fc18] hover:bg-[#53fc18]/10 hover:text-white hover:border-[#53fc18]/40'
+            : 'text-[#ff6666] hover:bg-[#FF0000]/10 hover:text-white hover:border-[#FF0000]/40',
       ]"
       :disabled="loading"
       @click="emit('connect')"

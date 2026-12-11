@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import UnifiedChatMessage from "./UnifiedChatMessage.vue";
 import { useI18n } from "vue-i18n";
-import { TwitchIcon, KickIcon } from "../icons";
+import { TwitchIcon, KickIcon, YoutubeIcon } from "../icons";
 import LoginPrompt from "./LoginPrompt.vue";
 import { useNetworkStatus } from "@/composables/useNetworkStatus";
 
@@ -32,18 +32,19 @@ const isInitializing = ref(true);
 
 const hasTwitch = computed(() => streams.value.some((s) => s.platform === "twitch"));
 const hasKick = computed(() => streams.value.some((s) => s.platform === "kick"));
+const hasYoutube = computed(() => streams.value.some((s) => s.platform === "youtube"));
 
 const skeletonIcons = computed(() => {
-  if (hasTwitch.value && hasKick.value) {
+  const icons = [];
+  if (hasTwitch.value) icons.push({ key: "twitch", component: TwitchIcon, color: "#9146FF" });
+  if (hasKick.value) icons.push({ key: "kick", component: KickIcon, color: "#53FC18" });
+  if (hasYoutube.value) icons.push({ key: "youtube", component: YoutubeIcon, color: "#FF0000" });
+  if (icons.length >= 2) return icons;
+  if (icons.length === 1) {
+    const only = icons[0]!;
     return [
-      { key: "twitch", component: TwitchIcon, color: "#9146FF" },
-      { key: "kick", component: KickIcon, color: "#53FC18" },
-    ];
-  }
-  if (hasKick.value && !hasTwitch.value) {
-    return [
-      { key: "kick-1", component: KickIcon, color: "#53FC18" },
-      { key: "kick-2", component: KickIcon, color: "#53FC18" },
+      { ...only, key: `${only.key}-1` },
+      { ...only, key: `${only.key}-2` },
     ];
   }
   return [

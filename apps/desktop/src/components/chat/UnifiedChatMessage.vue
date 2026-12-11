@@ -3,17 +3,20 @@ import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import type { UnifiedChatMessage } from "@/composables/useUnifiedChat";
 import type { KickChatMessage } from "@/composables/useKickChat";
+import type { YouTubeChatMessage } from "@/composables/useYoutubeChat";
 import { useEmotes, type ParsedToken } from "@/composables/useEmotes";
 import { Sword, Crown, Gem, Star, Reply, CornerDownRight, Sparkles } from "@lucide/vue";
 import TwitchIcon from "@/components/icons/TwitchIcon.vue";
 import KickIcon from "@/components/icons/KickIcon.vue";
+import YoutubeIcon from "@/components/icons/YoutubeIcon.vue";
 import { open as openUrl } from "@tauri-apps/plugin-shell";
 import { useTwitchAuth } from "@/composables/useTwitchAuth";
 import { useKickAuth } from "@/composables/useKickAuth";
+import { useYoutubeAuth } from "@/composables/useYoutubeAuth";
 
 const props = withDefaults(
   defineProps<{
-    message: (UnifiedChatMessage | KickChatMessage) & {
+    message: (UnifiedChatMessage | KickChatMessage | YouTubeChatMessage) & {
       isPending?: boolean;
       reply?: UnifiedChatMessage["reply"];
     };
@@ -35,16 +38,19 @@ const props = withDefaults(
 );
 
 const emit = defineEmits<{
-  reply: [message: UnifiedChatMessage | KickChatMessage];
+  reply: [message: UnifiedChatMessage | KickChatMessage | YouTubeChatMessage];
   mention: [username: string];
 }>();
 
 const { username: twitchUsername } = useTwitchAuth();
 const { username: kickUsername } = useKickAuth();
+const { username: youtubeUsername } = useYoutubeAuth();
 
 const activeUsername = computed(() => {
   if (props.currentUsername) return props.currentUsername;
-  return props.message.platform === "kick" ? kickUsername.value : twitchUsername.value;
+  if (props.message.platform === "kick") return kickUsername.value;
+  if (props.message.platform === "youtube") return youtubeUsername.value;
+  return twitchUsername.value;
 });
 
 const isMentionedOrReplied = computed(() => {
@@ -82,6 +88,27 @@ const isCustomReward = computed(() =>
   Boolean((props.message as UnifiedChatMessage).custom_reward_id)
 );
 
+const youtubeMeta = computed(() => (props.message as UnifiedChatMessage).youtube_meta);
+
+const youtubeHighlightLabel = computed(() => {
+  const meta = youtubeMeta.value;
+  if (!meta) return "";
+  if (meta.kind === "superchat") {
+    return meta.amount
+      ? `${t("chat.youtube.superchat")} · ${meta.amount}`
+      : t("chat.youtube.superchat");
+  }
+  if (meta.kind === "supersticker") {
+    return meta.amount
+      ? `${t("chat.youtube.supersticker")} · ${meta.amount}`
+      : t("chat.youtube.supersticker");
+  }
+  if (meta.kind === "membership") {
+    return meta.header || t("chat.youtube.membership");
+  }
+  return "";
+});
+
 // Own messages keep a `local-*` id (Twitch never echoes them), so they have no real parent id to reply to.
 const isReplyable = computed(
   () =>
@@ -92,9 +119,13 @@ const isReplyable = computed(
     !props.message.id.startsWith("local-")
 );
 
-const { parseMessage } = useEmotes();
+const { parseMessage, parseYouTubeRuns } = useEmotes();
 
 const parsedTokens = computed(() => {
+  const ytRuns = (props.message as UnifiedChatMessage).runs;
+  if (props.message.platform === "youtube" && ytRuns && ytRuns.length > 0) {
+    return parseYouTubeRuns(ytRuns);
+  }
   return parseMessage(props.message.message, props.message.emotes ?? null, props.message.channel);
 });
 
@@ -192,10 +223,14 @@ const handleLinkClick = async (url: string) => {
       isMentionedOrReplied
         ? props.message.platform === 'kick'
           ? 'bg-[#53fc18]/10 hover:bg-[#53fc18]/15'
-          : 'bg-[#9146FF]/10 hover:bg-[#9146FF]/15'
+          : props.message.platform === 'youtube'
+            ? 'bg-[#FF0000]/10 hover:bg-[#FF0000]/15'
+            : 'bg-[#9146FF]/10 hover:bg-[#9146FF]/15'
         : isHighlightedReward
           ? 'bg-[#9146FF]/10 hover:bg-[#9146FF]/15'
-          : 'hover:bg-white/[0.03]',
+          : youtubeMeta
+            ? 'bg-amber-500/[0.08] hover:bg-amber-500/[0.12]'
+            : 'hover:bg-white/[0.03]',
       { 'opacity-60': props.isPending || props.message.isPending },
     ]"
   >
@@ -203,13 +238,25 @@ const handleLinkClick = async (url: string) => {
     <div
       v-if="isMentionedOrReplied"
       class="absolute left-0 top-0 bottom-0 w-[3px]"
-      :class="props.message.platform === 'kick' ? 'bg-[#53fc18]' : 'bg-[#9146FF]'"
+      :class="
+        props.message.platform === 'kick'
+          ? 'bg-[#53fc18]'
+          : props.message.platform === 'youtube'
+            ? 'bg-[#FF0000]'
+            : 'bg-[#9146FF]'
+      "
     />
     <!-- Highlighted Reward Left Indicator -->
     <div
       v-else-if="isHighlightedReward"
       class="absolute left-0 top-0 bottom-0 w-[3px] bg-[#9146FF]"
       data-testid="chat-highlighted-reward-indicator"
+    />
+    <!-- YouTube SuperChat / Membership Left Indicator -->
+    <div
+      v-else-if="youtubeMeta"
+      class="absolute left-0 top-0 bottom-0 w-[3px] bg-amber-400/80"
+      data-testid="chat-youtube-highlight-indicator"
     />
     <!-- Channel Color Left Indicator -->
     <div
@@ -277,6 +324,20 @@ const handleLinkClick = async (url: string) => {
             :size="12"
             :style="{ color: '#53fc18' }"
           />
+          <YoutubeIcon
+            v-else-if="props.message.platform === 'youtube'"
+            :size="12"
+            :style="{ color: '#FF0000' }"
+          />
+        </span>
+
+        <!-- YouTube SuperChat / Membership Badge -->
+        <span
+          v-if="youtubeHighlightLabel"
+          class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-500/15 text-amber-300 border border-amber-400/25 mr-1.5 align-middle select-none"
+          data-testid="chat-youtube-meta-badge"
+        >
+          <span>{{ youtubeHighlightLabel }}</span>
         </span>
 
         <!-- Channel Points Custom Reward Badge -->
