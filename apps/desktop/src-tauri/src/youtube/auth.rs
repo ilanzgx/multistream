@@ -253,11 +253,13 @@ pub async fn authenticate_from_cookies(
     }
 
     let cookie_header = build_cookie_header(&cookies);
-    let home_resp = http
-        .get(YOUTUBE_ORIGIN)
-        .header(COOKIE, &cookie_header)
-        .header("Accept-Language", "en-US,en;q=0.9")
-        .send()
+    let home_resp = super::limits::AUTH
+        .send(
+            http.get(YOUTUBE_ORIGIN)
+                .header(COOKIE, &cookie_header)
+                .header("Accept-Language", "en-US,en;q=0.9"),
+            false,
+        )
         .await?;
 
     merge_set_cookie_headers(&mut cookies, home_resp.headers());
@@ -309,9 +311,11 @@ async fn validate_stored_auth_at(
     auth: &mut YouTubeAuthInfo,
     origin: &str,
 ) -> Result<bool, YouTubeError> {
-    let home_resp = apply_auth_headers(http.get(origin), auth)
-        .header("Accept-Language", "en-US,en;q=0.9")
-        .send()
+    let home_resp = super::limits::AUTH
+        .send(
+            apply_auth_headers(http.get(origin), auth).header("Accept-Language", "en-US,en;q=0.9"),
+            false,
+        )
         .await?;
     if home_resp.status() == reqwest::StatusCode::UNAUTHORIZED {
         return Err(YouTubeError::AuthExpired);
@@ -366,11 +370,14 @@ async fn fetch_account_menu(
         }
     });
 
-    let resp = apply_auth_headers(http.post(&url), auth)
-        .header("X-YouTube-Client-Name", "1")
-        .header("X-YouTube-Client-Version", client_version)
-        .json(&body)
-        .send()
+    let resp = super::limits::AUTH
+        .send(
+            apply_auth_headers(http.post(&url), auth)
+                .header("X-YouTube-Client-Name", "1")
+                .header("X-YouTube-Client-Version", client_version)
+                .json(&body),
+            false,
+        )
         .await?;
 
     let (data, headers) = read_authenticated_json(resp).await?;
@@ -645,7 +652,7 @@ mod tests {
                     "403 Forbidden",
                     r#"{"error":{"status":"PERMISSION_DENIED"}}"#,
                 ),
-                ("429 Too Many Requests", ""),
+                ("429 Too Many Requests\r\nRetry-After: 0", ""),
                 ("503 Service Unavailable", ""),
                 ("200 OK", home),
                 ("200 OK", account),
@@ -685,9 +692,8 @@ mod tests {
 
         // Assert
         assert!(matches!(lost_network, Err(YouTubeError::Http(_))));
-        for result in [permission_denied, rate_limited] {
-            assert!(matches!(result, Err(YouTubeError::Http(_))));
-        }
+        assert!(matches!(rate_limited, Err(YouTubeError::Throttled)));
+        assert!(matches!(permission_denied, Err(YouTubeError::Http(_))));
         assert!(matches!(recovered, Ok(false)));
         assert!(was_unavailable && retry);
         assert_eq!(preserved, saved);

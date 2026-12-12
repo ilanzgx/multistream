@@ -82,6 +82,7 @@ pub async fn youtube_restore_auth(app: AppHandle) {
                 _ = state.retry_restore.notified() => {}
             }
         }
+        super::limits::AUTH.wait().await;
         if state.auth_generation() != 0 {
             return;
         }

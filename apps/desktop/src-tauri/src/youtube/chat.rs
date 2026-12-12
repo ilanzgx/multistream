@@ -20,7 +20,7 @@ use super::state::{
 
 const YOUTUBE_ORIGIN: &str = "https://www.youtube.com";
 const MIN_POLL_MS: u64 = 1_000;
-const MAX_POLL_MS: u64 = 15_000;
+use super::limits::{READ, WRITE};
 const DEFAULT_POLL_MS: u64 = 3_000;
 const MAX_MESSAGE_CHARS: usize = 200;
 const MAX_SEEN_IDS: usize = 500;
@@ -249,6 +249,7 @@ pub struct BootstrapResult {
     pub context: YouTubeLiveChatContext,
     pub continuation: Option<String>,
     pub disabled: bool,
+    initial_delay: u64,
 }
 
 fn find_json_key<'a>(val: &'a Value, target_key: &str) -> Option<&'a Value> {
@@ -461,10 +462,11 @@ pub fn extract_live_chat_bootstrap(html: &str) -> Option<BootstrapResult> {
             },
             continuation: None,
             disabled: true,
+            initial_delay: 0,
         });
     };
 
-    let primary_continuation = extract_next_continuation(live_chat).0;
+    let (primary_continuation, initial_delay) = continuation_with_default(live_chat, 0);
     let fallback_menu_continuation = live_chat
         .pointer(
             "/header/liveChatHeaderRenderer/viewSelector/sortFilterSubMenuRenderer/subMenuItems",
@@ -497,6 +499,7 @@ pub fn extract_live_chat_bootstrap(html: &str) -> Option<BootstrapResult> {
         },
         continuation,
         disabled: false,
+        initial_delay,
     })
 }
 
@@ -530,8 +533,11 @@ fn find_subscribe_params<'a>(data: &'a Value, channel_id: &str) -> Option<&'a st
 }
 
 fn extract_next_continuation(live_chat: &Value) -> (Option<String>, u64) {
+    continuation_with_default(live_chat, DEFAULT_POLL_MS)
+}
+fn continuation_with_default(live_chat: &Value, default: u64) -> (Option<String>, u64) {
     let Some(continuations) = live_chat.get("continuations").and_then(Value::as_array) else {
-        return (None, DEFAULT_POLL_MS);
+        return (None, default);
     };
 
     for cont in continuations {
@@ -546,15 +552,15 @@ fn extract_next_continuation(live_chat: &Value) -> (Option<String>, u64) {
                     let timeout_ms = obj
                         .get("timeoutMs")
                         .and_then(Value::as_u64)
-                        .unwrap_or(DEFAULT_POLL_MS)
-                        .clamp(MIN_POLL_MS, MAX_POLL_MS);
+                        .map(|ms| ms.max(MIN_POLL_MS))
+                        .unwrap_or(default);
                     return (Some(token.to_owned()), timeout_ms);
                 }
             }
         }
     }
 
-    (None, DEFAULT_POLL_MS)
+    (None, default)
 }
 
 fn parse_runs(runs_val: Option<&Value>) -> (String, Vec<YouTubeMessageRun>) {
@@ -837,7 +843,7 @@ async fn bootstrap_live_chat_http(
         req = apply_auth_headers(req, auth_info);
     }
 
-    let response = req.send().await?;
+    let response = READ.send(req, false).await?;
     if response.status() == reqwest::StatusCode::UNAUTHORIZED && auth.is_some() {
         return Err(YouTubeError::AuthExpired);
     }
@@ -939,7 +945,7 @@ fn spawn_channel_poller(
 
             let bootstrap = tokio::select! {
                 _ = &mut shutdown_rx => return,
-                res = bootstrap_live_chat_http(&http, &video_id, auth.as_ref()) => res,
+                res = async { READ.wait().await; bootstrap_live_chat_http(&http, &video_id, auth.as_ref()).await } => res,
             };
 
             if matches!(bootstrap, Err(YouTubeError::AuthExpired))
@@ -991,6 +997,10 @@ fn spawn_channel_poller(
 
             emit_connection_state(&app, &video_id, "connected");
             drop(task);
+            tokio::select! {
+                _ = &mut shutdown_rx => return,
+                _ = tokio::time::sleep(Duration::from_millis(bootstrap.initial_delay)) => {}
+            }
             let mut is_first_poll = true;
             let mut emotes_emitted = false;
 
@@ -1041,7 +1051,7 @@ fn spawn_channel_poller(
                     biased;
                     _ = &mut shutdown_rx => return,
                     result = async {
-                        let response = req.send().await?;
+                        let response = READ.send(req, true).await?;
                         read_authenticated_json(response).await
                     } => result,
                 };
@@ -1273,12 +1283,11 @@ pub async fn send_chat_message(
         }
     });
 
-    let resp = apply_auth_headers(http.post(&url), &auth)
+    let request = apply_auth_headers(http.post(&url), &auth)
         .header("X-YouTube-Client-Name", "1")
         .header("X-YouTube-Client-Version", &ctx.client_version)
-        .json(&body)
-        .send()
-        .await?;
+        .json(&body);
+    let resp = WRITE.send(request, false).await?;
 
     let data = read_chat_response(app, generation, resp).await?;
     Ok(YouTubeSendReceipt {
@@ -1391,12 +1400,14 @@ pub async fn subscribe_to_channel(app: &AppHandle, video_id: &str) -> Result<(),
         "params": subscribe_params
     });
 
-    let resp = apply_auth_headers(http.post(&url), &auth)
+    let request = apply_auth_headers(http.post(&url), &auth)
         .header("X-YouTube-Client-Name", "1")
         .header("X-YouTube-Client-Version", &ctx.client_version)
-        .json(&body)
-        .send()
-        .await?;
+        .json(&body);
+    if state.auth_generation() != generation {
+        return Err(YouTubeError::Throttled);
+    }
+    let resp = WRITE.send(request, false).await?;
 
     let data = read_chat_response(app, generation, resp).await?;
     if data.pointer("/error/status").is_some() {
@@ -1503,6 +1514,36 @@ async fn revoke_auth_for_task(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn respects_long_poll_windows_and_initial_delay() {
+        // Arrange
+        let delays = [
+            json!(500),
+            json!(15000),
+            json!(30000),
+            json!(60000),
+            json!("invalid"),
+            Value::Null,
+        ];
+        // Act
+        let actual=delays.map(|delay|{
+            let data=json!({"continuations":[{"timedContinuationData":{"continuation":"next","timeoutMs":delay}}]});
+            (extract_next_continuation(&data).1,continuation_with_default(&data,0).1)
+        });
+        // Assert
+        assert_eq!(
+            actual,
+            [
+                (1000, 1000),
+                (15000, 15000),
+                (30000, 30000),
+                (60000, 60000),
+                (3000, 0),
+                (3000, 0)
+            ]
+        );
+    }
 
     #[tokio::test]
     async fn only_current_poll_rotations_can_update_and_persist_the_session() {

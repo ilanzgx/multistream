@@ -3,6 +3,8 @@ use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum YouTubeError {
+    #[error("YOUTUBE_THROTTLED")]
+    Throttled,
     #[error("HTTP request failed: {0}")]
     Http(#[from] reqwest::Error),
 
