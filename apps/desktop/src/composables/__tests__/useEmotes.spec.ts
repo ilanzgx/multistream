@@ -29,6 +29,24 @@ describe("useEmotes", () => {
     vi.clearAllMocks();
   });
 
+  it("keeps a matched URL suffix after an unmatched close and ignores bare prefixes", () => {
+    // Arrange
+    const url = "https://example.com/a)b(c)";
+    const input = `www.! https://! ${url}). www.example.com!`;
+
+    // Act
+    const tokens = sut.parseYouTubeRuns([{ type: "text", content: input }]);
+
+    // Assert
+    expect(tokens).toEqual([
+      { type: "text", content: "www.! https://! " },
+      { type: "link", content: url, url },
+      { type: "text", content: "). " },
+      { type: "link", content: "www.example.com", url: "https://www.example.com" },
+      { type: "text", content: "!" },
+    ]);
+  });
+
   it("keeps balanced URL parentheses and leaves sentence punctuation as text", () => {
     // Arrange
     const input = "(https://example.com/Foo_(bar)). https://example.com/abc?";

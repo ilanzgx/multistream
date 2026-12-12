@@ -66,6 +66,64 @@ describe("useYoutubeChat composable", () => {
     ]);
   });
 
+  it.each([false, true])(
+    "retries listener setup only while mounted (closed: %s)",
+    async (closed) => {
+      // Arrange
+      vi.mocked(listen).mockRejectedValueOnce(new Error("registration failed"));
+      const chat = useYoutubeChat("AbCdEf12345");
+
+      // Act
+      await chat.joinChannel();
+      if (closed) await chat.leaveChannel();
+      await vi.advanceTimersByTimeAsync(5000);
+
+      // Assert
+      expect(vi.mocked(invoke).mock.calls).toEqual(
+        closed ? [] : [["youtube_set_channels", { channels: ["AbCdEf12345"] }]]
+      );
+    }
+  );
+
+  it.each([false, true])(
+    "preserves ambiguous echoes across the batch timer (flushed: %s)",
+    async (flushed) => {
+      // Arrange
+      const channel = "AbCdEf12345";
+      const chat = useYoutubeChat(channel);
+      await chat.joinChannel();
+      const message = {
+        channel,
+        username: "ana",
+        display_name: "Ana",
+        message: "oi",
+        timestamp_ms: 1,
+        badges: [],
+      };
+      chat.addLocalMessage({ ...message, id: "pending", isPending: true });
+      let finish!: () => void;
+      vi.mocked(invoke).mockReturnValueOnce(
+        new Promise((resolve) => {
+          finish = () => resolve({ message: null, channelName: "Ana" });
+        })
+      );
+
+      // Act
+      const sending = chat.sendMessage("pending", "oi");
+      for (const id of ["one", "two"]) {
+        listeners.get("youtube-chat-message")?.({ payload: { ...message, id } });
+      }
+      if (flushed) await vi.advanceTimersByTimeAsync(50);
+      finish();
+      await sending;
+
+      // Assert
+      const messages = chat.channelMessagesMap.value[channel];
+      expect(messages?.map(({ id }) => id)).toEqual(["two", "one", "pending"]);
+      expect(messages?.[2]?.isPending).toBe(false);
+    }
+  );
+
   it.each([1, 2])(
     "reconciles only a unique echo already flushed before the receipt (%s candidates)",
     async (count) => {

@@ -48,6 +48,7 @@ import { useLiveStatus } from "../useLiveStatus";
 import type { Stream } from "../useStreams";
 import { useTabs } from "../useTabs";
 import { useUnifiedChat } from "../useUnifiedChat";
+import { useYoutubeChat, __test_resetYoutubeChatState } from "../useYoutubeChat";
 
 type EventCallback = (event?: any) => void;
 
@@ -55,6 +56,37 @@ describe("useUnifiedChat", () => {
   let scope: EffectScope;
   const listenerCallbacks: Record<string, EventCallback> = {};
   const unlistenFns: Record<string, ReturnType<typeof vi.fn>> = {};
+
+  it("hydrates official YouTube history on first open and deduplicates live replays", async () => {
+    // Arrange
+    const channel = "AbCdEf12345";
+    mockStreams.value = [{ id: "1", platform: "youtube", channel }];
+    const individual = scope.run(() => useYoutubeChat(channel))!;
+    await individual.joinChannel();
+    emitChatMessage("youtube-chat-message", channel, "official");
+    emitChatMessage("youtube-chat-message", channel.toLowerCase(), "other");
+    individual.addLocalMessage({
+      id: "local-yt-1",
+      channel,
+      username: "viewer",
+      display_name: "Viewer",
+      timestamp_ms: 2000,
+      badges: [],
+      message: "local",
+      isPending: true,
+    });
+
+    // Act
+    const chat = scope.run(() => useUnifiedChat())!;
+    await chat.ensureInitialized();
+    const initial = chat.messagesForActiveTab.value.map(({ id }) => id);
+    emitChatMessage("youtube-chat-message", channel, "official");
+    await vi.advanceTimersByTimeAsync(50);
+
+    // Assert
+    expect(initial).toEqual(["official"]);
+    expect(chat.messagesForActiveTab.value.map(({ id }) => id)).toEqual(["official"]);
+  });
 
   it.each(["youtube", "twitch"])(
     "flushes a mixed lot starting with %s without crossing feeds",
@@ -178,6 +210,7 @@ describe("useUnifiedChat", () => {
   });
 
   afterEach(() => {
+    __test_resetYoutubeChatState();
     scope.stop();
     vi.useRealTimers();
     vi.unstubAllGlobals();

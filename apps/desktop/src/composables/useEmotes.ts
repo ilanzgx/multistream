@@ -512,15 +512,19 @@ const _useEmotes = () => {
         let url = match[0];
         const start = match.index;
 
-        let balance = 0;
-        for (const character of url) {
-          if (character === "(") balance++;
-          if (character === ")") balance--;
+        let depth = 0;
+        let end = 0;
+        for (let i = 0; i < url.length; i++) {
+          const character = url.charAt(i);
+          if (character === "(") depth++;
+          if (character === ")") {
+            if (depth === 0) continue;
+            depth--;
+          }
+          if (!/[.,;:!?]/.test(character)) end = i + 1;
         }
-        while (/[.,;:!?]$/.test(url) || (balance < 0 && url.endsWith(")"))) {
-          if (url.endsWith(")")) balance++;
-          url = url.slice(0, -1);
-        }
+        url = url.slice(0, end);
+        if (!/^(?:https?:\/\/|www\.)[^/]/i.test(url)) continue;
         URL_REGEX.lastIndex = start + url.length;
 
         if (start > lastIndex) {

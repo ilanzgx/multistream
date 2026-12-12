@@ -6,7 +6,11 @@ import { isTauri } from "./useUpdater";
 import { useStreams, type Platform } from "./useStreams";
 import { useTwitchAuth } from "./useTwitchAuth";
 import { useLiveStatus } from "./useLiveStatus";
-import type { YouTubeMessageMeta, YouTubeMessageRun } from "./useYoutubeChat";
+import {
+  retainedYoutubeMessages,
+  type YouTubeMessageMeta,
+  type YouTubeMessageRun,
+} from "./useYoutubeChat";
 import { API_CONFIG } from "@/config/api";
 import { isYouTubeVideoId, youtubeStatusKey } from "@/lib/youtubeStatus";
 
@@ -386,6 +390,29 @@ const _useUnifiedChat = () => {
         "youtube-chat-message",
         (event) => receive(event, "youtube")
       );
+      const history = retainedYoutubeMessages();
+      if (history.length) {
+        const received = new Set(
+          [...messages.value, ...pendingMessages]
+            .filter((msg) => msg.platform === "youtube")
+            .map((msg) => `${msg.channel}:${msg.id}`)
+        );
+        const merged = [...messages.value];
+        for (const msg of history) {
+          const key = `${msg.channel}:${msg.id}`;
+          if (received.has(key)) continue;
+          received.add(key);
+          merged.push({
+            ...msg,
+            platform: "youtube",
+            color: msg.color ?? null,
+            emotes: msg.emotes ?? null,
+          });
+        }
+        messages.value = merged
+          .toSorted((a, b) => b.timestamp_ms - a.timestamp_ms)
+          .slice(0, MAX_FRONTEND_MESSAGES);
+      }
 
       const localUnlistenState = await register<ConnectionStateEvent>(
         "twitch-connection-state",
