@@ -1,4 +1,5 @@
 use std::collections::{HashSet, VecDeque};
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{json, Value};
@@ -12,8 +13,9 @@ use super::error::YouTubeError;
 use super::parser::{extract_yt_initial_data, extract_yt_initial_player_response};
 use super::state::{
     YouTubeAuthInfo, YouTubeAuthState, YouTubeChatMessage, YouTubeChatRestrictionEvent,
-    YouTubeConnectionStateEvent, YouTubeEmote, YouTubeEmotesEvent, YouTubeLiveChatContext,
-    YouTubeMessageMeta, YouTubeMessageRun, YouTubeSendReceipt, YouTubeState, YouTubeTickerItem,
+    YouTubeChatTask, YouTubeConnectionStateEvent, YouTubeEmote, YouTubeEmotesEvent,
+    YouTubeLiveChatContext, YouTubeMessageMeta, YouTubeMessageRun, YouTubeSendReceipt,
+    YouTubeState, YouTubeTickerItem,
 };
 
 const YOUTUBE_ORIGIN: &str = "https://www.youtube.com";
@@ -419,7 +421,9 @@ pub fn extract_live_chat_bootstrap(html: &str) -> Option<BootstrapResult> {
     let client_version = extract_ytcfg_string(html, "INNERTUBE_CLIENT_VERSION")
         .unwrap_or_else(|| "2.20260101.00.00".to_owned());
     let visitor_data = extract_ytcfg_string(html, "VISITOR_DATA");
-    let channel_id = extract_yt_initial_player_response(html)
+    let player = extract_yt_initial_player_response(html);
+    let channel_id = player
+        .as_ref()
         .and_then(|data| {
             data.pointer("/videoDetails/channelId")
                 .and_then(Value::as_str)
@@ -433,6 +437,18 @@ pub fn extract_live_chat_bootstrap(html: &str) -> Option<BootstrapResult> {
         .pointer("/continuationContents/liveChatContinuation")
         .or_else(|| find_json_key(&data, "liveChatRenderer"));
     let Some(live_chat) = live_chat else {
+        let player = player.as_ref()?;
+        if player
+            .pointer("/playabilityStatus/status")
+            .and_then(Value::as_str)
+            != Some("OK")
+            || player
+                .pointer("/videoDetails/videoId")
+                .and_then(Value::as_str)
+                .is_none()
+        {
+            return None;
+        }
         return Some(BootstrapResult {
             context: YouTubeLiveChatContext {
                 api_key,
@@ -493,7 +509,13 @@ fn find_subscribe_params<'a>(data: &'a Value, channel_id: &str) -> Option<&'a st
                     .and_then(Value::as_array)
                     .is_some_and(|ids| ids.len() == 1 && ids[0].as_str() == Some(channel_id))
                 {
-                    return endpoint.get("params").and_then(Value::as_str);
+                    if let Some(params) = endpoint
+                        .get("params")
+                        .and_then(Value::as_str)
+                        .filter(|value| !value.trim().is_empty())
+                    {
+                        return Some(params);
+                    }
                 }
             }
             fields
@@ -815,7 +837,11 @@ async fn bootstrap_live_chat_http(
         req = apply_auth_headers(req, auth_info);
     }
 
-    let html = req.send().await?.error_for_status()?.text().await?;
+    let response = req.send().await?;
+    if response.status() == reqwest::StatusCode::UNAUTHORIZED && auth.is_some() {
+        return Err(YouTubeError::AuthExpired);
+    }
+    let html = response.error_for_status()?.text().await?;
     extract_live_chat_bootstrap(&html)
         .ok_or_else(|| YouTubeError::Chat("Failed to initialize YouTube live chat".to_owned()))
 }
@@ -823,6 +849,7 @@ async fn bootstrap_live_chat_http(
 pub async fn update_youtube_subscriptions(app: &AppHandle, channels: Vec<String>) {
     let desired: HashSet<String> = channels
         .into_iter()
+        .map(|id| id.trim().to_owned())
         .filter(|id| is_valid_video_id(id))
         .collect();
 
@@ -837,46 +864,64 @@ pub async fn update_youtube_subscriptions(app: &AppHandle, channels: Vec<String>
 
     for id in to_remove {
         if let Some(tx) = tasks.remove(&id) {
-            let _ = tx.send(());
+            let _ = tx.shutdown.send(());
         }
         state.send_contexts.lock().await.remove(&id);
     }
 
     for video_id in desired {
-        if tasks.get(&video_id).is_some_and(|task| !task.is_closed()) {
+        if tasks
+            .get(&video_id)
+            .is_some_and(|task| !task.shutdown.is_closed())
+        {
             continue;
         }
-        let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel();
-        tasks.insert(video_id.clone(), shutdown_tx);
-        spawn_channel_poller(app.clone(), video_id, shutdown_rx);
+        state.send_contexts.lock().await.remove(&video_id);
+        tasks.insert(video_id.clone(), start_poller(app, video_id));
     }
 }
 
 pub async fn resubscribe_all_channels(app: &AppHandle) {
-    let active_channels: Vec<String> = {
-        let state = app.state::<YouTubeState>();
-        let mut tasks = state.chat_tasks.lock().await;
-        let ids: Vec<String> = tasks.keys().cloned().collect();
-        for (_, tx) in tasks.drain() {
-            let _ = tx.send(());
-        }
-        state.send_contexts.lock().await.clear();
-        ids
-    };
-
-    if !active_channels.is_empty() {
-        update_youtube_subscriptions(app, active_channels).await;
+    let state = app.state::<YouTubeState>();
+    let mut tasks = state.chat_tasks.lock().await;
+    state.send_contexts.lock().await.clear();
+    for (video_id, task) in tasks.iter_mut() {
+        let old = std::mem::replace(task, start_poller(app, video_id.clone()));
+        let _ = old.shutdown.send(());
     }
+}
+
+fn start_poller(app: &AppHandle, video_id: String) -> YouTubeChatTask {
+    let identity = Arc::new(());
+    let (shutdown, receiver) = tokio::sync::oneshot::channel();
+    spawn_channel_poller(app.clone(), video_id, Arc::clone(&identity), receiver);
+    YouTubeChatTask { identity, shutdown }
+}
+
+async fn lock_current_task<'a>(
+    state: &'a YouTubeState,
+    video_id: &str,
+    identity: &Arc<()>,
+) -> Option<tokio::sync::MutexGuard<'a, std::collections::HashMap<String, YouTubeChatTask>>> {
+    let tasks = state.chat_tasks.lock().await;
+    tasks
+        .get(video_id)
+        .is_some_and(|task| Arc::ptr_eq(&task.identity, identity))
+        .then_some(tasks)
 }
 
 fn spawn_channel_poller(
     app: AppHandle,
     video_id: String,
+    identity: Arc<()>,
     mut shutdown_rx: tokio::sync::oneshot::Receiver<()>,
 ) {
     tauri::async_runtime::spawn(async move {
+        let state = app.state::<YouTubeState>();
         let Ok(http) = build_innertube_http_client() else {
-            emit_connection_state(&app, &video_id, "disconnected");
+            if let Some(_task) = lock_current_task(&state, &video_id, &identity).await {
+                emit_connection_state(&app, &video_id, "disconnected");
+            }
             return;
         };
 
@@ -885,13 +930,11 @@ fn spawn_channel_poller(
         let mut seen_ticker_ids: HashSet<String> = HashSet::new();
         let mut last_restriction: Option<YouTubeChatRestrictionEvent> = None;
         let mut backoff_secs: u64 = 2;
-        let mut consecutive_missing_cont: u8 = 0;
 
         loop {
-            let auth = {
-                let state = app.state::<YouTubeState>();
+            let (auth, generation) = {
                 let guard = state.auth.lock().await;
-                guard.clone()
+                (guard.clone(), state.auth_generation())
             };
 
             let bootstrap = tokio::select! {
@@ -899,10 +942,19 @@ fn spawn_channel_poller(
                 res = bootstrap_live_chat_http(&http, &video_id, auth.as_ref()) => res,
             };
 
+            if matches!(bootstrap, Err(YouTubeError::AuthExpired)) {
+                if revoke_auth_for_task(&app, generation, Some((&video_id, &identity))).await {
+                    return;
+                }
+            }
+            let Some(task) = lock_current_task(&state, &video_id, &identity).await else {
+                return;
+            };
             let bootstrap = match bootstrap {
                 Ok(b) => b,
                 Err(_) => {
                     emit_connection_state(&app, &video_id, "reconnecting");
+                    drop(task);
                     tokio::select! {
                         _ = &mut shutdown_rx => return,
                         _ = tokio::time::sleep(Duration::from_secs(backoff_secs)) => {}
@@ -928,6 +980,7 @@ fn spawn_channel_poller(
 
             let Some(mut continuation) = bootstrap.continuation else {
                 emit_connection_state(&app, &video_id, "reconnecting");
+                drop(task);
                 tokio::select! {
                     _ = &mut shutdown_rx => return,
                     _ = tokio::time::sleep(Duration::from_secs(backoff_secs)) => {}
@@ -936,16 +989,16 @@ fn spawn_channel_poller(
                 continue;
             };
 
-            backoff_secs = 2;
             emit_connection_state(&app, &video_id, "connected");
+            drop(task);
             let mut is_first_poll = true;
             let mut emotes_emitted = false;
 
             loop {
-                let auth_now = {
+                let (auth_now, generation) = {
                     let state = app.state::<YouTubeState>();
                     let guard = state.auth.lock().await;
-                    guard.clone()
+                    (guard.clone(), state.auth_generation())
                 };
 
                 let url = format!(
@@ -984,38 +1037,28 @@ fn spawn_channel_poller(
                     req = apply_auth_headers(req, auth_info);
                 }
 
-                let resp = tokio::select! {
+                let response = tokio::select! {
+                    biased;
                     _ = &mut shutdown_rx => return,
-                    res = req.send() => res,
+                    result = async {
+                        let response = req.send().await?;
+                        read_authenticated_json(response).await
+                    } => result,
                 };
-
-                let data: Value = match resp {
-                    Ok(r) if r.status().is_success() => match r.json().await {
-                        Ok(json_val) => json_val,
-                        Err(e) => {
-                            log::warn!("[YouTubeChat] Failed to parse get_live_chat JSON for {video_id}: {e}");
-                            emit_connection_state(&app, &video_id, "reconnecting");
-                            break;
-                        }
-                    },
-                    Ok(r) => {
-                        let status = r.status();
-                        let snippet: String = r
-                            .text()
-                            .await
-                            .unwrap_or_default()
-                            .chars()
-                            .take(300)
-                            .collect();
-                        log::warn!(
-                            "[YouTubeChat] get_live_chat HTTP {status} for {video_id}: {}",
-                            snippet
-                        );
-                        emit_connection_state(&app, &video_id, "reconnecting");
-                        break;
+                if matches!(response, Err(YouTubeError::AuthExpired)) && auth_now.is_some() {
+                    if revoke_auth_for_task(&app, generation, Some((&video_id, &identity))).await {
+                        return;
                     }
-                    Err(e) => {
-                        log::warn!("[YouTubeChat] get_live_chat request error for {video_id}: {e}");
+                    // A request using older cookies cannot decide the current session's state.
+                    break;
+                }
+                let Some(task) = lock_current_task(&state, &video_id, &identity).await else {
+                    return;
+                };
+                let data = match response {
+                    Ok((data, _)) => data,
+                    Err(error) => {
+                        log::warn!("[YouTubeChat] get_live_chat failed for {video_id}: {error}");
                         emit_connection_state(&app, &video_id, "reconnecting");
                         break;
                     }
@@ -1076,15 +1119,28 @@ fn spawn_channel_poller(
                     }
                 }
 
+                drop(task);
                 let poll_window_start = tokio::time::Instant::now();
                 if is_first_poll || fresh_messages.len() <= 1 {
                     for msg in &fresh_messages {
-                        let _ = app.emit("youtube-chat-message", msg);
+                        {
+                            let Some(_task) = lock_current_task(&state, &video_id, &identity).await
+                            else {
+                                return;
+                            };
+                            let _ = app.emit("youtube-chat-message", msg);
+                        }
                     }
                 } else {
                     let step_ms = compute_drip_interval_ms(fresh_messages.len(), timeout_ms);
                     for (idx, msg) in fresh_messages.iter().enumerate() {
-                        let _ = app.emit("youtube-chat-message", msg);
+                        {
+                            let Some(_task) = lock_current_task(&state, &video_id, &identity).await
+                            else {
+                                return;
+                            };
+                            let _ = app.emit("youtube-chat-message", msg);
+                        }
                         if idx + 1 < fresh_messages.len() && step_ms > 0 {
                             tokio::select! {
                                 _ = &mut shutdown_rx => return,
@@ -1095,21 +1151,15 @@ fn spawn_channel_poller(
                 }
                 is_first_poll = false;
 
-                match next_cont {
-                    Some(token) => {
-                        consecutive_missing_cont = 0;
-                        continuation = token;
-                    }
-                    None => {
-                        consecutive_missing_cont = consecutive_missing_cont.saturating_add(1);
-                        if consecutive_missing_cont >= 3 {
-                            emit_connection_state(&app, &video_id, "disconnected");
-                            return;
-                        }
-                        emit_connection_state(&app, &video_id, "reconnecting");
-                        break;
-                    }
-                }
+                let Some(token) = next_cont else {
+                    let Some(_task) = lock_current_task(&state, &video_id, &identity).await else {
+                        return;
+                    };
+                    emit_connection_state(&app, &video_id, "reconnecting");
+                    break;
+                };
+                continuation = token;
+                backoff_secs = 2;
 
                 let remaining =
                     Duration::from_millis(timeout_ms).saturating_sub(poll_window_start.elapsed());
@@ -1135,6 +1185,7 @@ pub async fn send_chat_message(
     video_id: &str,
     message: &str,
 ) -> Result<YouTubeSendReceipt, YouTubeError> {
+    let video_id = video_id.trim();
     if !is_valid_video_id(video_id) {
         return Err(YouTubeError::Validation(
             "Invalid YouTube video ID".to_owned(),
@@ -1169,15 +1220,16 @@ pub async fn send_chat_message(
     };
 
     if ctx.as_ref().and_then(|c| c.send_params.as_ref()).is_none() {
-        let fresh = bootstrap_live_chat_http(&http, video_id, Some(&auth)).await?;
+        let fresh = match bootstrap_live_chat_http(&http, video_id, Some(&auth)).await {
+            Err(YouTubeError::AuthExpired) => {
+                revoke_auth(app, generation).await;
+                return Err(YouTubeError::AuthExpired);
+            }
+            result => result?,
+        };
         if fresh.disabled {
             return Err(YouTubeError::Chat("Live chat is disabled".to_owned()));
         }
-        state
-            .send_contexts
-            .lock()
-            .await
-            .insert(video_id.to_owned(), fresh.context.clone());
         ctx = Some(fresh.context);
     }
 
@@ -1263,6 +1315,7 @@ fn parse_send_confirmation(
 }
 
 pub async fn subscribe_to_channel(app: &AppHandle, video_id: &str) -> Result<(), YouTubeError> {
+    let video_id = video_id.trim();
     if !is_valid_video_id(video_id) {
         return Err(YouTubeError::Validation(
             "Invalid YouTube video ID".to_owned(),
@@ -1286,12 +1339,13 @@ pub async fn subscribe_to_channel(app: &AppHandle, video_id: &str) -> Result<(),
     };
 
     if ctx.as_ref().and_then(|c| c.channel_id.as_ref()).is_none() {
-        let fresh = bootstrap_live_chat_http(&http, video_id, Some(&auth)).await?;
-        state
-            .send_contexts
-            .lock()
-            .await
-            .insert(video_id.to_owned(), fresh.context.clone());
+        let fresh = match bootstrap_live_chat_http(&http, video_id, Some(&auth)).await {
+            Err(YouTubeError::AuthExpired) => {
+                revoke_auth(app, generation).await;
+                return Err(YouTubeError::AuthExpired);
+            }
+            result => result?,
+        };
         ctx = Some(fresh.context);
     }
 
@@ -1360,7 +1414,9 @@ async fn read_chat_response(
     if let Some(mut current) = state.lock_current_auth(generation).await {
         if let Some(auth) = current.as_mut() {
             if merge_set_cookie_headers(&mut auth.cookies, &headers) {
-                let _ = store_auth(auth);
+                if let Err(error) = store_auth(auth) {
+                    log::warn!("[YouTubeAuth] Could not save rotated credentials: {error}");
+                }
                 state.advance_auth_generation();
             }
         }
@@ -1368,14 +1424,36 @@ async fn read_chat_response(
     Ok(data)
 }
 
+pub fn clear_stored_auth(app: &AppHandle) {
+    if let Err(error) = super::auth::clear_auth() {
+        log::warn!("[YouTubeAuth] Could not clear saved credentials: {error}");
+        let _ = app.emit("youtube-auth-storage-error", ());
+    }
+}
+
 pub async fn revoke_auth(app: &AppHandle, generation: u64) {
+    revoke_auth_for_task(app, generation, None).await;
+}
+
+async fn revoke_auth_for_task(
+    app: &AppHandle,
+    generation: u64,
+    task: Option<(&str, &Arc<()>)>,
+) -> bool {
     let state = app.state::<YouTubeState>();
     let Some(mut current) = state.lock_current_auth(generation).await else {
-        return;
+        return false;
+    };
+    let task_guard = if let Some((video_id, identity)) = task {
+        let Some(task) = lock_current_task(&state, video_id, identity).await else {
+            return false;
+        };
+        Some(task)
+    } else {
+        None
     };
     *current = None;
     state.advance_auth_generation();
-    super::auth::clear_auth();
     let _ = app.emit(
         "youtube-auth-changed",
         YouTubeAuthState {
@@ -1385,11 +1463,82 @@ pub async fn revoke_auth(app: &AppHandle, generation: u64) {
         },
     );
     let _ = app.emit("youtube-auth-expired", ());
+    clear_stored_auth(app);
+    drop(task_guard);
+    drop(current);
+    resubscribe_all_channels(app).await;
+    true
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn only_the_current_poller_can_publish_after_replacement_or_close() {
+        // Arrange
+        let state = YouTubeState::new();
+        let video_id = "AbCdEf12345";
+        let (old_shutdown, mut old_receiver) = tokio::sync::oneshot::channel();
+        let old = Arc::new(());
+        state.chat_tasks.lock().await.insert(
+            video_id.to_owned(),
+            YouTubeChatTask {
+                identity: Arc::clone(&old),
+                shutdown: old_shutdown,
+            },
+        );
+
+        // Act
+        let (shutdown, _receiver) = tokio::sync::oneshot::channel();
+        let new = Arc::new(());
+        let removed = state
+            .chat_tasks
+            .lock()
+            .await
+            .insert(
+                video_id.to_owned(),
+                YouTubeChatTask {
+                    identity: Arc::clone(&new),
+                    shutdown,
+                },
+            )
+            .unwrap();
+        removed.shutdown.send(()).unwrap();
+        let may_publish_old = lock_current_task(&state, video_id, &old).await.is_some();
+        let may_publish_new = lock_current_task(&state, video_id, &new).await.is_some();
+        state.chat_tasks.lock().await.remove(video_id);
+
+        // Assert
+        assert!(old_receiver.try_recv().is_ok());
+        assert!(!may_publish_old);
+        assert!(may_publish_new);
+        assert!(lock_current_task(&state, video_id, &new).await.is_none());
+    }
+
+    #[test]
+    fn retries_a_bootstrap_without_a_continuation_and_distinguishes_disabled_chat() {
+        // Arrange
+        let metadata = r#"<script>ytcfg.set({"INNERTUBE_API_KEY":"test"});</script>"#;
+        let missing_continuation = format!(
+            r#"{metadata}<script>var ytInitialData = {{"liveChatRenderer":{{}}}};</script>"#
+        );
+        let incomplete = format!(r#"{metadata}<script>var ytInitialData = {{}};</script>"#);
+        let playable = format!(
+            r#"{incomplete}<script>var ytInitialPlayerResponse = {{"playabilityStatus":{{"status":"OK"}},"videoDetails":{{"videoId":"AbCdEf12345"}}}};</script>"#
+        );
+
+        // Act
+        let chat = extract_live_chat_bootstrap(&missing_continuation).unwrap();
+        let unknown = extract_live_chat_bootstrap(&incomplete);
+        let disabled = extract_live_chat_bootstrap(&playable).unwrap();
+
+        // Assert
+        assert!(!chat.disabled);
+        assert!(chat.continuation.is_none());
+        assert!(unknown.is_none());
+        assert!(disabled.disabled);
+    }
 
     #[test]
     fn returns_the_message_from_the_send_response() {
@@ -1434,7 +1583,7 @@ mod tests {
     fn uses_the_player_owner_and_its_subscribe_endpoint() {
         // Arrange
         let html = r#"<script>ytcfg.set({"INNERTUBE_API_KEY":"test"});</script>
-          <script>var ytInitialData = {"a":{"channelId":"UCother1234567","subscribeEndpoint":{"channelIds":["UCother1234567"],"params":"other"}},"b":{"subscribeEndpoint":{"channelIds":["UCowner1234567"],"params":"owner"}},"liveChatRenderer":{"continuations":[{"reloadContinuationData":{"continuation":"test"}}]}};</script>
+          <script>var ytInitialData = {"a":{"channelId":"UCother1234567","subscribeEndpoint":{"channelIds":["UCother1234567"],"params":"other"}},"b":{"subscribeEndpoint":{"channelIds":["UCowner1234567"],"params":""},"nested":{"subscribeEndpoint":{"channelIds":["UCowner1234567"],"params":"owner"}}},"liveChatRenderer":{"continuations":[{"reloadContinuationData":{"continuation":"test"}}]}};</script>
           <script>var ytInitialPlayerResponse = {"videoDetails":{"channelId":"UCowner1234567"}};</script>"#;
 
         // Act

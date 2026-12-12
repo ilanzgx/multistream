@@ -376,7 +376,8 @@
       "closeSuperChat": "Super Chat schließen",
       "subscribeButton": "Abonnieren",
       "subscribedSuccess": "Kanal abonniert!",
-      "subscribedWaitHint": "Abonniert! Manche Kanäle erfordern nach dem Abonnieren einige Minuten Wartezeit (z. B. 10 Min.), bis der Chat freigeschaltet wird."
+      "subscribedWaitHint": "Abonniert! Manche Kanäle erfordern nach dem Abonnieren einige Minuten Wartezeit (z. B. 10 Min.), bis der Chat freigeschaltet wird.",
+      "authStorageWarning": "Du wurdest von YouTube abgemeldet, aber die gespeicherte Sitzung konnte auf diesem Gerät nicht gelöscht werden."
     }
   },
   "confirm": {

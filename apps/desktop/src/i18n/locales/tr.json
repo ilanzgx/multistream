@@ -376,7 +376,8 @@
       "closeSuperChat": "Super Chat'i kapat",
       "subscribeButton": "Abone ol",
       "subscribedSuccess": "Kanala abone olundu!",
-      "subscribedWaitHint": "Abone olundu! Bazı kanallar sohbeti açmak için abone olduktan sonra birkaç dakika (ör. 10 dk) beklemenizi ister."
+      "subscribedWaitHint": "Abone olundu! Bazı kanallar sohbeti açmak için abone olduktan sonra birkaç dakika (ör. 10 dk) beklemenizi ister.",
+      "authStorageWarning": "YouTube oturumunuz kapatıldı ancak kayıtlı oturum bu cihazdan kaldırılamadı."
     }
   },
   "confirm": {

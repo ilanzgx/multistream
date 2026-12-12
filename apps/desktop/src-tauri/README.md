@@ -333,7 +333,7 @@ youtube_login
   ├─ Emits youtube-auth-changed and calls resubscribe_all_channels() so active chats load send_params
 ```
 
-**Cookie Rotation & Startup Validation:** On startup (`lib.rs`), stored credentials are validated asynchronously via `validate_stored_auth`. Both validation and `send_message` merge rotated `Set-Cookie` headers (`__Secure-1PSIDTS` / `3PSIDTS`) back into memory and disk. On `401`/`403`/`UNAUTHENTICATED`, credentials are cleared and `youtube-auth-expired` is emitted; transient network errors preserve credentials.
+**Cookie Rotation & Startup Validation:** Saved credentials become active only after startup validation succeeds. Inconclusive responses leave the saved session available for revalidation on network reconnect. Validation and chat actions merge rotated cookies and try to persist them. HTTP `401` and explicit `UNAUTHENTICATED` revoke the session. HTTP `403` without an explicit auth rejection, `429`, `503`, and transport errors preserve the saved credentials.
 
 #### Native Live Chat Engine (`youtube/chat.rs`)
 
@@ -364,8 +364,8 @@ youtube_login
 
 | Event | Payload | When |
 |---|---|---|
-| `youtube-auth-changed` | `{ authenticated, username, avatarUrl }` | Login, logout, or confirmed session expiration |
-| `youtube-auth-expired` | `()` | Session rejected with `401`/`403`/`UNAUTHENTICATED` |
+| `youtube-auth-changed` | `{ authenticated, username, avatarUrl }` | Login, session restoration, logout, or confirmed session expiration |
+| `youtube-auth-expired` | `()` | Session rejected with `401` or `UNAUTHENTICATED` |
 | `youtube-auth-error` | `string` | Error during login flow |
 | `youtube-connection-state` | `{ channel, state }` | `connected / reconnecting / disconnected / disabled` per `videoId` |
 | `youtube-chat-message` | `YouTubeChatMessage` | New chat message, SuperChat, SuperSticker, or membership event |

@@ -3,6 +3,7 @@ import { createSharedComposable } from "@vueuse/core";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { isTauri } from "./useUpdater";
+import { useNetworkStatus } from "./useNetworkStatus";
 import { toast } from "./useToast";
 import { i18n } from "@/i18n";
 
@@ -12,106 +13,140 @@ export interface YouTubeAuthState {
   avatarUrl: string | null;
 }
 
+let nextAttemptId = Date.now();
+
 const _useYoutubeAuth = () => {
   const authenticated = ref(false);
   const username = ref<string | null>(null);
   const avatarUrl = ref<string | null>(null);
   const loading = ref(false);
+  const loginFailed = ref(false);
 
   const isAuthenticated = computed(() => authenticated.value);
 
-  let unlistenAuthChanged: UnlistenFn | null = null;
-  let unlistenAuthError: UnlistenFn | null = null;
-  let unlistenAuthExpired: UnlistenFn | null = null;
-  let initPromise: Promise<void> | null = null;
+  const revision = ref(0);
+  const listeners: UnlistenFn[] = [];
+  let disposed = false;
+  let activeAttempt: { id: number; dispatched: boolean } | undefined;
+  let initPromise: Promise<void> | undefined;
+
+  function applyState(state: YouTubeAuthState) {
+    username.value = state.username;
+    avatarUrl.value = state.avatarUrl ?? null;
+    authenticated.value = state.authenticated;
+    revision.value++;
+  }
+
+  async function register<T>(name: string, apply: (payload: T) => void) {
+    const unlisten = await listen<T>(name, (event) => {
+      if (!disposed) apply(event.payload);
+    });
+    if (disposed) unlisten();
+    else listeners.push(unlisten);
+  }
 
   async function init() {
-    if (!isTauri()) return;
-
-    if (!unlistenAuthChanged) {
-      unlistenAuthChanged = await listen<YouTubeAuthState>("youtube-auth-changed", (event) => {
-        authenticated.value = event.payload.authenticated;
-        username.value = event.payload.username;
-        avatarUrl.value = event.payload.avatarUrl ?? null;
-      });
-    }
-
-    if (!unlistenAuthError) {
-      unlistenAuthError = await listen<string>("youtube-auth-error", (event) => {
-        window.dispatchEvent(new CustomEvent("youtube-auth-error", { detail: event.payload }));
-      });
-    }
-
-    if (!unlistenAuthExpired) {
-      unlistenAuthExpired = await listen("youtube-auth-expired", () => {
-        authenticated.value = false;
-        username.value = null;
-        avatarUrl.value = null;
+    try {
+      await register<YouTubeAuthState>("youtube-auth-changed", applyState);
+      if (disposed) return;
+      await register("youtube-auth-expired", () => {
+        applyState({ authenticated: false, username: null, avatarUrl: null });
         toast.warning(i18n.global.t("chat.youtube.authExpired"), {
           id: "youtube-auth-expired",
           duration: 6000,
         });
       });
+      if (disposed) return;
+      await register("youtube-auth-storage-error", () => {
+        toast.warning(i18n.global.t("chat.youtube.authStorageWarning"), {
+          id: "youtube-auth-storage-error",
+        });
+      });
+    } catch (error) {
+      listeners.splice(0).forEach((unlisten) => unlisten());
+      throw error;
     }
-
+    if (disposed) return;
+    const before = revision.value;
     try {
       const state = await invoke<YouTubeAuthState>("youtube_get_auth_state");
-      authenticated.value = state.authenticated;
-      username.value = state.username;
-      avatarUrl.value = state.avatarUrl ?? null;
-    } catch {
-      authenticated.value = false;
-      username.value = null;
-      avatarUrl.value = null;
+      if (!disposed && before === revision.value) applyState(state);
+    } catch (error) {
+      if (!disposed && before === revision.value) {
+        console.error("Failed to read YouTube auth state:", error);
+      }
     }
   }
 
   function ensureInit() {
-    if (!initPromise) {
-      initPromise = init().catch((error) => {
-        initPromise = null;
-        throw error;
-      });
-    }
+    initPromise ??= init().catch((error) => {
+      initPromise = undefined;
+      throw error;
+    });
     return initPromise;
   }
 
   async function startLogin() {
-    if (!isTauri() || loading.value) return;
-    await ensureInit();
+    if (!isTauri() || disposed || activeAttempt) return;
+    const attempt = { id: ++nextAttemptId, dispatched: false };
+    activeAttempt = attempt;
     loading.value = true;
+    loginFailed.value = false;
     try {
-      await invoke("youtube_login");
-    } catch (e) {
-      console.error("Failed to start YouTube auth flow:", e);
-      window.dispatchEvent(new CustomEvent("youtube-auth-error", { detail: String(e) }));
+      await ensureInit();
+      if (activeAttempt !== attempt || disposed || authenticated.value) return;
+      attempt.dispatched = true;
+      return await invoke<boolean>("youtube_login", { attemptId: attempt.id });
+    } catch (error) {
+      if (activeAttempt !== attempt || disposed) return;
+      console.error("Failed to start YouTube auth flow:", error);
+      loginFailed.value = true;
     } finally {
-      loading.value = false;
+      if (activeAttempt === attempt) {
+        activeAttempt = undefined;
+        loading.value = false;
+      }
     }
   }
 
   async function logout() {
     if (!isTauri()) return;
+    await cancelLogin();
     try {
       await invoke("youtube_logout");
-    } catch (e) {
-      console.error("Failed to logout from YouTube:", e);
+    } catch (error) {
+      console.error("Failed to logout from YouTube:", error);
     }
   }
 
   async function cancelLogin() {
-    if (!isTauri()) return;
+    const attempt = activeAttempt;
+    if (!attempt) return;
+    if (!attempt.dispatched) {
+      activeAttempt = undefined;
+      loading.value = false;
+      return;
+    }
     try {
-      await invoke("youtube_cancel_login");
-    } catch (e) {
-      console.error("Failed to cancel YouTube auth flow:", e);
+      await invoke("youtube_cancel_login", { attemptId: attempt.id });
+    } catch (error) {
+      console.error("Failed to cancel YouTube auth flow:", error);
     }
   }
 
+  const { onReconnect } = useNetworkStatus();
+  if (isTauri()) {
+    onReconnect(() => {
+      void ensureInit()
+        .then(() => (disposed ? undefined : invoke("youtube_restore_auth")))
+        .catch(console.error);
+    });
+  }
+
   onScopeDispose(() => {
-    unlistenAuthChanged?.();
-    unlistenAuthError?.();
-    unlistenAuthExpired?.();
+    disposed = true;
+    void cancelLogin();
+    listeners.splice(0).forEach((unlisten) => unlisten());
   });
 
   if (isTauri()) {
@@ -123,6 +158,8 @@ const _useYoutubeAuth = () => {
     username,
     avatarUrl,
     loading,
+    loginFailed,
+    revision,
     startLogin,
     cancelLogin,
     logout,

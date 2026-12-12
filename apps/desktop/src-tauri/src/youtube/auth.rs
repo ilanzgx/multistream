@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::io::Write;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -8,7 +9,7 @@ use reqwest::{Client, RequestBuilder};
 use serde_json::{json, Value};
 use sha1::{Digest, Sha1};
 use tauri::webview::PageLoadEvent;
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::{AppHandle, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
 use super::error::YouTubeError;
 use super::state::YouTubeAuthInfo;
@@ -41,8 +42,6 @@ fn auth_file_path() -> Result<PathBuf, YouTubeError> {
     let mut path = dirs::config_dir()
         .ok_or_else(|| YouTubeError::Storage("Could not resolve config directory".to_owned()))?;
     path.push("multistream");
-    std::fs::create_dir_all(&path)
-        .map_err(|e| YouTubeError::Storage(format!("Failed to create config dir: {e}")))?;
 
     #[cfg(debug_assertions)]
     path.push(format!("{AUTH_FILE_KEY}_dev"));
@@ -55,19 +54,24 @@ fn auth_file_path() -> Result<PathBuf, YouTubeError> {
 pub fn store_auth(auth: &YouTubeAuthInfo) -> Result<(), YouTubeError> {
     let json = serde_json::to_string(auth).map_err(|e| YouTubeError::Storage(e.to_string()))?;
     let target_path = auth_file_path()?;
-    let tmp_path = target_path.with_extension("tmp");
+    store_auth_file(&target_path, json.as_bytes())
+}
 
-    std::fs::write(&tmp_path, json.as_bytes())
-        .map_err(|e| YouTubeError::Storage(format!("Failed to write tmp auth file: {e}")))?;
-
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&tmp_path, std::fs::Permissions::from_mode(0o600));
-    }
-
-    std::fs::rename(&tmp_path, &target_path)
-        .map_err(|e| YouTubeError::Storage(format!("Failed to finalize auth storage: {e}")))
+fn store_auth_file(path: &std::path::Path, contents: &[u8]) -> Result<(), YouTubeError> {
+    let dir = path
+        .parent()
+        .ok_or_else(|| YouTubeError::Storage("Missing config directory".into()))?;
+    std::fs::create_dir_all(dir).map_err(|e| YouTubeError::Storage(e.to_string()))?;
+    let mut tmp =
+        tempfile::NamedTempFile::new_in(dir).map_err(|e| YouTubeError::Storage(e.to_string()))?;
+    tmp.write_all(contents)
+        .map_err(|e| YouTubeError::Storage(e.to_string()))?;
+    tmp.as_file()
+        .sync_all()
+        .map_err(|e| YouTubeError::Storage(e.to_string()))?;
+    tmp.persist(path)
+        .map_err(|e| YouTubeError::Storage(e.error.to_string()))?;
+    Ok(())
 }
 
 pub fn load_auth() -> Option<YouTubeAuthInfo> {
@@ -77,9 +81,15 @@ pub fn load_auth() -> Option<YouTubeAuthInfo> {
     has_required_cookies(&info.cookies).then_some(info)
 }
 
-pub fn clear_auth() {
-    if let Ok(path) = auth_file_path() {
-        let _ = std::fs::remove_file(path);
+pub fn clear_auth() -> Result<(), YouTubeError> {
+    remove_auth_file(&auth_file_path()?)
+}
+
+fn remove_auth_file(path: &std::path::Path) -> Result<(), YouTubeError> {
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(YouTubeError::Storage(error.to_string())),
     }
 }
 
@@ -271,8 +281,14 @@ pub async fn authenticate_from_cookies(
         auth_user,
     };
 
-    let (username, channel_name, avatar_url) =
-        fetch_account_menu(http, &mut temp_auth, &api_key, &client_version).await?;
+    let (username, channel_name, avatar_url) = fetch_account_menu(
+        http,
+        YOUTUBE_ORIGIN,
+        &mut temp_auth,
+        &api_key,
+        &client_version,
+    )
+    .await?;
 
     temp_auth.username = username;
     temp_auth.channel_name = channel_name;
@@ -285,7 +301,15 @@ pub async fn validate_stored_auth(
     http: &Client,
     auth: &mut YouTubeAuthInfo,
 ) -> Result<bool, YouTubeError> {
-    let home_resp = apply_auth_headers(http.get(YOUTUBE_ORIGIN), auth)
+    validate_stored_auth_at(http, auth, YOUTUBE_ORIGIN).await
+}
+
+async fn validate_stored_auth_at(
+    http: &Client,
+    auth: &mut YouTubeAuthInfo,
+    origin: &str,
+) -> Result<bool, YouTubeError> {
+    let home_resp = apply_auth_headers(http.get(origin), auth)
         .header("Accept-Language", "en-US,en;q=0.9")
         .send()
         .await?;
@@ -307,7 +331,7 @@ pub async fn validate_stored_auth(
 
     let before_cookies = auth.cookies.clone();
     let (username, channel_name, avatar_url) =
-        fetch_account_menu(http, auth, &api_key, &client_version).await?;
+        fetch_account_menu(http, origin, auth, &api_key, &client_version).await?;
 
     if auth.username != username
         || auth.channel_name != channel_name
@@ -325,11 +349,12 @@ pub async fn validate_stored_auth(
 
 async fn fetch_account_menu(
     http: &Client,
+    origin: &str,
     auth: &mut YouTubeAuthInfo,
     api_key: &str,
     client_version: &str,
 ) -> Result<(String, Option<String>, Option<String>), YouTubeError> {
-    let url = format!("{YOUTUBE_ORIGIN}/youtubei/v1/account/account_menu?key={api_key}");
+    let url = format!("{origin}/youtubei/v1/account/account_menu?key={api_key}");
     let body = json!({
         "context": {
             "client": {
@@ -453,12 +478,14 @@ pub fn parse_account_menu_profile(
 
 pub async fn start_webview_login(
     app: &AppHandle,
-    cancel_rx: tokio::sync::oneshot::Receiver<Result<(), String>>,
+    state: &super::state::YouTubeState,
+    attempt_id: u64,
+    cancel_rx: &mut tokio::sync::oneshot::Receiver<()>,
 ) -> Result<HashMap<String, String>, YouTubeError> {
-    if let Some(existing) = app.get_webview_window("youtube-login") {
-        let _ = existing.close();
+    let attempt = state.login_attempt.lock().await;
+    if attempt.is_cancelled(attempt_id) {
+        return Err(YouTubeError::LoginCancelled);
     }
-
     let (result_tx, result_rx) =
         tokio::sync::oneshot::channel::<Result<HashMap<String, String>, YouTubeError>>();
     let shared_tx = Arc::new(StdMutex::new(Some(result_tx)));
@@ -470,54 +497,54 @@ pub async fn start_webview_login(
     let tx_load = Arc::clone(&shared_tx);
     let tx_close = Arc::clone(&shared_tx);
 
-    let login_window =
-        WebviewWindowBuilder::new(app, "youtube-login", WebviewUrl::External(login_url))
-            .title("YouTube Login")
-            .incognito(true)
-            .inner_size(520.0, 680.0)
-            .center()
-            .resizable(true)
-            .user_agent(crate::USER_AGENT)
-            .additional_browser_args(crate::BROWSER_ARGS)
-            .on_page_load(move |window, payload| {
-                if payload.event() != PageLoadEvent::Finished {
-                    return;
-                }
-                let Ok(parsed) = reqwest::Url::parse(payload.url().as_str()) else {
-                    return;
-                };
-                if !is_post_login_youtube_url(&parsed) {
-                    return;
-                }
+    let login_window = WebviewWindowBuilder::new(
+        app,
+        format!("youtube-login-{attempt_id}"),
+        WebviewUrl::External(login_url),
+    )
+    .title("YouTube Login")
+    .incognito(true)
+    .inner_size(520.0, 680.0)
+    .center()
+    .resizable(true)
+    .user_agent(crate::USER_AGENT)
+    .additional_browser_args(crate::BROWSER_ARGS)
+    .on_page_load(move |window, payload| {
+        if payload.event() != PageLoadEvent::Finished {
+            return;
+        }
+        let Ok(parsed) = reqwest::Url::parse(payload.url().as_str()) else {
+            return;
+        };
+        if !is_post_login_youtube_url(&parsed) {
+            return;
+        }
 
-                // Must run off the WebView2 UI thread — calling cookies_for_url synchronously
-                // inside on_page_load deadlocks the window's STA thread on Windows.
-                let tx_load = Arc::clone(&tx_load);
-                tauri::async_runtime::spawn(async move {
-                    let mut collected = Vec::new();
-                    if let Ok(url) = "https://www.youtube.com".parse() {
-                        if let Ok(cookies) = window.cookies_for_url(url) {
-                            for c in cookies {
-                                collected.push((c.name().to_owned(), c.value().to_owned()));
-                            }
-                        }
+        // Must run off the WebView2 UI thread — calling cookies_for_url synchronously
+        // inside on_page_load deadlocks the window's STA thread on Windows.
+        let tx_load = Arc::clone(&tx_load);
+        tauri::async_runtime::spawn(async move {
+            let mut collected = Vec::new();
+            if let Ok(url) = "https://www.youtube.com".parse() {
+                if let Ok(cookies) = window.cookies_for_url(url) {
+                    for c in cookies {
+                        collected.push((c.name().to_owned(), c.value().to_owned()));
                     }
+                }
+            }
 
-                    let filtered = filter_allowed_cookies(collected);
-                    if has_required_cookies(&filtered) {
-                        if let Ok(mut guard) = tx_load.lock() {
-                            if let Some(tx) = guard.take() {
-                                let _ = tx.send(Ok(filtered));
-                                let _ = window.close();
-                            }
-                        }
+            let filtered = filter_allowed_cookies(collected);
+            if has_required_cookies(&filtered) {
+                if let Ok(mut guard) = tx_load.lock() {
+                    if let Some(tx) = guard.take() {
+                        let _ = tx.send(Ok(filtered));
                     }
-                });
-            })
-            .build()
-            .map_err(|e| {
-                YouTubeError::Webview(format!("Failed to open YouTube login window: {e}"))
-            })?;
+                }
+            }
+        });
+    })
+    .build()
+    .map_err(|e| YouTubeError::Webview(format!("Failed to open YouTube login window: {e}")))?;
 
     login_window.on_window_event(move |event| {
         if matches!(
@@ -526,34 +553,24 @@ pub async fn start_webview_login(
         ) {
             if let Ok(mut guard) = tx_close.lock() {
                 if let Some(tx) = guard.take() {
-                    let _ = tx.send(Err(YouTubeError::Auth(
-                        "Login cancelled by user".to_owned(),
-                    )));
+                    let _ = tx.send(Err(YouTubeError::LoginCancelled));
                 }
             }
         }
     });
 
+    drop(attempt);
     let outcome = tokio::select! {
-        res = result_rx => {
-            res.map_err(|_| YouTubeError::Auth("Login window closed unexpectedly".to_owned()))?
-        }
-        cancel = cancel_rx => {
-            if let Some(win) = app.get_webview_window("youtube-login") {
-                let _ = win.close();
-            }
-            match cancel {
-                Ok(Err(msg)) => Err(YouTubeError::Auth(msg)),
-                _ => Err(YouTubeError::Auth("Login cancelled by user".to_owned())),
-            }
-        }
+        biased;
+        _ = cancel_rx => Err(YouTubeError::LoginCancelled),
+        res = result_rx => res.unwrap_or_else(|_| {
+            Err(YouTubeError::Auth("Login window closed unexpectedly".to_owned()))
+        }),
         _ = tokio::time::sleep(Duration::from_secs(300)) => {
-            if let Some(win) = app.get_webview_window("youtube-login") {
-                let _ = win.close();
-            }
             Err(YouTubeError::Auth("Authentication timeout (5 minutes).".to_owned()))
         }
     };
+    let _ = login_window.close();
 
     outcome
 }
@@ -561,6 +578,113 @@ pub async fn start_webview_login(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn atomic_storage_replaces_old_credentials_and_reports_real_removal_failures() {
+        // Arrange
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("session.json");
+        let invalid_target = dir.path().join("directory");
+        std::fs::create_dir(&invalid_target).unwrap();
+
+        // Act
+        store_auth_file(&path, b"first").unwrap();
+        store_auth_file(&path, b"second").unwrap();
+        let failed_write = store_auth_file(&invalid_target, b"unpublished");
+        let failed_removal = remove_auth_file(&invalid_target);
+
+        // Assert
+        assert_eq!(std::fs::read(&path).unwrap(), b"second");
+        assert!(matches!(failed_write, Err(YouTubeError::Storage(_))));
+        assert!(matches!(failed_removal, Err(YouTubeError::Storage(_))));
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
+        }
+        remove_auth_file(&path).unwrap();
+        remove_auth_file(&path).unwrap();
+    }
+
+    #[tokio::test]
+    async fn saved_credentials_survive_connectivity_and_permission_failures_then_validate() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        // Arrange
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        let offline_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let offline = format!("http://{}", offline_listener.local_addr().unwrap());
+        drop(offline_listener);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("session.json");
+        let mut auth = YouTubeAuthInfo {
+            cookies: HashMap::from([
+                ("SAPISID".into(), "pretend".into()),
+                ("SID".into(), "test".into()),
+            ]),
+            username: "tester".into(),
+            channel_name: Some("Tester".into()),
+            avatar_url: None,
+            page_id: None,
+            auth_user: "0".into(),
+        };
+        let saved = serde_json::to_vec(&auth).unwrap();
+        store_auth_file(&path, &saved).unwrap();
+        let home = r#"<script>ytcfg.set({"INNERTUBE_API_KEY":"test"});</script>"#;
+        let account = r#"{"activeAccountHeaderRenderer":{"accountName":{"simpleText":"Tester"},"channelHandle":{"simpleText":"@tester"}}}"#;
+        let server = tokio::spawn(async move {
+            for (status, body) in [
+                ("200 OK", home),
+                (
+                    "403 Forbidden",
+                    r#"{"error":{"status":"PERMISSION_DENIED"}}"#,
+                ),
+                ("429 Too Many Requests", ""),
+                ("503 Service Unavailable", ""),
+                ("200 OK", home),
+                ("200 OK", account),
+                ("401 Unauthorized", ""),
+            ] {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut request = [0; 4096];
+                stream.read(&mut request).await.unwrap();
+                let response = format!(
+                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                stream.write_all(response.as_bytes()).await.unwrap();
+            }
+        });
+        let http = Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_secs(3))
+            .build()
+            .unwrap();
+
+        // Act
+        let lost_network = validate_stored_auth_at(&http, &mut auth, &offline).await;
+        let permission_denied = validate_stored_auth_at(&http, &mut auth, &origin).await;
+        let rate_limited = validate_stored_auth_at(&http, &mut auth, &origin).await;
+        let unavailable = validate_stored_auth_at(&http, &mut auth, &origin).await;
+        let recovered = validate_stored_auth_at(&http, &mut auth, &origin).await;
+        let expired = validate_stored_auth_at(&http, &mut auth, &origin).await;
+
+        // Assert
+        assert!(matches!(lost_network, Err(YouTubeError::Http(_))));
+        for result in [permission_denied, rate_limited, unavailable] {
+            assert!(matches!(result, Err(YouTubeError::Http(_))));
+        }
+        assert!(matches!(recovered, Ok(false)));
+        assert!(matches!(expired, Err(YouTubeError::AuthExpired)));
+        assert_eq!(std::fs::read(&path).unwrap(), saved);
+        server.await.unwrap();
+    }
 
     #[test]
     fn only_revokes_an_explicitly_rejected_session() {

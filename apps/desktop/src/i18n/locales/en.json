@@ -376,7 +376,8 @@
       "closeSuperChat": "Close Super Chat",
       "subscribeButton": "Subscribe",
       "subscribedSuccess": "Subscribed to channel!",
-      "subscribedWaitHint": "Subscribed! Some channels require waiting a few minutes (e.g. 10 min) after subscribing before unlocking chat."
+      "subscribedWaitHint": "Subscribed! Some channels require waiting a few minutes (e.g. 10 min) after subscribing before unlocking chat.",
+      "authStorageWarning": "Signed out of YouTube, but the saved session could not be removed from this device."
     }
   },
   "confirm": {

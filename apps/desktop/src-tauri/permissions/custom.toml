@@ -54,6 +54,7 @@ commands.allow = [
     "youtube_cancel_login",
     "youtube_logout",
     "youtube_get_auth_state",
+    "youtube_restore_auth",
     "youtube_set_channels",
     "youtube_send_message",
     "youtube_subscribe_channel",

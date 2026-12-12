@@ -12,6 +12,9 @@ pub enum YouTubeError {
     #[error("YouTube session expired")]
     AuthExpired,
 
+    #[error("YouTube login cancelled")]
+    LoginCancelled,
+
     #[error("Chat error: {0}")]
     Chat(String),
 

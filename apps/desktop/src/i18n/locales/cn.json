@@ -376,7 +376,8 @@
       "closeSuperChat": "关闭 Super Chat",
       "subscribeButton": "订阅",
       "subscribedSuccess": "已订阅频道！",
-      "subscribedWaitHint": "已订阅！部分频道在订阅后需要等待几分钟（例如 10 分钟）才能解锁聊天。"
+      "subscribedWaitHint": "已订阅！部分频道在订阅后需要等待几分钟（例如 10 分钟）才能解锁聊天。",
+      "authStorageWarning": "你已退出 YouTube，但无法从此设备移除已保存的登录会话。"
     }
   },
   "confirm": {

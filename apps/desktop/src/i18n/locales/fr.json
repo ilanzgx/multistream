@@ -376,7 +376,8 @@
       "closeSuperChat": "Fermer le Super Chat",
       "subscribeButton": "S'abonner",
       "subscribedSuccess": "Abonné à la chaîne !",
-      "subscribedWaitHint": "Abonné ! Certaines chaînes demandent d'attendre quelques minutes (ex. 10 min) après l'abonnement pour débloquer le chat."
+      "subscribedWaitHint": "Abonné ! Certaines chaînes demandent d'attendre quelques minutes (ex. 10 min) après l'abonnement pour débloquer le chat.",
+      "authStorageWarning": "Vous êtes déconnecté de YouTube, mais la session enregistrée n’a pas pu être supprimée de cet appareil."
     }
   },
   "confirm": {

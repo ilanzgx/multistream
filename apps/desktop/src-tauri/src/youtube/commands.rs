@@ -1,4 +1,4 @@
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 use super::api::{
     check_channels_status_batch, fetch_live_streams, get_youtube_client,
@@ -47,63 +47,114 @@ pub async fn youtube_search_channels(query: String) -> Result<Vec<YouTubeSearchR
     search_youtube_channels(client, &query).await
 }
 
-pub fn init_stored_auth() -> Option<YouTubeAuthInfo> {
-    auth::load_auth()
+fn emit_auth_state(app: &AppHandle, auth: Option<&YouTubeAuthInfo>) {
+    let _ = app.emit("youtube-auth-changed", auth_state(auth));
+}
+
+fn auth_state(auth: Option<&YouTubeAuthInfo>) -> YouTubeAuthState {
+    YouTubeAuthState {
+        authenticated: auth.is_some(),
+        username: auth.map(|info| info.username.clone()),
+        avatar_url: auth.and_then(|info| info.avatar_url.clone()),
+    }
+}
+
+#[tauri::command]
+pub async fn youtube_restore_auth(app: AppHandle) {
+    let state = app.state::<YouTubeState>();
+    let _attempt = state.restoring_auth.lock().await;
+    // Only an untouched session can be restored from the startup file.
+    let generation = 0;
+    if state.auth_generation() != generation {
+        return;
+    }
+    let Some(mut stored) = auth::load_auth() else {
+        return;
+    };
+    let Ok(http) = auth::build_innertube_http_client() else {
+        return;
+    };
+    match auth::validate_stored_auth(&http, &mut stored).await {
+        Ok(changed) => {
+            let Some(mut current) = state.lock_current_auth(generation).await else {
+                return;
+            };
+            let attempt = state.login_attempt.lock().await;
+            if attempt.is_active() {
+                return;
+            }
+            if changed {
+                if let Err(error) = auth::store_auth(&stored) {
+                    log::warn!("[YouTubeAuth] Could not save validated credentials: {error}");
+                }
+            }
+            *current = Some(stored);
+            state.advance_auth_generation();
+            emit_auth_state(&app, current.as_ref());
+            drop(attempt);
+            drop(current);
+            chat::resubscribe_all_channels(&app).await;
+        }
+        Err(YouTubeError::AuthExpired) => chat::revoke_auth(&app, generation).await,
+        Err(_) => {}
+    }
 }
 
 #[tauri::command]
 pub async fn youtube_login(
     app: AppHandle,
     state: State<'_, YouTubeState>,
-) -> Result<(), YouTubeError> {
+    attempt_id: u64,
+) -> Result<bool, YouTubeError> {
     let generation = state.auth_generation();
-    let (cancel_tx, cancel_rx) = tokio::sync::oneshot::channel::<Result<(), String>>();
-
-    {
-        let mut guard = state.login_cancel_tx.lock().await;
-        if guard.is_some() {
-            return Err(YouTubeError::Auth(
-                "An authentication is already in progress.".to_owned(),
-            ));
-        }
-        *guard = Some(cancel_tx);
-    }
-
-    let cookies_result = auth::start_webview_login(&app, cancel_rx).await;
-    *state.login_cancel_tx.lock().await = None;
-
-    let cookies = cookies_result?;
-    let http = auth::build_innertube_http_client()?;
-    let auth_info = auth::authenticate_from_cookies(&http, cookies).await?;
-
-    let Some(mut current) = state.lock_current_auth(generation).await else {
-        return Ok(());
+    let Some(mut cancel_rx) = state.login_attempt.lock().await.start(attempt_id)? else {
+        return Ok(false);
     };
-    auth::store_auth(&auth_info)?;
-    *current = Some(auth_info.clone());
-    state.advance_auth_generation();
 
-    let _ = app.emit(
-        "youtube-auth-changed",
-        YouTubeAuthState {
-            authenticated: true,
-            username: Some(auth_info.username.clone()),
-            avatar_url: auth_info.avatar_url.clone(),
-        },
-    );
+    let outcome = async {
+        let cookies = auth::start_webview_login(&app, &state, attempt_id, &mut cancel_rx).await?;
+        let http = auth::build_innertube_http_client()?;
+        let info = tokio::select! {
+            biased;
+            _ = &mut cancel_rx => return Err(YouTubeError::LoginCancelled),
+            result = auth::authenticate_from_cookies(&http, cookies) => result?,
+        };
+        let Some(mut current) = state.lock_current_auth(generation).await else {
+            return Ok(false);
+        };
+        let attempt = state.login_attempt.lock().await;
+        if attempt.is_cancelled(attempt_id) {
+            return Err(YouTubeError::LoginCancelled);
+        }
+        auth::store_auth(&info)?;
+        *current = Some(info);
+        state.advance_auth_generation();
+        emit_auth_state(&app, current.as_ref());
+        Ok(true)
+    }
+    .await;
 
-    drop(current);
-    chat::resubscribe_all_channels(&app).await;
-
-    Ok(())
+    let mut attempt = state.login_attempt.lock().await;
+    attempt.finish();
+    let cancelled = attempt.is_cancelled(attempt_id);
+    drop(attempt);
+    match outcome {
+        Ok(true) => {
+            chat::resubscribe_all_channels(&app).await;
+            Ok(true)
+        }
+        Ok(false) | Err(YouTubeError::LoginCancelled) => Ok(false),
+        Err(error) if !cancelled => Err(error),
+        Err(_) => Ok(false),
+    }
 }
 
 #[tauri::command]
-pub async fn youtube_cancel_login(state: State<'_, YouTubeState>) -> Result<(), YouTubeError> {
-    let tx = state.login_cancel_tx.lock().await.take();
-    if let Some(tx) = tx {
-        let _ = tx.send(Err("Login cancelled by user".to_owned()));
-    }
+pub async fn youtube_cancel_login(
+    state: State<'_, YouTubeState>,
+    attempt_id: u64,
+) -> Result<(), YouTubeError> {
+    state.login_attempt.lock().await.cancel(attempt_id);
     Ok(())
 }
 
@@ -115,8 +166,6 @@ pub async fn youtube_logout(
     let mut current = state.auth.lock().await;
     *current = None;
     state.advance_auth_generation();
-    auth::clear_auth();
-
     let _ = app.emit(
         "youtube-auth-changed",
         YouTubeAuthState {
@@ -126,6 +175,7 @@ pub async fn youtube_logout(
         },
     );
 
+    chat::clear_stored_auth(&app);
     drop(current);
     chat::resubscribe_all_channels(&app).await;
 
@@ -137,11 +187,7 @@ pub async fn youtube_get_auth_state(
     state: State<'_, YouTubeState>,
 ) -> Result<YouTubeAuthState, YouTubeError> {
     let auth_guard = state.auth.lock().await;
-    Ok(YouTubeAuthState {
-        authenticated: auth_guard.is_some(),
-        username: auth_guard.as_ref().map(|a| a.username.clone()),
-        avatar_url: auth_guard.as_ref().and_then(|a| a.avatar_url.clone()),
-    })
+    Ok(auth_state(auth_guard.as_ref()))
 }
 
 #[tauri::command]

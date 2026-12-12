@@ -133,13 +133,66 @@ pub struct YouTubeLiveChatContext {
     pub emote_ids: HashMap<String, String>,
 }
 
-type LoginCancelSender = tokio::sync::oneshot::Sender<Result<(), String>>;
+#[derive(Default)]
+pub struct YouTubeLoginAttempt {
+    cancelled_through: u64,
+    active_id: Option<u64>,
+    cancel: Option<tokio::sync::oneshot::Sender<()>>,
+}
+
+impl YouTubeLoginAttempt {
+    pub fn is_cancelled(&self, id: u64) -> bool {
+        id <= self.cancelled_through
+    }
+
+    pub fn is_active(&self) -> bool {
+        self.active_id.is_some()
+    }
+
+    pub fn start(
+        &mut self,
+        id: u64,
+    ) -> Result<Option<tokio::sync::oneshot::Receiver<()>>, super::error::YouTubeError> {
+        if self.is_cancelled(id) {
+            return Ok(None);
+        }
+        if self.is_active() {
+            return Err(super::error::YouTubeError::Auth(
+                "An authentication is already in progress.".into(),
+            ));
+        }
+        let (sender, receiver) = tokio::sync::oneshot::channel();
+        self.active_id = Some(id);
+        self.cancel = Some(sender);
+        Ok(Some(receiver))
+    }
+
+    pub fn cancel(&mut self, id: u64) {
+        self.cancelled_through = self.cancelled_through.max(id);
+        if self.active_id == Some(id) {
+            if let Some(sender) = self.cancel.take() {
+                let _ = sender.send(());
+            }
+        }
+    }
+
+    pub fn finish(&mut self) {
+        self.active_id = None;
+        self.cancel = None;
+    }
+}
+
+pub struct YouTubeChatTask {
+    pub identity: std::sync::Arc<()>,
+    pub shutdown: tokio::sync::oneshot::Sender<()>,
+}
 
 pub struct YouTubeState {
     pub auth: Mutex<Option<YouTubeAuthInfo>>,
     auth_generation: AtomicU64,
-    pub login_cancel_tx: Mutex<Option<LoginCancelSender>>,
-    pub chat_tasks: Mutex<HashMap<String, tokio::sync::oneshot::Sender<()>>>,
+    pub login_attempt: Mutex<YouTubeLoginAttempt>,
+    pub restoring_auth: Mutex<()>,
+    pub chat_tasks: Mutex<HashMap<String, YouTubeChatTask>>,
     pub send_contexts: Mutex<HashMap<String, YouTubeLiveChatContext>>,
 }
 
@@ -148,7 +201,8 @@ impl YouTubeState {
         Self {
             auth: Mutex::new(None),
             auth_generation: AtomicU64::new(0),
-            login_cancel_tx: Mutex::new(None),
+            login_attempt: Mutex::new(YouTubeLoginAttempt::default()),
+            restoring_auth: Mutex::new(()),
             chat_tasks: Mutex::new(HashMap::new()),
             send_contexts: Mutex::new(HashMap::new()),
         }
@@ -180,6 +234,28 @@ impl Default for YouTubeState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cancelled_login_cannot_start_or_commit_after_cookies_are_captured() {
+        // Arrange
+        let mut attempt = YouTubeLoginAttempt::default();
+        attempt.cancel(1);
+        let mut active = attempt.start(2).unwrap().unwrap();
+
+        // Act
+        let cancelled_before_start = attempt.start(1).unwrap();
+        attempt.cancel(2);
+        let signalled = active.try_recv();
+        let cancelled_after_capture = attempt.is_cancelled(2);
+
+        // Assert
+        assert!(cancelled_before_start.is_none());
+        assert!(signalled.is_ok());
+        assert!(cancelled_after_capture);
+        assert!(attempt.start(3).is_err());
+        attempt.finish();
+        assert!(attempt.start(3).unwrap().is_some());
+    }
 
     #[tokio::test]
     async fn rejects_an_auth_update_after_the_session_changes() {

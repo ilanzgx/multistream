@@ -376,7 +376,8 @@
       "closeSuperChat": "Fechar Super Chat",
       "subscribeButton": "Inscrever-se",
       "subscribedSuccess": "Inscrito no canal!",
-      "subscribedWaitHint": "Inscrito! Alguns canais exigem aguardar alguns minutos (ex: 10 min) após se inscrever para liberar o chat."
+      "subscribedWaitHint": "Inscrito! Alguns canais exigem aguardar alguns minutos (ex: 10 min) após se inscrever para liberar o chat.",
+      "authStorageWarning": "Você saiu do YouTube, mas não foi possível remover a sessão salva neste dispositivo."
     }
   },
   "confirm": {

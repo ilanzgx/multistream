@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, watch } from "vue";
+import { onUnmounted, watch } from "vue";
 import {
   Dialog,
   DialogContent,
@@ -24,13 +24,11 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useI18n();
-const { startLogin, cancelLogin, authenticated, username } = useYoutubeAuth();
+const { startLogin, cancelLogin, authenticated, username, loginFailed } = useYoutubeAuth();
 
-const authError = ref<string | null>(null);
-
-function startFlow() {
-  authError.value = null;
-  startLogin();
+async function startFlow() {
+  const completed = await startLogin();
+  if (completed === false && props.open) emit("update:open", false);
 }
 
 function handleCancel() {
@@ -65,17 +63,7 @@ watch(authenticated, (isAuth) => {
   }
 });
 
-const handleAuthError = (e: Event) => {
-  const customEvent = e as CustomEvent<string>;
-  authError.value = customEvent.detail;
-};
-
-onMounted(() => {
-  window.addEventListener("youtube-auth-error", handleAuthError);
-});
-
 onUnmounted(() => {
-  window.removeEventListener("youtube-auth-error", handleAuthError);
   if (!authenticated.value) {
     cancelLogin();
   }
@@ -98,11 +86,11 @@ onUnmounted(() => {
       </DialogHeader>
 
       <div class="flex flex-col items-center justify-center py-5 space-y-4 w-full min-w-0">
-        <template v-if="authError">
+        <template v-if="loginFailed">
           <div
             class="text-red-400 bg-red-400/10 p-3.5 rounded-xl w-full text-center text-xs border border-red-400/20 leading-relaxed space-y-2"
           >
-            <p>{{ t("chat.unified.auth.error") + authError }}</p>
+            <p>{{ t("chat.unified.auth.initFailed") }}</p>
             <p class="text-gray-400">{{ t("settings.auth.youtubeBlockedHint") }}</p>
           </div>
           <Button

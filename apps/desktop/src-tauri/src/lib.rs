@@ -31,7 +31,8 @@ mod youtube;
 use youtube::commands::{
     youtube_cancel_login, youtube_check_channels_status, youtube_get_auth_state,
     youtube_get_suggested_streams, youtube_login, youtube_logout, youtube_resolve_live_id,
-    youtube_search_channels, youtube_send_message, youtube_set_channels, youtube_subscribe_channel,
+    youtube_restore_auth, youtube_search_channels, youtube_send_message, youtube_set_channels,
+    youtube_subscribe_channel,
 };
 use youtube::state::YouTubeState;
 
@@ -209,6 +210,7 @@ pub fn run() {
             youtube_cancel_login,
             youtube_logout,
             youtube_get_auth_state,
+            youtube_restore_auth,
             youtube_set_channels,
             youtube_send_message,
             youtube_subscribe_channel,
@@ -308,36 +310,8 @@ pub fn run() {
 
             let youtube_state = YouTubeState::new();
             app.manage(youtube_state);
-            let yt_state = app.state::<YouTubeState>();
-            if let Some(stored_auth) = youtube::commands::init_stored_auth() {
-                *yt_state.auth.try_lock().expect("lock on startup") = Some(stored_auth.clone());
-
-                let generation = yt_state.auth_generation();
-                let app_handle = app.handle().clone();
-                tauri::async_runtime::spawn(async move {
-                    let Ok(http) = youtube::auth::build_innertube_http_client() else {
-                        return;
-                    };
-                    let mut auth_copy = stored_auth;
-                    match youtube::auth::validate_stored_auth(&http, &mut auth_copy).await {
-                        Ok(true) => {
-                            let state = app_handle.state::<YouTubeState>();
-                            let current = state.lock_current_auth(generation).await;
-                            if let Some(mut current) = current {
-                                let _ = youtube::auth::store_auth(&auth_copy);
-                                *current = Some(auth_copy);
-                                state.advance_auth_generation();
-                            };
-                        }
-                        Err(youtube::error::YouTubeError::AuthExpired) => {
-                            youtube::chat::revoke_auth(&app_handle, generation).await;
-                        }
-                        Ok(false) | Err(_) => {
-                            // Network error during validation - preserve credentials
-                        }
-                    }
-                });
-            }
+            let app_handle = app.handle().clone();
+            tauri::async_runtime::spawn(youtube::commands::youtube_restore_auth(app_handle));
 
             if cfg!(debug_assertions) {
                 app.handle().plugin(
