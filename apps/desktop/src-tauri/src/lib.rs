@@ -81,6 +81,19 @@ static INITIAL_WORK_AREA_WIDTH: AtomicU32 = AtomicU32::new(0);
 static INITIAL_WORK_AREA_HEIGHT: AtomicU32 = AtomicU32::new(0);
 
 #[tauri::command]
+async fn open_credentials_folder(app: tauri::AppHandle) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+
+    let folder = dirs::config_dir()
+        .ok_or_else(|| "Could not resolve the user configuration directory".to_owned())?
+        .join("multistream");
+    std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
+    app.opener()
+        .open_path(folder.to_string_lossy().into_owned(), None::<String>)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 async fn splashscreen_ready(app: tauri::AppHandle) -> Result<(), String> {
     if !SPLASH_DISMISSED.load(Ordering::Relaxed) {
         if let Some(splash) = app.get_webview_window("splashscreen") {
@@ -158,6 +171,7 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_deep_link::init())
         .invoke_handler(tauri::generate_handler![
+            open_credentials_folder,
             notifications::send_notification,
             screenshot::save_screenshot,
             screenshot::open_screenshot_folder,

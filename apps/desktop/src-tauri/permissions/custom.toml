@@ -35,6 +35,7 @@ commands.allow = [
     "is_recording",
     "list_recordings",
     "open_recording_folder",
+    "open_credentials_folder",
     "recover_orphan_recording",
     "dismiss_orphan_recording",
     "is_recording_supported_cmd",

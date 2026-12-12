@@ -72,7 +72,11 @@
       "disconnectConfirmButton": "डिस्कनेक्ट करें",
       "youtubeConnect": "YouTube से कनेक्ट करें",
       "youtubeWindowHint": "खुली हुई विंडो में Google से साइन इन करें। यदि आपके पास एक से अधिक चैनल हैं, तो चैट के लिए अपना पसंदीदा चैनल चुनें।",
-      "youtubeBlockedHint": "Google कुछ खातों या सिस्टम पर साइन-इन को ब्लॉक कर सकता है। बंद करके फिर से प्रयास करें, या अपनी Google सुरक्षा सेटिंग्स जांचें।"
+      "youtubeBlockedHint": "Google कुछ खातों या सिस्टम पर साइन-इन को ब्लॉक कर सकता है। बंद करके फिर से प्रयास करें, या अपनी Google सुरक्षा सेटिंग्स जांचें।",
+      "privacyNotice": "Multistream सीधे प्लेटफ़ॉर्म से जुड़ता है।",
+      "privacyLocalSession": "आपको साइन इन रखने वाला डेटा इसी कंप्यूटर पर रहता है।",
+      "privacyFolderLink": "सत्र का फ़ोल्डर खोलें",
+      "privacyFolderError": "सत्र का फ़ोल्डर नहीं खोला जा सका।"
     },
     "help": {
       "title": "मदद",

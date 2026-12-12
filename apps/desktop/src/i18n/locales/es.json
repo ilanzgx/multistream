@@ -72,7 +72,11 @@
       "disconnectConfirmButton": "Desconectar",
       "youtubeConnect": "Conectar con YouTube",
       "youtubeWindowHint": "Inicia sesión con Google en la ventana que se abrió. Si tienes varios canales, elige el que quieras usar en el chat.",
-      "youtubeBlockedHint": "Google puede bloquear el inicio de sesión en algunas cuentas o sistemas. Cierra e inténtalo de nuevo o revisa tu configuración de seguridad de Google."
+      "youtubeBlockedHint": "Google puede bloquear el inicio de sesión en algunas cuentas o sistemas. Cierra e inténtalo de nuevo o revisa tu configuración de seguridad de Google.",
+      "privacyNotice": "Multistream se conecta directamente a la plataforma.",
+      "privacyLocalSession": "Los datos que mantienen tu sesión abierta se quedan en este equipo.",
+      "privacyFolderLink": "Abrir carpeta de la sesión",
+      "privacyFolderError": "No se pudo abrir la carpeta de la sesión."
     },
     "backup": {
       "title": "Datos y Copia de seguridad",

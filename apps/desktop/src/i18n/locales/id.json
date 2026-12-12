@@ -72,7 +72,11 @@
       "disconnectConfirmButton": "Putuskan",
       "youtubeConnect": "Hubungkan dengan YouTube",
       "youtubeWindowHint": "Masuk dengan Google di jendela yang terbuka. Jika Anda memiliki beberapa saluran, pilih saluran yang ingin digunakan untuk chat.",
-      "youtubeBlockedHint": "Google mungkin memblokir masuk pada beberapa akun atau sistem. Tutup dan coba lagi, atau periksa pengaturan keamanan Google Anda."
+      "youtubeBlockedHint": "Google mungkin memblokir masuk pada beberapa akun atau sistem. Tutup dan coba lagi, atau periksa pengaturan keamanan Google Anda.",
+      "privacyNotice": "Multistream terhubung langsung ke platform.",
+      "privacyLocalSession": "Data yang menjaga akun Anda tetap masuk hanya tersimpan di komputer ini.",
+      "privacyFolderLink": "Buka folder sesi",
+      "privacyFolderError": "Folder sesi tidak dapat dibuka."
     },
     "help": {
       "title": "Bantuan",

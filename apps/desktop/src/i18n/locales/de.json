@@ -72,7 +72,11 @@
       "disconnectConfirmButton": "Trennen",
       "youtubeConnect": "Mit YouTube verbinden",
       "youtubeWindowHint": "Melde dich im geöffneten Fenster bei Google an. Wenn du mehrere Kanäle hast, wähle den gewünschten für den Chat aus.",
-      "youtubeBlockedHint": "Google kann die Anmeldung bei einigen Konten oder Systemen blockieren. Schließe das Fenster und versuche es erneut oder prüfe deine Google-Sicherheitseinstellungen."
+      "youtubeBlockedHint": "Google kann die Anmeldung bei einigen Konten oder Systemen blockieren. Schließe das Fenster und versuche es erneut oder prüfe deine Google-Sicherheitseinstellungen.",
+      "privacyNotice": "Multistream verbindet sich direkt mit der Plattform.",
+      "privacyLocalSession": "Die Daten, die dich angemeldet halten, bleiben auf diesem Computer.",
+      "privacyFolderLink": "Sitzungsordner öffnen",
+      "privacyFolderError": "Der Sitzungsordner konnte nicht geöffnet werden."
     },
     "backup": {
       "title": "Daten & Backup",

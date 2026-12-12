@@ -72,7 +72,11 @@
       "disconnectConfirmButton": "断开连接",
       "youtubeConnect": "连接 YouTube",
       "youtubeWindowHint": "请在打开的窗口中登录 Google。如果您有多个频道，请选择要用于聊天的频道。",
-      "youtubeBlockedHint": "Google 可能会阻止部分账号或系统的登录。请关闭重试，或检查您的 Google 安全设置。"
+      "youtubeBlockedHint": "Google 可能会阻止部分账号或系统的登录。请关闭重试，或检查您的 Google 安全设置。",
+      "privacyNotice": "Multistream 直接连接平台。",
+      "privacyLocalSession": "用于保持登录的数据只保存在这台电脑上。",
+      "privacyFolderLink": "打开会话文件夹",
+      "privacyFolderError": "无法打开会话文件夹。"
     },
     "backup": {
       "title": "数据与备份",

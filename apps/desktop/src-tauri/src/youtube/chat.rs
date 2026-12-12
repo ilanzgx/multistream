@@ -942,10 +942,10 @@ fn spawn_channel_poller(
                 res = bootstrap_live_chat_http(&http, &video_id, auth.as_ref()) => res,
             };
 
-            if matches!(bootstrap, Err(YouTubeError::AuthExpired)) {
-                if revoke_auth_for_task(&app, generation, Some((&video_id, &identity))).await {
-                    return;
-                }
+            if matches!(bootstrap, Err(YouTubeError::AuthExpired))
+                && revoke_auth_for_task(&app, generation, Some((&video_id, &identity))).await
+            {
+                return;
             }
             let Some(task) = lock_current_task(&state, &video_id, &identity).await else {
                 return;

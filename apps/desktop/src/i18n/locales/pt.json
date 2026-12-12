@@ -72,7 +72,11 @@
       "disconnectConfirmButton": "Desconectar",
       "youtubeConnect": "Conectar com o YouTube",
       "youtubeWindowHint": "Faça login com o Google na janela que foi aberta. Se você tiver mais de um canal, escolha o que deseja usar no chat.",
-      "youtubeBlockedHint": "O Google pode bloquear o login em algumas contas ou sistemas. Feche e tente novamente, ou verifique as configurações de segurança do Google."
+      "youtubeBlockedHint": "O Google pode bloquear o login em algumas contas ou sistemas. Feche e tente novamente, ou verifique as configurações de segurança do Google.",
+      "privacyNotice": "O Multistream se conecta direto à plataforma.",
+      "privacyLocalSession": "Os dados que mantêm sua conta conectada ficam só neste computador.",
+      "privacyFolderLink": "Abrir pasta da sessão",
+      "privacyFolderError": "Não foi possível abrir a pasta da sessão."
     },
     "help": {
       "title": "Ajuda",

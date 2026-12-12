@@ -72,7 +72,11 @@
       "disconnectConfirmButton": "Disconnect",
       "youtubeConnect": "Connect with YouTube",
       "youtubeWindowHint": "Sign in with Google in the window that opened. If you have multiple channels, choose the one you want to chat with.",
-      "youtubeBlockedHint": "Google may block sign-in on some accounts or systems. Close and try again, or check your Google security settings."
+      "youtubeBlockedHint": "Google may block sign-in on some accounts or systems. Close and try again, or check your Google security settings.",
+      "privacyNotice": "Multistream connects directly to the platform.",
+      "privacyLocalSession": "The data that keeps you signed in stays on this computer.",
+      "privacyFolderLink": "Open session folder",
+      "privacyFolderError": "Could not open the session folder."
     },
     "help": {
       "title": "Help",

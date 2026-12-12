@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed } from "vue";
+import { invoke } from "@tauri-apps/api/core";
 import { TabsContent } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import ConfirmDialog from "@/components/dialogs/ConfirmDialog.vue";
@@ -33,6 +34,19 @@ const {
 } = useYoutubeAuth();
 
 const desktop = isTauri();
+const folderStatus = ref<"idle" | "opening" | "error">("idle");
+
+async function openCredentialsFolder() {
+  if (folderStatus.value === "opening") return;
+
+  folderStatus.value = "opening";
+  try {
+    await invoke("open_credentials_folder");
+    folderStatus.value = "idle";
+  } catch {
+    folderStatus.value = "error";
+  }
+}
 
 // All platforms except custom
 const authPlatforms = Object.values(PLATFORMS).filter(
@@ -116,7 +130,7 @@ const handleConnect = (platformId: string) => {
       </div>
 
       <!-- Platforms Cards Grid -->
-      <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 w-full">
+      <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 w-full mb-2!">
         <div
           v-for="platform in authPlatforms"
           :key="platform.id"
@@ -270,7 +284,29 @@ const handleConnect = (platformId: string) => {
         </div>
       </div>
 
-      <!-- Legal & Privacy Disclaimer Card -->
+      <div class="px-0.5 text-xs leading-relaxed text-gray-400">
+        <p>
+          {{ $t("settings.auth.privacyNotice") }}
+          <strong class="font-medium text-gray-300">{{
+            $t("settings.auth.privacyLocalSession")
+          }}</strong
+          >{{ " " }}
+          <button
+            v-if="desktop"
+            type="button"
+            class="cursor-pointer rounded-sm text-left text-gray-300 underline underline-offset-2 transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-400"
+            :aria-disabled="folderStatus === 'opening'"
+            @click="openCredentialsFolder"
+          >
+            {{ $t("settings.auth.privacyFolderLink") }}
+          </button>
+        </p>
+        <p v-if="folderStatus === 'error'" class="mt-1" role="status">
+          {{ $t("settings.auth.privacyFolderError") }}
+        </p>
+      </div>
+
+      <!-- Legal Disclaimer Card -->
       <div
         class="border border-[#2a2d33]/50 bg-[#14161a] p-3 rounded-xl flex items-start gap-2.5 text-xs text-gray-400 leading-relaxed"
       >

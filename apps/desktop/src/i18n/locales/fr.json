@@ -72,7 +72,11 @@
       "disconnectConfirmButton": "Déconnecter",
       "youtubeConnect": "Se connecter à YouTube",
       "youtubeWindowHint": "Connectez-vous avec Google dans la fenêtre ouverte. Si vous avez plusieurs chaînes, choisissez celle que vous souhaitez utiliser dans le chat.",
-      "youtubeBlockedHint": "Google peut bloquer la connexion sur certains comptes ou systèmes. Fermez et réessayez, ou vérifiez vos paramètres de sécurité Google."
+      "youtubeBlockedHint": "Google peut bloquer la connexion sur certains comptes ou systèmes. Fermez et réessayez, ou vérifiez vos paramètres de sécurité Google.",
+      "privacyNotice": "Multistream se connecte directement à la plateforme.",
+      "privacyLocalSession": "Les données qui maintiennent votre session ouverte restent sur cet ordinateur.",
+      "privacyFolderLink": "Ouvrir le dossier de la session",
+      "privacyFolderError": "Impossible d’ouvrir le dossier de la session."
     },
     "help": {
       "title": "Aide",
