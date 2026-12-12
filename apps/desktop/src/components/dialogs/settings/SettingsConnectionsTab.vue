@@ -3,6 +3,7 @@ import { ref, computed } from "vue";
 import { TabsContent } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import ConfirmDialog from "@/components/dialogs/ConfirmDialog.vue";
+import { isTauri } from "@/composables/useUpdater";
 import { PLATFORMS } from "@/config/platforms";
 import { useTwitchAuth } from "@/composables/useTwitchAuth";
 import { useKickAuth } from "@/composables/useKickAuth";
@@ -31,8 +32,12 @@ const {
   logout: youtubeLogout,
 } = useYoutubeAuth();
 
+const desktop = isTauri();
+
 // All platforms except custom
-const authPlatforms = Object.values(PLATFORMS).filter((p) => p.id !== "custom");
+const authPlatforms = Object.values(PLATFORMS).filter(
+  (p) => p.id !== "custom" && (p.id !== "youtube" || desktop)
+);
 
 const showDisconnectConfirm = ref(false);
 const pendingDisconnectPlatform = ref<"twitch" | "kick" | "youtube" | null>(null);

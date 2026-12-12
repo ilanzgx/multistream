@@ -377,7 +377,8 @@
       "subscribeButton": "Subscribe",
       "subscribedSuccess": "Subscribed to channel!",
       "subscribedWaitHint": "Subscribed! Some channels require waiting a few minutes (e.g. 10 min) after subscribing before unlocking chat.",
-      "authStorageWarning": "Signed out of YouTube, but the saved session could not be removed from this device."
+      "authStorageWarning": "Signed out of YouTube, but the saved session could not be removed from this device.",
+      "restrictedHint": "This live chat currently limits who can send messages."
     }
   },
   "confirm": {

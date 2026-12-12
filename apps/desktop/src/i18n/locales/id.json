@@ -377,7 +377,8 @@
       "subscribeButton": "Subscribe",
       "subscribedSuccess": "Berhasil subscribe saluran!",
       "subscribedWaitHint": "Berhasil subscribe! Beberapa saluran mengharuskan menunggu beberapa menit (mis. 10 menit) setelah subscribe sebelum chat terbuka.",
-      "authStorageWarning": "Anda telah keluar dari YouTube, tetapi sesi yang tersimpan tidak dapat dihapus dari perangkat ini."
+      "authStorageWarning": "Anda telah keluar dari YouTube, tetapi sesi yang tersimpan tidak dapat dihapus dari perangkat ini.",
+      "restrictedHint": "Chat live ini untuk sementara membatasi siapa yang dapat mengirim pesan."
     }
   },
   "confirm": {

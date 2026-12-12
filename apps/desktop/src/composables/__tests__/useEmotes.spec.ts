@@ -29,6 +29,28 @@ describe("useEmotes", () => {
     vi.clearAllMocks();
   });
 
+  it("keeps balanced URL parentheses and leaves sentence punctuation as text", () => {
+    // Arrange
+    const input = "(https://example.com/Foo_(bar)). https://example.com/abc?";
+    const { parseYouTubeRuns } = useEmotes();
+
+    // Act
+    const tokens = parseYouTubeRuns([{ type: "text", content: input }]);
+
+    // Assert
+    expect(tokens).toEqual([
+      { type: "text", content: "(" },
+      {
+        type: "link",
+        content: "https://example.com/Foo_(bar)",
+        url: "https://example.com/Foo_(bar)",
+      },
+      { type: "text", content: "). " },
+      { type: "link", content: "https://example.com/abc", url: "https://example.com/abc" },
+      { type: "text", content: "?" },
+    ]);
+  });
+
   it("should parse pure text message correctly", () => {
     // Arrange
     const text = "Hello world this is a test";

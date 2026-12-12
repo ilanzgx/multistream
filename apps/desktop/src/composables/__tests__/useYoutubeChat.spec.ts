@@ -16,9 +16,12 @@ vi.mock("@tauri-apps/api/event", () => ({
   listen: vi.fn(),
 }));
 
+const reconnect = vi.hoisted(() => ({ callback: undefined as (() => Promise<void>) | undefined }));
 vi.mock("../useNetworkStatus", () => ({
   useNetworkStatus: () => ({
-    onReconnect: vi.fn(),
+    onReconnect: (callback: () => Promise<void>) => {
+      reconnect.callback = callback;
+    },
   }),
 }));
 
@@ -42,6 +45,72 @@ describe("useYoutubeChat composable", () => {
     __test_resetYoutubeChatState();
     vi.useRealTimers();
   });
+
+  it("keeps the subscription after a failed IPC and drops it when the chat closes", async () => {
+    // Arrange
+    const channel = "AbCdEf12345";
+    const chat = useYoutubeChat(channel);
+    vi.mocked(invoke).mockRejectedValueOnce(new Error("IPC unavailable"));
+
+    // Act
+    await chat.joinChannel();
+    await reconnect.callback?.();
+    await chat.leaveChannel();
+    await reconnect.callback?.();
+
+    // Assert
+    expect(vi.mocked(invoke).mock.calls).toEqual([
+      ["youtube_set_channels", { channels: [channel] }],
+      ["youtube_set_channels", { channels: [channel] }],
+      ["youtube_set_channels", { channels: [] }],
+    ]);
+  });
+
+  it.each([1, 2])(
+    "reconciles only a unique echo already flushed before the receipt (%s candidates)",
+    async (count) => {
+      // Arrange
+      const channel = "AbCdEf12345";
+      const chat = useYoutubeChat(channel);
+      await chat.joinChannel();
+      const pending: YouTubeChatMessage = {
+        id: "pending",
+        channel,
+        username: "handle",
+        display_name: "handle",
+        message: "Olá!",
+        timestamp_ms: 1000,
+        badges: [],
+        isPending: true,
+      };
+      chat.addLocalMessage(pending);
+      let resolveReceipt!: (receipt: { message: null; channelName: string }) => void;
+      vi.mocked(invoke).mockReturnValueOnce(
+        new Promise((resolve) => {
+          resolveReceipt = resolve;
+        })
+      );
+
+      // Act
+      const sending = chat.sendMessage(pending.id, pending.message);
+      for (let i = 0; i < count; i++) {
+        listeners.get("youtube-chat-message")?.({
+          payload: { ...pending, id: `official-${i}`, username: "Nome do Canal", isPending: false },
+        });
+      }
+      await vi.advanceTimersByTimeAsync(50);
+      resolveReceipt({ message: null, channelName: "Nome do Canal" });
+      await sending;
+
+      // Assert
+      expect(chat.channelMessagesMap.value[channel]?.map(({ id }) => id)).toEqual(
+        count === 1 ? ["official-0"] : ["official-1", "official-0", "pending"]
+      );
+      expect(chat.channelMessagesMap.value[channel]?.some(({ isPending }) => isPending)).toBe(
+        false
+      );
+    }
+  );
 
   it("should preserve exact videoId case when joining and leaving a channel", async () => {
     // Arrange
@@ -140,6 +209,7 @@ describe("useYoutubeChat composable", () => {
         message: "Olá!",
         timestamp_ms: 1000,
         badges: ["moderator"],
+        platform: "youtube",
       };
       chat.addLocalMessage({ ...confirmed, id: "pending", isPending: true, badges: [] });
       vi.mocked(invoke).mockResolvedValueOnce({ message: confirmed, channelName: "Canal" });
@@ -188,7 +258,13 @@ describe("useYoutubeChat composable", () => {
       };
       chat.addLocalMessage(pending);
       vi.mocked(invoke).mockResolvedValueOnce({ message: null, channelName: "Nome do Canal" });
-      const echo = { ...pending, id: "server-id", username: "Nome do Canal", isPending: false };
+      const echo = {
+        ...pending,
+        id: "server-id",
+        username: "Nome do Canal",
+        isPending: false,
+        platform: "youtube" as const,
+      };
 
       // Act
       const sending = chat.sendMessage(pending.id, pending.message);

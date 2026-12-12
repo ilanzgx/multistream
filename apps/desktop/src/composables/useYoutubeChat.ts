@@ -199,8 +199,11 @@ async function registerListeners() {
   );
 
   unlistenMessage = await listen<YouTubeChatMessage>("youtube-chat-message", (event) => {
-    const msg = event.payload;
-    msg.platform = "youtube";
+    const msg = {
+      ...event.payload,
+      channel: event.payload.channel.trim(),
+      platform: "youtube" as const,
+    };
     pendingMessages.push(msg);
 
     if (!flushTimer) {
@@ -314,7 +317,6 @@ export function useYoutubeChat(videoId: string) {
       activeYoutubeChannels.add(cleanVideoId);
       await updateSubscriptions();
     } catch (e) {
-      if (generation === joinGeneration) activeYoutubeChannels.delete(cleanVideoId);
       console.error("Failed to join YouTube chat for", cleanVideoId, e);
     } finally {
       if (generation === joinGeneration) isJoining.value = false;
@@ -340,6 +342,8 @@ export function useYoutubeChat(videoId: string) {
   }
 
   async function sendMessage(pendingId: string, text: string) {
+    flushPendingYoutubeMessages();
+    const previousIds = new Set(channelMessagesMap.value[cleanVideoId]?.map(({ id }) => id));
     const receipt = await invoke<YouTubeSendReceipt | null>("youtube_send_message", {
       videoId: cleanVideoId,
       message: text,
@@ -359,12 +363,32 @@ export function useYoutubeChat(videoId: string) {
         updated[index] = confirmed;
       }
     } else {
-      updated[index] = {
-        ...pending,
-        display_name: receipt?.channelName || pending.display_name,
-        isPending: false,
-        awaitingEcho: true,
-      };
+      const normalize = (name: string) => name.trim().replace(/^@/, "").toLowerCase();
+      const authors = new Set(
+        [receipt?.channelName, pending.username, pending.display_name]
+          .filter(Boolean)
+          .map((name) => normalize(name ?? ""))
+      );
+      const candidates = [...existing, ...pendingMessages].filter(
+        (message) =>
+          !message.isPending &&
+          !message.awaitingEcho &&
+          !previousIds.has(message.id) &&
+          message.channel === cleanVideoId &&
+          message.message === text &&
+          [message.username, message.display_name].some((name) => authors.has(normalize(name)))
+      );
+      const matchingIds = new Set(candidates.map(({ id }) => id));
+      if (matchingIds.size === 1) {
+        updated.splice(index, 1);
+      } else {
+        updated[index] = {
+          ...pending,
+          display_name: receipt?.channelName || pending.display_name,
+          isPending: false,
+          awaitingEcho: matchingIds.size === 0,
+        };
+      }
     }
     channelMessagesMap.value = { ...channelMessagesMap.value, [cleanVideoId]: updated };
     flushPendingYoutubeMessages();

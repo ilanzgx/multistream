@@ -377,7 +377,8 @@
       "subscribeButton": "Abone ol",
       "subscribedSuccess": "Kanala abone olundu!",
       "subscribedWaitHint": "Abone olundu! Bazı kanallar sohbeti açmak için abone olduktan sonra birkaç dakika (ör. 10 dk) beklemenizi ister.",
-      "authStorageWarning": "YouTube oturumunuz kapatıldı ancak kayıtlı oturum bu cihazdan kaldırılamadı."
+      "authStorageWarning": "YouTube oturumunuz kapatıldı ancak kayıtlı oturum bu cihazdan kaldırılamadı.",
+      "restrictedHint": "Bu canlı sohbette şu anda yalnızca belirli kişiler mesaj gönderebilir."
     }
   },
   "confirm": {

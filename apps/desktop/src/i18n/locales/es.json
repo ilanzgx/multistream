@@ -377,7 +377,8 @@
       "subscribeButton": "Suscribirse",
       "subscribedSuccess": "¡Suscrito al canal!",
       "subscribedWaitHint": "¡Suscrito! Algunos canales requieren esperar unos minutos (ej. 10 min) tras suscribirse para habilitar el chat.",
-      "authStorageWarning": "Has cerrado sesión en YouTube, pero no se pudo eliminar la sesión guardada en este dispositivo."
+      "authStorageWarning": "Has cerrado sesión en YouTube, pero no se pudo eliminar la sesión guardada en este dispositivo.",
+      "restrictedHint": "Este chat en directo limita quién puede enviar mensajes en este momento."
     }
   },
   "confirm": {

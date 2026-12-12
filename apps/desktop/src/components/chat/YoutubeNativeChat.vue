@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { ref, computed, onMounted, onUnmounted, nextTick } from "vue";
+import { ref, computed, onMounted, onUnmounted, nextTick, watch } from "vue";
 import { Send, WifiOff, RefreshCw, ArrowDown, MessageSquareOff, Lock } from "@lucide/vue";
 import { useYoutubeChat } from "@/composables/useYoutubeChat";
 import { useYoutubeAuth } from "@/composables/useYoutubeAuth";
@@ -18,6 +18,7 @@ import { useNetworkStatus } from "@/composables/useNetworkStatus";
 const MAX_YOUTUBE_MESSAGE_LENGTH = 200;
 
 const props = defineProps<{ channel: string }>();
+const videoId = props.channel.trim();
 
 const {
   channelMessagesMap,
@@ -32,7 +33,7 @@ const {
   addLocalMessage,
   sendMessage,
   pruneExpiredTickerItems,
-} = useYoutubeChat(props.channel);
+} = useYoutubeChat(videoId);
 
 const isSubscribing = ref(false);
 const hasSubscribedJustNow = ref(false);
@@ -52,26 +53,38 @@ const restrictionHint = computed(() => {
   const mode = restriction.value?.mode;
   if (mode === "subscribers_only") return t("chat.youtube.subscribersOnlyHint");
   if (mode === "members_only") return t("chat.youtube.membersOnlyHint");
-  return t("chat.youtube.subscribersOnlyHint");
+  return t("chat.youtube.restrictedHint");
 });
 
 async function handleSubscribe() {
-  if (isSubscribing.value || hasSubscribedJustNow.value) return;
+  if (!authenticated.value || !isOnline.value || isSubscribing.value || hasSubscribedJustNow.value)
+    return;
+  const subscriptionRevision = revision.value;
   isSubscribing.value = true;
   try {
-    await invoke("youtube_subscribe_channel", { videoId: props.channel });
+    await invoke("youtube_subscribe_channel", { videoId });
+    if (revision.value !== subscriptionRevision) return;
     hasSubscribedJustNow.value = true;
     toast.success(t("chat.youtube.subscribedSuccess"), { position: "bottom-right" });
   } catch (error) {
+    if (revision.value !== subscriptionRevision) return;
     console.error("Failed to subscribe to YouTube channel", error);
     toast.error(typeof error === "string" ? error : t("chat.sendError"), {
       position: "bottom-right",
     });
   } finally {
-    isSubscribing.value = false;
+    if (revision.value === subscriptionRevision) isSubscribing.value = false;
   }
 }
-const { username, authenticated, loading: authLoading } = useYoutubeAuth();
+const { username, authenticated, revision, loading: authLoading } = useYoutubeAuth();
+watch(
+  revision,
+  () => {
+    isSubscribing.value = false;
+    hasSubscribedJustNow.value = false;
+  },
+  { flush: "sync" }
+);
 const { t } = useI18n();
 const { isOnline } = useNetworkStatus();
 
@@ -79,14 +92,25 @@ function openAuthModal() {
   window.dispatchEvent(new CustomEvent("multistream-show-dialog", { detail: "youtube-auth" }));
 }
 
-const channelMessages = computed(() => channelMessagesMap.value[props.channel] || []);
+const channelMessages = computed(() => channelMessagesMap.value[videoId] || []);
 
 const newMessage = ref("");
 const isSending = ref(false);
 const inputRef = ref<InstanceType<typeof ChatRichInput> | null>(null);
 
-const charCount = computed(() => newMessage.value.length);
+const draft = computed(() => newMessage.value.trim());
+const charCount = computed(() => Array.from(draft.value).length);
 const isOverLimit = computed(() => charCount.value > MAX_YOUTUBE_MESSAGE_LENGTH);
+
+const canType = computed(
+  () =>
+    authenticated.value &&
+    isOnline.value &&
+    connectionState.value === "connected" &&
+    !restriction.value?.restricted &&
+    !isSending.value
+);
+const canSend = computed(() => canType.value && Boolean(draft.value) && !isOverLimit.value);
 
 function handleMention(targetUsername: string) {
   const tag = `@${targetUsername} `;
@@ -121,15 +145,15 @@ function scrollToBottom() {
 }
 
 async function handleSend() {
-  const text = newMessage.value.trim();
-  if (!text || isSending.value || isOverLimit.value) return;
+  if (!canSend.value) return;
+  const text = draft.value;
 
   const sender = username.value || t("chat.you");
   const pendingId = `local-yt-${Date.now()}`;
 
   addLocalMessage({
     id: pendingId,
-    channel: props.channel,
+    channel: videoId,
     username: sender,
     display_name: sender,
     message: text,
@@ -303,7 +327,7 @@ onUnmounted(() => {
             v-model="newMessage"
             :emotes="channelEmotes"
             :placeholder="!isOnline ? t('network.offline') : t('chat.sendPlaceholder')"
-            :disabled="!isOnline || connectionState !== 'connected' || isSending"
+            :disabled="!canType"
             class="focus:ring-[#FF0000]"
             @submit="handleSend"
           />
@@ -312,13 +336,7 @@ onUnmounted(() => {
             size="icon"
             :aria-label="t('chat.sendPlaceholder')"
             class="shrink-0 h-9.5 w-9.5 bg-[#FF0000] hover:bg-[#e60000] text-white disabled:opacity-50"
-            :disabled="
-              !isOnline ||
-              !newMessage.trim() ||
-              isOverLimit ||
-              connectionState !== 'connected' ||
-              isSending
-            "
+            :disabled="!canSend"
           >
             <Send class="w-4 h-4" aria-hidden="true" />
           </Button>

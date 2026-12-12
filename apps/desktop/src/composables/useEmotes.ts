@@ -512,18 +512,16 @@ const _useEmotes = () => {
         let url = match[0];
         const start = match.index;
 
-        const trailingPunctuationMatch = url.match(TRAILING_PUNCTUATION_REGEX);
-        if (trailingPunctuationMatch) {
-          let punct = trailingPunctuationMatch[0];
-          if (punct.includes(")") && url.includes("(")) {
-            punct = punct.replace(/\)+$/, "");
-          }
-          const trailingLen = punct.length;
-          if (trailingLen > 0) {
-            url = url.substring(0, url.length - trailingLen);
-            URL_REGEX.lastIndex -= trailingLen;
-          }
+        let balance = 0;
+        for (const character of url) {
+          if (character === "(") balance++;
+          if (character === ")") balance--;
         }
+        while (/[.,;:!?]$/.test(url) || (balance < 0 && url.endsWith(")"))) {
+          if (url.endsWith(")")) balance++;
+          url = url.slice(0, -1);
+        }
+        URL_REGEX.lastIndex = start + url.length;
 
         if (start > lastIndex) {
           finalTokens.push({ type: "text", content: content.substring(lastIndex, start) });
