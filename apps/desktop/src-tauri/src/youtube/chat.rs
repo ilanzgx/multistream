@@ -848,6 +848,15 @@ async fn bootstrap_live_chat_http(
         return Err(YouTubeError::AuthExpired);
     }
     let html = response.error_for_status()?.text().await?;
+    if auth.is_none()
+        && extract_yt_initial_player_response(&html).is_some_and(|p| {
+            p.pointer("/playabilityStatus/status")
+                .and_then(Value::as_str)
+                == Some("LOGIN_REQUIRED")
+        })
+    {
+        return Err(YouTubeError::LoginRequired);
+    }
     extract_live_chat_bootstrap(&html)
         .ok_or_else(|| YouTubeError::Chat("Failed to initialize YouTube live chat".to_owned()))
 }
@@ -873,6 +882,7 @@ pub async fn update_youtube_subscriptions(app: &AppHandle, channels: Vec<String>
             let _ = tx.shutdown.send(());
         }
         state.send_contexts.lock().await.remove(&id);
+        state.pending_subscriptions.lock().await.remove(&id);
     }
 
     for video_id in desired {
@@ -891,6 +901,7 @@ pub async fn resubscribe_all_channels(app: &AppHandle) {
     let state = app.state::<YouTubeState>();
     let mut tasks = state.chat_tasks.lock().await;
     state.send_contexts.lock().await.clear();
+    state.pending_subscriptions.lock().await.clear();
     for (video_id, task) in tasks.iter_mut() {
         let old = std::mem::replace(task, start_poller(app, video_id.clone()));
         let _ = old.shutdown.send(());
@@ -914,6 +925,76 @@ async fn lock_current_task<'a>(
         .get(video_id)
         .is_some_and(|task| Arc::ptr_eq(&task.identity, identity))
         .then_some(tasks)
+}
+
+async fn poll(
+    http: &reqwest::Client,
+    bootstrap: &BootstrapResult,
+    continuation: &str,
+    auth_now: Option<&YouTubeAuthInfo>,
+) -> Result<(Value, reqwest::header::HeaderMap), YouTubeError> {
+    let req = poll_request(http, bootstrap, continuation, auth_now);
+    read_authenticated_json(READ.send(req, true).await?).await
+}
+
+fn poll_request(
+    http: &reqwest::Client,
+    bootstrap: &BootstrapResult,
+    continuation: &str,
+    auth_now: Option<&YouTubeAuthInfo>,
+) -> reqwest::RequestBuilder {
+    let url = format!(
+        "{YOUTUBE_ORIGIN}/youtubei/v1/live_chat/get_live_chat?key={}",
+        bootstrap.context.api_key
+    );
+    let mut client_obj = json!({
+        "clientName": "WEB",
+        "clientVersion": bootstrap.context.client_version,
+        "hl": "en",
+        "gl": "US"
+    });
+    if let Some(vd) = bootstrap
+        .context
+        .visitor_data
+        .as_deref()
+        .filter(|s| !s.is_empty())
+    {
+        client_obj["visitorData"] = json!(vd);
+    }
+    let body = json!({
+        "context": { "client": client_obj },
+        "continuation": continuation
+    });
+
+    let mut req = http
+        .post(&url)
+        .header("X-YouTube-Client-Name", "1")
+        .header(
+            "X-YouTube-Client-Version",
+            &bootstrap.context.client_version,
+        )
+        .json(&body);
+
+    if let Some(auth_info) = auth_now {
+        req = apply_auth_headers(req, auth_info);
+    }
+
+    req
+}
+
+async fn account_panel(
+    http: &reqwest::Client,
+    id: &str,
+    auth: &YouTubeAuthInfo,
+) -> Result<(YouTubeLiveChatContext, Value, reqwest::header::HeaderMap), YouTubeError> {
+    let bootstrap = bootstrap_live_chat_http(http, id, Some(auth)).await?;
+    let token = bootstrap
+        .continuation
+        .as_deref()
+        .ok_or_else(|| YouTubeError::Chat("Missing chat continuation".into()))?;
+    tokio::time::sleep(Duration::from_millis(bootstrap.initial_delay)).await;
+    let (data, headers) = poll(http, &bootstrap, token, Some(auth)).await?;
+    Ok((bootstrap.context, data, headers))
 }
 
 fn spawn_channel_poller(
@@ -943,12 +1024,22 @@ fn spawn_channel_poller(
                 (guard.clone(), state.auth_generation())
             };
 
-            let bootstrap = tokio::select! {
+            let public = tokio::select! {
                 _ = &mut shutdown_rx => return,
-                res = async { READ.wait().await; bootstrap_live_chat_http(&http, &video_id, auth.as_ref()).await } => res,
+                res = async { READ.wait().await; bootstrap_live_chat_http(&http, &video_id, None).await } => res,
+            };
+            let private = matches!(public, Err(YouTubeError::LoginRequired)) && auth.is_some();
+            let bootstrap = if private {
+                tokio::select! {
+                    _ = &mut shutdown_rx => return,
+                    res = bootstrap_live_chat_http(&http, &video_id, auth.as_ref()) => res,
+                }
+            } else {
+                public
             };
 
-            if matches!(bootstrap, Err(YouTubeError::AuthExpired))
+            if private
+                && matches!(bootstrap, Err(YouTubeError::AuthExpired))
                 && revoke_auth_for_task(&app, generation, Some((&video_id, &identity))).await
             {
                 return;
@@ -975,7 +1066,7 @@ fn spawn_channel_poller(
                 return;
             }
 
-            {
+            if private {
                 let state = app.state::<YouTubeState>();
                 state
                     .send_contexts
@@ -984,7 +1075,7 @@ fn spawn_channel_poller(
                     .insert(video_id.clone(), bootstrap.context.clone());
             }
 
-            let Some(mut continuation) = bootstrap.continuation else {
+            let Some(mut continuation) = bootstrap.continuation.clone() else {
                 emit_connection_state(&app, &video_id, "reconnecting");
                 drop(task);
                 tokio::select! {
@@ -997,11 +1088,15 @@ fn spawn_channel_poller(
 
             emit_connection_state(&app, &video_id, "connected");
             drop(task);
+            let mut is_first_poll = true;
+            let mut previous_public_panel = None;
+            let mut panel_retry = None;
+            let mut panel_failures = 0;
+
             tokio::select! {
                 _ = &mut shutdown_rx => return,
                 _ = tokio::time::sleep(Duration::from_millis(bootstrap.initial_delay)) => {}
             }
-            let mut is_first_poll = true;
             let mut emotes_emitted = false;
 
             loop {
@@ -1011,58 +1106,84 @@ fn spawn_channel_poller(
                     (guard.clone(), state.auth_generation())
                 };
 
-                let url = format!(
-                    "{YOUTUBE_ORIGIN}/youtubei/v1/live_chat/get_live_chat?key={}",
-                    bootstrap.context.api_key
-                );
-                let mut client_obj = json!({
-                    "clientName": "WEB",
-                    "clientVersion": bootstrap.context.client_version,
-                    "hl": "en",
-                    "gl": "US"
-                });
-                if let Some(vd) = bootstrap
-                    .context
-                    .visitor_data
-                    .as_deref()
-                    .filter(|s| !s.is_empty())
-                {
-                    client_obj["visitorData"] = json!(vd);
-                }
-                let body = json!({
-                    "context": { "client": client_obj },
-                    "continuation": continuation
-                });
-
-                let mut req = http
-                    .post(&url)
-                    .header("X-YouTube-Client-Name", "1")
-                    .header(
-                        "X-YouTube-Client-Version",
-                        &bootstrap.context.client_version,
-                    )
-                    .json(&body);
-
-                if let Some(auth_info) = auth_now.as_ref() {
-                    req = apply_auth_headers(req, auth_info);
-                }
-
                 let response = tokio::select! {
                     biased;
                     _ = &mut shutdown_rx => return,
-                    result = async {
-                        let response = READ.send(req, true).await?;
-                        read_authenticated_json(response).await
-                    } => result,
+                    result = poll(&http,&bootstrap,&continuation,auth_now.as_ref().filter(|_|private)) => result,
                 };
-                if matches!(response, Err(YouTubeError::AuthExpired)) && auth_now.is_some() {
+                if private
+                    && matches!(response, Err(YouTubeError::AuthExpired))
+                    && auth_now.is_some()
+                {
                     if revoke_auth_for_task(&app, generation, Some((&video_id, &identity))).await {
                         return;
                     }
                     // A request using older cookies cannot decide the current session's state.
                     break;
                 }
-                if let (Some(_), Ok((_, headers))) = (&auth_now, &response) {
+                let public_panel = response
+                    .as_ref()
+                    .ok()
+                    .and_then(|(data, _)| extract_chat_restriction(&video_id, data));
+                let mut panel = None;
+                if let (false, Some(account), Ok(_)) = (private, auth_now.as_ref(), &response) {
+                    if is_first_poll
+                        || panel_retry.is_some_and(|deadline| std::time::Instant::now() >= deadline)
+                        || (public_panel.is_some() && public_panel != previous_public_panel)
+                    {
+                        let result = tokio::select! {
+                            _=&mut shutdown_rx=>return,
+                            result=account_panel(&http,&video_id,account)=>result,
+                        };
+                        match result {
+                            Ok((ctx, data, headers)) => {
+                                apply_cookie_rotation(
+                                    &state,
+                                    generation,
+                                    &headers,
+                                    Some((&video_id, &identity)),
+                                    store_auth,
+                                )
+                                .await;
+                                panel_retry = None;
+                                panel_failures = 0;
+                                // Subscription age can unlock sending without changing the public panel.
+                                let mut pending = state.pending_subscriptions.lock().await;
+                                if pending
+                                    .get(&video_id)
+                                    .is_some_and(|since| since.elapsed() < Duration::from_secs(300))
+                                    && extract_chat_restriction(&video_id, &data).is_some_and(|r| {
+                                        r.mode.as_deref() == Some("subscribers_only")
+                                    })
+                                {
+                                    panel_retry =
+                                        Some(std::time::Instant::now() + Duration::from_secs(60));
+                                } else {
+                                    pending.remove(&video_id);
+                                }
+                                panel = Some((ctx, data));
+                            }
+                            Err(YouTubeError::AuthExpired) => {
+                                if revoke_auth_for_task(
+                                    &app,
+                                    generation,
+                                    Some((&video_id, &identity)),
+                                )
+                                .await
+                                {
+                                    return;
+                                }
+                            }
+                            Err(_) => {
+                                panel_failures += 1;
+                                panel_retry = (panel_failures <= 2)
+                                    .then(|| std::time::Instant::now() + Duration::from_secs(30));
+                            }
+                        }
+                        previous_public_panel = public_panel;
+                    }
+                }
+                if let (true, Ok((_, headers))) = (private, &response) {
                     if headers.contains_key(reqwest::header::SET_COOKIE) {
                         apply_cookie_rotation(
                             &state,
@@ -1086,41 +1207,52 @@ fn spawn_channel_poller(
                     }
                 };
 
-                if let Some(params) = extract_send_params(&data) {
-                    let state = app.state::<YouTubeState>();
-                    let mut contexts = state.send_contexts.lock().await;
-                    if let Some(ctx) = contexts.get_mut(&video_id) {
-                        ctx.send_params = Some(params);
-                    }
+                if let Some((ctx, _)) = &panel {
+                    state
+                        .send_contexts
+                        .lock()
+                        .await
+                        .insert(video_id.clone(), ctx.clone());
+                    emotes_emitted = false;
                 }
-
-                if let Some(restriction) = extract_chat_restriction(&video_id, &data) {
-                    if last_restriction.as_ref() != Some(&restriction) {
-                        let _ = app.emit("youtube-chat-restriction", &restriction);
-                        last_restriction = Some(restriction);
-                    }
-                }
-
-                if !emotes_emitted {
-                    let emotes = extract_youtube_emotes(&data);
-                    if !emotes.is_empty() {
-                        emotes_emitted = true;
+                let personalized = panel.as_ref().map(|(_, value)| value);
+                let metadata = personalized.unwrap_or(&data);
+                if private || personalized.is_some() || auth_now.is_none() {
+                    if let Some(params) = extract_send_params(metadata) {
                         let state = app.state::<YouTubeState>();
-                        if let Some(ctx) = state.send_contexts.lock().await.get_mut(&video_id) {
-                            for e in &emotes {
-                                ctx.emote_ids.insert(e.code.clone(), e.emoji_id.clone());
-                            }
+                        let mut contexts = state.send_contexts.lock().await;
+                        if let Some(ctx) = contexts.get_mut(&video_id) {
+                            ctx.send_params = Some(params);
                         }
-                        let _ = app.emit(
-                            "youtube-emotes",
-                            YouTubeEmotesEvent {
-                                channel: video_id.clone(),
-                                emotes,
-                            },
-                        );
+                    }
+
+                    if let Some(restriction) = extract_chat_restriction(&video_id, metadata) {
+                        if last_restriction.as_ref() != Some(&restriction) {
+                            let _ = app.emit("youtube-chat-restriction", &restriction);
+                            last_restriction = Some(restriction);
+                        }
+                    }
+
+                    if !emotes_emitted {
+                        let emotes = extract_youtube_emotes(metadata);
+                        if !emotes.is_empty() {
+                            emotes_emitted = true;
+                            let state = app.state::<YouTubeState>();
+                            if let Some(ctx) = state.send_contexts.lock().await.get_mut(&video_id) {
+                                for e in &emotes {
+                                    ctx.emote_ids.insert(e.code.clone(), e.emoji_id.clone());
+                                }
+                            }
+                            let _ = app.emit(
+                                "youtube-emotes",
+                                YouTubeEmotesEvent {
+                                    channel: video_id.clone(),
+                                    emotes,
+                                },
+                            );
+                        }
                     }
                 }
-
                 for ticker in parse_ticker_actions(&video_id, &data) {
                     if seen_ticker_ids.insert(ticker.id.clone()) {
                         let _ = app.emit("youtube-ticker-item", &ticker);
@@ -1418,6 +1550,17 @@ pub async fn subscribe_to_channel(app: &AppHandle, video_id: &str) -> Result<(),
         return Err(YouTubeError::Chat(err_msg.to_owned()));
     }
 
+    let mut tasks = state.chat_tasks.lock().await;
+    if let Some(task) = tasks.get_mut(video_id) {
+        state.send_contexts.lock().await.remove(video_id);
+        state
+            .pending_subscriptions
+            .lock()
+            .await
+            .insert(video_id.to_owned(), std::time::Instant::now());
+        let old = std::mem::replace(task, start_poller(app, video_id.to_owned()));
+        let _ = old.shutdown.send(());
+    }
     Ok(())
 }
 
@@ -1514,6 +1657,35 @@ async fn revoke_auth_for_task(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn public_continuations_do_not_send_account_headers() {
+        // Arrange
+        let http = build_innertube_http_client().unwrap();
+        let html = r#"<script>ytcfg.set({"INNERTUBE_API_KEY":"test"});</script><script>var ytInitialData = {"liveChatRenderer":{}};</script>"#;
+        let bootstrap = extract_live_chat_bootstrap(html).unwrap();
+        let account: YouTubeAuthInfo = serde_json::from_value(
+            json!({"username":"test","cookies":{"SID":"test","SAPISID":"test"},"page_id":"test"}),
+        )
+        .unwrap();
+        // Act
+        let public = poll_request(&http, &bootstrap, "public", None)
+            .build()
+            .unwrap();
+        let private = poll_request(&http, &bootstrap, "private", Some(&account))
+            .build()
+            .unwrap();
+        // Assert
+        for name in [
+            "cookie",
+            "authorization",
+            "x-goog-authuser",
+            "x-goog-pageid",
+        ] {
+            assert!(!public.headers().contains_key(name));
+            assert!(private.headers().contains_key(name));
+        }
+    }
 
     #[test]
     fn respects_long_poll_windows_and_initial_delay() {
