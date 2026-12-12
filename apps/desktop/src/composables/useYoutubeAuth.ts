@@ -27,7 +27,9 @@ const _useYoutubeAuth = () => {
   const revision = ref(0);
   const listeners: UnlistenFn[] = [];
   let disposed = false;
-  let activeAttempt: { id: number; dispatched: boolean } | undefined;
+  type LoginAttempt = { id: number; request?: Promise<boolean> };
+  let activeAttempt: LoginAttempt | undefined;
+  let closingLogin: Promise<boolean | undefined> | undefined;
   let initPromise: Promise<void> | undefined;
 
   function applyState(state: YouTubeAuthState) {
@@ -88,15 +90,17 @@ const _useYoutubeAuth = () => {
 
   async function startLogin() {
     if (!isTauri() || disposed || activeAttempt) return;
-    const attempt = { id: ++nextAttemptId, dispatched: false };
+    const attempt: LoginAttempt = { id: ++nextAttemptId };
     activeAttempt = attempt;
     loading.value = true;
     loginFailed.value = false;
     try {
       await ensureInit();
+      if (closingLogin) await closingLogin;
       if (activeAttempt !== attempt || disposed || authenticated.value) return;
-      attempt.dispatched = true;
-      return await invoke<boolean>("youtube_login", { attemptId: attempt.id });
+      attempt.request = invoke<boolean>("youtube_login", { attemptId: attempt.id });
+      const completed = await attempt.request;
+      if (activeAttempt === attempt && !disposed) return completed;
     } catch (error) {
       if (activeAttempt !== attempt || disposed) return;
       console.error("Failed to start YouTube auth flow:", error);
@@ -122,11 +126,10 @@ const _useYoutubeAuth = () => {
   async function cancelLogin() {
     const attempt = activeAttempt;
     if (!attempt) return;
-    if (!attempt.dispatched) {
-      activeAttempt = undefined;
-      loading.value = false;
-      return;
-    }
+    activeAttempt = undefined;
+    loading.value = false;
+    if (!attempt.request) return;
+    closingLogin = attempt.request.catch(() => undefined);
     try {
       await invoke("youtube_cancel_login", { attemptId: attempt.id });
     } catch (error) {

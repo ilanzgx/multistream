@@ -674,15 +674,26 @@ mod tests {
         let unavailable = validate_stored_auth_at(&http, &mut auth, &origin).await;
         let recovered = validate_stored_auth_at(&http, &mut auth, &origin).await;
         let expired = validate_stored_auth_at(&http, &mut auth, &origin).await;
+        let mut current = None;
+        let clear = || remove_auth_file(&path).unwrap();
+        let was_unavailable = matches!(unavailable, Err(YouTubeError::Http(_)));
+        let retry =
+            !super::super::commands::apply_restore(&mut current, auth.clone(), unavailable, clear);
+        let preserved = std::fs::read(&path).unwrap();
+        let was_expired = matches!(expired, Err(YouTubeError::AuthExpired));
+        let revoked = super::super::commands::apply_restore(&mut current, auth, expired, clear);
 
         // Assert
         assert!(matches!(lost_network, Err(YouTubeError::Http(_))));
-        for result in [permission_denied, rate_limited, unavailable] {
+        for result in [permission_denied, rate_limited] {
             assert!(matches!(result, Err(YouTubeError::Http(_))));
         }
         assert!(matches!(recovered, Ok(false)));
-        assert!(matches!(expired, Err(YouTubeError::AuthExpired)));
-        assert_eq!(std::fs::read(&path).unwrap(), saved);
+        assert!(was_unavailable && retry);
+        assert_eq!(preserved, saved);
+        assert!(was_expired && revoked);
+        assert!(current.is_none());
+        assert!(!path.exists());
         server.await.unwrap();
     }
 

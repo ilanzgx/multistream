@@ -1052,6 +1052,18 @@ fn spawn_channel_poller(
                     // A request using older cookies cannot decide the current session's state.
                     break;
                 }
+                if let (Some(_), Ok((_, headers))) = (&auth_now, &response) {
+                    if headers.contains_key(reqwest::header::SET_COOKIE) {
+                        apply_cookie_rotation(
+                            &state,
+                            generation,
+                            headers,
+                            Some((&video_id, &identity)),
+                            store_auth,
+                        )
+                        .await;
+                    }
+                }
                 let Some(task) = lock_current_task(&state, &video_id, &identity).await else {
                     return;
                 };
@@ -1411,17 +1423,35 @@ async fn read_chat_response(
         result => result?,
     };
     let state = app.state::<YouTubeState>();
-    if let Some(mut current) = state.lock_current_auth(generation).await {
-        if let Some(auth) = current.as_mut() {
-            if merge_set_cookie_headers(&mut auth.cookies, &headers) {
-                if let Err(error) = store_auth(auth) {
-                    log::warn!("[YouTubeAuth] Could not save rotated credentials: {error}");
-                }
-                state.advance_auth_generation();
-            }
-        }
-    }
+    apply_cookie_rotation(&state, generation, &headers, None, store_auth).await;
     Ok(data)
+}
+
+async fn apply_cookie_rotation(
+    state: &YouTubeState,
+    generation: u64,
+    headers: &reqwest::header::HeaderMap,
+    task: Option<(&str, &Arc<()>)>,
+    persist: impl FnOnce(&YouTubeAuthInfo) -> Result<(), YouTubeError>,
+) {
+    let Some(mut current) = state.lock_current_auth(generation).await else {
+        return;
+    };
+    let Some(auth) = current.as_mut() else { return };
+    let _task = if let Some((video_id, identity)) = task {
+        let Some(guard) = lock_current_task(state, video_id, identity).await else {
+            return;
+        };
+        Some(guard)
+    } else {
+        None
+    };
+    if merge_set_cookie_headers(&mut auth.cookies, headers) {
+        if let Err(error) = persist(auth) {
+            log::warn!("[YouTubeAuth] Could not save rotated credentials: {error}");
+        }
+        state.advance_auth_generation();
+    }
 }
 
 pub fn clear_stored_auth(app: &AppHandle) {
@@ -1473,6 +1503,60 @@ async fn revoke_auth_for_task(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn only_current_poll_rotations_can_update_and_persist_the_session() {
+        // Arrange
+        let state = YouTubeState::new();
+        *state.auth.lock().await = Some(
+            serde_json::from_value(json!({
+                "cookies": {"SID": "original"}, "username": "viewer"
+            }))
+            .unwrap(),
+        );
+        let identity = Arc::new(());
+        let old = Arc::new(());
+        let (shutdown, _receiver) = tokio::sync::oneshot::channel();
+        state.chat_tasks.lock().await.insert(
+            "video".into(),
+            YouTubeChatTask {
+                identity: Arc::clone(&identity),
+                shutdown,
+            },
+        );
+        let mut headers = reqwest::header::HeaderMap::new();
+        let mut saved = Vec::new();
+        let mut save = |auth: &YouTubeAuthInfo| {
+            saved.push(auth.cookies["SID"].clone());
+            Ok(())
+        };
+
+        // Act
+        for (task, generation, value) in [
+            (&old, 0, "SID=old"),
+            (&identity, 0, "SID=rotated"),
+            (&identity, 0, "SID=stale"),
+            (&identity, 1, "SID=rotated"),
+        ] {
+            headers.insert(reqwest::header::SET_COOKIE, value.parse().unwrap());
+            apply_cookie_rotation(
+                &state,
+                generation,
+                &headers,
+                Some(("video", task)),
+                &mut save,
+            )
+            .await;
+        }
+
+        // Assert
+        assert_eq!(saved, ["rotated"]);
+        assert_eq!(state.auth_generation(), 1);
+        assert_eq!(
+            state.auth.lock().await.as_ref().unwrap().cookies["SID"],
+            "rotated"
+        );
+    }
 
     #[tokio::test]
     async fn only_the_current_poller_can_publish_after_replacement_or_close() {

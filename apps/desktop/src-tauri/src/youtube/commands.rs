@@ -62,42 +62,69 @@ fn auth_state(auth: Option<&YouTubeAuthInfo>) -> YouTubeAuthState {
 #[tauri::command]
 pub async fn youtube_restore_auth(app: AppHandle) {
     let state = app.state::<YouTubeState>();
-    let _attempt = state.restoring_auth.lock().await;
-    // Only an untouched session can be restored from the startup file.
-    let generation = 0;
-    if state.auth_generation() != generation {
+    let Ok(_attempt) = state.restoring_auth.try_lock() else {
+        state.retry_restore.notify_one();
+        return;
+    };
+    if state.auth_generation() != 0 {
         return;
     }
-    let Some(mut stored) = auth::load_auth() else {
+    let Some(saved) = auth::load_auth() else {
         return;
     };
     let Ok(http) = auth::build_innertube_http_client() else {
         return;
     };
-    match auth::validate_stored_auth(&http, &mut stored).await {
-        Ok(changed) => {
-            let Some(mut current) = state.lock_current_auth(generation).await else {
-                return;
-            };
-            let attempt = state.login_attempt.lock().await;
-            if attempt.is_active() {
-                return;
+    for delay in [0, 5, 15, 30, 60] {
+        if delay != 0 {
+            tokio::select! {
+                _ = tokio::time::sleep(std::time::Duration::from_secs(delay)) => {}
+                _ = state.retry_restore.notified() => {}
             }
+        }
+        if state.auth_generation() != 0 {
+            return;
+        }
+        let mut stored = saved.clone();
+        let result = auth::validate_stored_auth(&http, &mut stored).await;
+        let Some(mut current) = state.lock_startup_auth().await else {
+            return;
+        };
+        if !apply_restore(&mut current, stored, result, || {
+            chat::clear_stored_auth(&app)
+        }) {
+            continue;
+        }
+        state.advance_auth_generation();
+        emit_auth_state(&app, current.as_ref());
+        if current.is_none() {
+            let _ = app.emit("youtube-auth-expired", ());
+        }
+        drop(current);
+        chat::resubscribe_all_channels(&app).await;
+        return;
+    }
+}
+
+pub(super) fn apply_restore(
+    current: &mut Option<YouTubeAuthInfo>,
+    stored: YouTubeAuthInfo,
+    result: Result<bool, YouTubeError>,
+    clear_saved: impl FnOnce(),
+) -> bool {
+    match result {
+        Ok(changed) => {
             if changed {
                 if let Err(error) = auth::store_auth(&stored) {
                     log::warn!("[YouTubeAuth] Could not save validated credentials: {error}");
                 }
             }
             *current = Some(stored);
-            state.advance_auth_generation();
-            emit_auth_state(&app, current.as_ref());
-            drop(attempt);
-            drop(current);
-            chat::resubscribe_all_channels(&app).await;
         }
-        Err(YouTubeError::AuthExpired) => chat::revoke_auth(&app, generation).await,
-        Err(_) => {}
+        Err(YouTubeError::AuthExpired) => clear_saved(),
+        Err(_) => return false,
     }
+    true
 }
 
 #[tauri::command]
@@ -106,10 +133,12 @@ pub async fn youtube_login(
     state: State<'_, YouTubeState>,
     attempt_id: u64,
 ) -> Result<bool, YouTubeError> {
+    let current = state.auth.lock().await;
     let generation = state.auth_generation();
     let Some(mut cancel_rx) = state.login_attempt.lock().await.start(attempt_id)? else {
         return Ok(false);
     };
+    drop(current);
 
     let outcome = async {
         let cookies = auth::start_webview_login(&app, &state, attempt_id, &mut cancel_rx).await?;
@@ -138,6 +167,7 @@ pub async fn youtube_login(
     attempt.finish();
     let cancelled = attempt.is_cancelled(attempt_id);
     drop(attempt);
+    state.login_finished.notify_waiters();
     match outcome {
         Ok(true) => {
             chat::resubscribe_all_channels(&app).await;

@@ -86,6 +86,35 @@ describe("useYoutubeAuth composable", () => {
     scope.stop();
   });
 
+  it("waits for a cancelled login and ignores its close result when reopened", async () => {
+    // Arrange
+    const scope = effectScope();
+    const auth = scope.run(() => useYoutubeAuth())!;
+    const first = createDeferred<boolean>();
+    const login = vi.fn().mockReturnValueOnce(first.promise).mockResolvedValueOnce(true);
+    vi.mocked(invoke).mockImplementation(async (cmd) => {
+      if (cmd === "youtube_login") return login();
+      if (cmd === "youtube_get_auth_state") return { authenticated: false };
+    });
+
+    // Act
+    const oldFlow = auth.startLogin();
+    await vi.waitFor(() => expect(login).toHaveBeenCalledOnce());
+    await auth.cancelLogin();
+    const newFlow = auth.startLogin();
+    await Promise.resolve();
+    const countBeforeClose = login.mock.calls.length;
+    first.resolve(false);
+    const results = await Promise.all([oldFlow, newFlow]);
+
+    // Assert
+    expect(countBeforeClose).toBe(1);
+    expect(results).toEqual([undefined, true]);
+    expect(login).toHaveBeenCalledTimes(2);
+    expect(auth.loading.value).toBe(false);
+    scope.stop();
+  });
+
   it("cancels before dispatching IPC while listeners initialize", async () => {
     // Arrange
     const registration = createDeferred<() => void>();

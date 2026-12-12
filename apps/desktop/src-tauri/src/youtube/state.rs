@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use tokio::sync::{Mutex, MutexGuard};
+use tokio::sync::{Mutex, MutexGuard, Notify};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct YouTubeAuthInfo {
@@ -192,6 +192,8 @@ pub struct YouTubeState {
     auth_generation: AtomicU64,
     pub login_attempt: Mutex<YouTubeLoginAttempt>,
     pub restoring_auth: Mutex<()>,
+    pub retry_restore: Notify,
+    pub login_finished: Notify,
     pub chat_tasks: Mutex<HashMap<String, YouTubeChatTask>>,
     pub send_contexts: Mutex<HashMap<String, YouTubeLiveChatContext>>,
 }
@@ -203,6 +205,8 @@ impl YouTubeState {
             auth_generation: AtomicU64::new(0),
             login_attempt: Mutex::new(YouTubeLoginAttempt::default()),
             restoring_auth: Mutex::new(()),
+            retry_restore: Notify::new(),
+            login_finished: Notify::new(),
             chat_tasks: Mutex::new(HashMap::new()),
             send_contexts: Mutex::new(HashMap::new()),
         }
@@ -210,6 +214,18 @@ impl YouTubeState {
 
     pub fn auth_generation(&self) -> u64 {
         self.auth_generation.load(Ordering::Relaxed)
+    }
+
+    pub async fn lock_startup_auth(&self) -> Option<MutexGuard<'_, Option<YouTubeAuthInfo>>> {
+        loop {
+            let finished = self.login_finished.notified();
+            let current = self.lock_current_auth(0).await?;
+            if !self.login_attempt.lock().await.is_active() {
+                return Some(current);
+            }
+            drop(current);
+            finished.await;
+        }
     }
 
     pub fn advance_auth_generation(&self) {
@@ -234,6 +250,34 @@ impl Default for YouTubeState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn startup_validation_waits_for_login_and_only_resumes_after_cancellation() {
+        for committed in [false, true] {
+            // Arrange
+            let state = YouTubeState::new();
+            let _cancel = state.login_attempt.lock().await.start(1).unwrap();
+            let restore = state.lock_startup_auth();
+            tokio::pin!(restore);
+
+            // Act
+            tokio::select! {
+                biased;
+                _ = &mut restore => panic!("restore raced the active login"),
+                _ = tokio::task::yield_now() => {}
+            }
+            if committed {
+                state.advance_auth_generation();
+            } else {
+                state.login_attempt.lock().await.cancel(1);
+            }
+            state.login_attempt.lock().await.finish();
+            state.login_finished.notify_waiters();
+
+            // Assert
+            assert_eq!(restore.await.is_some(), !committed);
+        }
+    }
 
     #[test]
     fn cancelled_login_cannot_start_or_commit_after_cookies_are_captured() {
