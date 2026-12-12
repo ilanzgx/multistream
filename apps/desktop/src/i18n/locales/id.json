@@ -69,7 +69,14 @@
       "disclaimer": "Multistream adalah klien sumber terbuka independen dan tidak berafiliasi dengan, didukung, atau disponsori oleh Twitch, Kick, YouTube, atau Amazon.",
       "disconnectConfirmTitle": "Putuskan akun?",
       "disconnectConfirmDescription": "Apakah Anda yakin ingin memutuskan akun {platform} Anda? Anda harus masuk lagi untuk menggunakan obrolan dan menyinkronkan saluran yang diikuti.",
-      "disconnectConfirmButton": "Putuskan"
+      "disconnectConfirmButton": "Putuskan",
+      "youtubeConnect": "Hubungkan dengan YouTube",
+      "youtubeWindowHint": "Masuk dengan Google di jendela yang terbuka. Jika Anda memiliki beberapa saluran, pilih saluran yang ingin digunakan untuk chat.",
+      "youtubeBlockedHint": "Google mungkin memblokir masuk pada beberapa akun atau sistem. Tutup dan coba lagi, atau periksa pengaturan keamanan Google Anda.",
+      "privacyNotice": "Multistream terhubung langsung ke platform.",
+      "privacyLocalSession": "Data yang menjaga akun Anda tetap masuk hanya tersimpan di komputer ini.",
+      "privacyFolderLink": "Buka folder sesi",
+      "privacyFolderError": "Folder sesi tidak dapat dibuka."
     },
     "help": {
       "title": "Bantuan",
@@ -356,7 +363,27 @@
     "mention": "Sebutkan",
     "reward": "Hadiah Poin Saluran",
     "highlightedMessage": "Pesan yang disorot",
-    "loadError": "Obrolan gagal dimuat. Buka kembali aplikasi."
+    "loadError": "Obrolan gagal dimuat. Buka kembali aplikasi.",
+    "loginPromptYoutube": "Hubungkan akun YouTube Anda untuk mengirim pesan di live chat ini.",
+    "youtube": {
+      "disabled": "Live chat dinonaktifkan untuk siaran ini.",
+      "superchat": "Super Chat",
+      "supersticker": "Super Sticker",
+      "membership": "Anggota",
+      "authExpired": "Sesi YouTube Anda telah kedaluwarsa. Hubungkan kembali akun Anda untuk mengirim pesan.",
+      "charLimit": "{count}/{max}",
+      "subscribersOnlyTitle": "Mode khusus pelanggan",
+      "subscribersOnlyHint": "Berlangganan saluran ini di YouTube untuk mengirim pesan.",
+      "membersOnlyTitle": "Mode khusus anggota",
+      "membersOnlyHint": "Hanya anggota saluran yang dapat mengirim pesan di chat ini.",
+      "restrictedTitle": "Chat dibatasi",
+      "closeSuperChat": "Tutup Super Chat",
+      "subscribeButton": "Subscribe",
+      "subscribedSuccess": "Berhasil subscribe saluran!",
+      "subscribedWaitHint": "Berhasil subscribe! Beberapa saluran mengharuskan menunggu beberapa menit (mis. 10 menit) setelah subscribe sebelum chat terbuka.",
+      "authStorageWarning": "Anda telah keluar dari YouTube, tetapi sesi yang tersimpan tidak dapat dihapus dari perangkat ini.",
+      "restrictedHint": "Chat live ini untuk sementara membatasi siapa yang dapat mengirim pesan."
+    }
   },
   "confirm": {
     "deleteOrphan": {

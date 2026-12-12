@@ -69,7 +69,14 @@
       "disclaimer": "Multistream es un cliente de código abierto independiente y no está afiliado, respaldado ni patrocinado por Twitch, Kick, YouTube o Amazon.",
       "disconnectConfirmTitle": "¿Desconectar cuenta?",
       "disconnectConfirmDescription": "¿Seguro que deseas desconectar tu cuenta de {platform}? Deberás iniciar sesión nuevamente para usar el chat y sincronizar canales seguidos.",
-      "disconnectConfirmButton": "Desconectar"
+      "disconnectConfirmButton": "Desconectar",
+      "youtubeConnect": "Conectar con YouTube",
+      "youtubeWindowHint": "Inicia sesión con Google en la ventana que se abrió. Si tienes varios canales, elige el que quieras usar en el chat.",
+      "youtubeBlockedHint": "Google puede bloquear el inicio de sesión en algunas cuentas o sistemas. Cierra e inténtalo de nuevo o revisa tu configuración de seguridad de Google.",
+      "privacyNotice": "Multistream se conecta directamente a la plataforma.",
+      "privacyLocalSession": "Los datos que mantienen tu sesión abierta se quedan en este equipo.",
+      "privacyFolderLink": "Abrir carpeta de la sesión",
+      "privacyFolderError": "No se pudo abrir la carpeta de la sesión."
     },
     "backup": {
       "title": "Datos y Copia de seguridad",
@@ -356,7 +363,27 @@
     "mention": "Mencionar",
     "reward": "Recompensa de Puntos de Canal",
     "highlightedMessage": "Mensaje destacado",
-    "loadError": "No se pudo cargar el chat. Vuelve a abrir la aplicación."
+    "loadError": "No se pudo cargar el chat. Vuelve a abrir la aplicación.",
+    "loginPromptYoutube": "Conecta tu cuenta de YouTube para enviar mensajes en este chat en vivo.",
+    "youtube": {
+      "disabled": "El chat en vivo está desactivado para esta transmisión.",
+      "superchat": "Super Chat",
+      "supersticker": "Super Sticker",
+      "membership": "Miembro",
+      "authExpired": "Tu sesión de YouTube expiró. Vuelve a conectar tu cuenta para enviar mensajes.",
+      "charLimit": "{count}/{max}",
+      "subscribersOnlyTitle": "Modo solo para suscriptores",
+      "subscribersOnlyHint": "Suscríbete a este canal en YouTube para enviar mensajes.",
+      "membersOnlyTitle": "Modo solo para miembros",
+      "membersOnlyHint": "Solo los miembros del canal pueden enviar mensajes en este chat.",
+      "restrictedTitle": "Chat restringido",
+      "closeSuperChat": "Cerrar Super Chat",
+      "subscribeButton": "Suscribirse",
+      "subscribedSuccess": "¡Suscrito al canal!",
+      "subscribedWaitHint": "¡Suscrito! Algunos canales requieren esperar unos minutos (ej. 10 min) tras suscribirse para habilitar el chat.",
+      "authStorageWarning": "Has cerrado sesión en YouTube, pero no se pudo eliminar la sesión guardada en este dispositivo.",
+      "restrictedHint": "Este chat en directo limita quién puede enviar mensajes en este momento."
+    }
   },
   "confirm": {
     "deleteOrphan": {

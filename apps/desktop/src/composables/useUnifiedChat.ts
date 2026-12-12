@@ -1,11 +1,18 @@
-import { ref, shallowRef, computed, watch, onScopeDispose, reactive } from "vue";
+import { ref, shallowRef, computed, watch, watchEffect, onScopeDispose, reactive } from "vue";
 import { createSharedComposable } from "@vueuse/core";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn, type Event } from "@tauri-apps/api/event";
 import { isTauri } from "./useUpdater";
-import { useStreams } from "./useStreams";
+import { useStreams, type Platform } from "./useStreams";
 import { useTwitchAuth } from "./useTwitchAuth";
+import { useLiveStatus } from "./useLiveStatus";
+import {
+  retainedYoutubeMessages,
+  type YouTubeMessageMeta,
+  type YouTubeMessageRun,
+} from "./useYoutubeChat";
 import { API_CONFIG } from "@/config/api";
+import { isYouTubeVideoId, youtubeStatusKey } from "@/lib/youtubeStatus";
 
 export const UNIFIED_CHAT_ID = "__unified_twitch__";
 const MAX_FRONTEND_MESSAGES = 1_000;
@@ -28,14 +35,26 @@ export interface UnifiedChatMessage {
   };
   custom_reward_id?: string;
   msg_id?: string;
-  platform?: "twitch" | "kick";
+  platform?: "twitch" | "kick" | "youtube";
+  runs?: YouTubeMessageRun[];
+  youtube_meta?: YouTubeMessageMeta;
   isPending?: boolean;
 }
 
 export type ConnectionState = "connected" | "reconnecting" | "disconnected";
 
+function chatChannelKey(platform: Platform, channel: string): string {
+  return `${platform}:${platform === "youtube" ? channel.trim() : channel.toLowerCase()}`;
+}
+
 interface ConnectionStateEvent {
   state: ConnectionState;
+}
+
+interface YouTubeChannelMetadata {
+  displayName?: string;
+  handle?: string;
+  avatarUrl?: string;
 }
 
 const CHANNEL_PALETTE = [
@@ -58,11 +77,35 @@ const CHANNEL_PALETTE = [
 
 const _useUnifiedChat = () => {
   const messages = shallowRef<UnifiedChatMessage[]>([]);
-  const channelMessagesMap = shallowRef<Record<string, UnifiedChatMessage[]>>({});
+  const individualMessages = shallowRef<Record<string, UnifiedChatMessage[]>>({});
+  const channelMessagesMap = computed(() =>
+    Object.fromEntries(
+      Object.entries(individualMessages.value)
+        .filter(([key]) => key.startsWith("twitch:"))
+        .map(([key, entries]) => [key.slice("twitch:".length), entries])
+    )
+  );
   const connectionState = ref<ConnectionState>("disconnected");
   const channelAvatars = reactive<Record<string, string>>({});
+  const youtubeChannelMetadata = reactive<Record<string, YouTubeChannelMetadata>>({});
   const { streams } = useStreams();
   const { authenticated } = useTwitchAuth();
+  const { statuses, getStatus } = useLiveStatus();
+
+  const activeChatChannels = computed(
+    () =>
+      new Set(
+        streams.value
+          .filter(({ platform }) => platform !== "custom")
+          .map(({ platform, channel }) => chatChannelKey(platform, channel))
+      )
+  );
+  const messagesForActiveTab = computed(() => {
+    const channels = activeChatChannels.value;
+    return messages.value.filter(({ platform, channel }) =>
+      channels.has(chatChannelKey(platform ?? "twitch", channel))
+    );
+  });
 
   const assignedColors = new Map<string, string>();
 
@@ -108,6 +151,7 @@ const _useUnifiedChat = () => {
   let unlistenTwitchError: UnlistenFn | null = null;
   let unlistenMessage: UnlistenFn | null = null;
   let unlistenKickMessage: UnlistenFn | null = null;
+  let unlistenYoutubeMessage: UnlistenFn | null = null;
   let unlistenState: UnlistenFn | null = null;
   let unlistenAuthExpired: UnlistenFn | null = null;
 
@@ -148,11 +192,16 @@ const _useUnifiedChat = () => {
   }
 
   function removeLocalMessage(id: string, channel: string) {
-    messages.value = messages.value.filter((message) => message.id !== id);
-    const key = channel.toLowerCase();
-    channelMessagesMap.value = {
-      ...channelMessagesMap.value,
-      [key]: (channelMessagesMap.value[key] || []).filter((message) => message.id !== id),
+    messages.value = messages.value.filter(
+      (message) =>
+        message.id !== id ||
+        chatChannelKey(message.platform ?? "twitch", message.channel) !==
+          chatChannelKey("twitch", channel)
+    );
+    const key = chatChannelKey("twitch", channel);
+    individualMessages.value = {
+      ...individualMessages.value,
+      [key]: (individualMessages.value[key] || []).filter((message) => message.id !== id),
     };
   }
 
@@ -168,11 +217,11 @@ const _useUnifiedChat = () => {
     }
     try {
       if (optimistic) {
-        const key = channel.toLowerCase();
+        const key = chatChannelKey("twitch", channel);
         messages.value = [optimistic, ...messages.value].slice(0, MAX_FRONTEND_MESSAGES);
-        channelMessagesMap.value = {
-          ...channelMessagesMap.value,
-          [key]: [optimistic, ...(channelMessagesMap.value[key] || [])].slice(
+        individualMessages.value = {
+          ...individualMessages.value,
+          [key]: [optimistic, ...(individualMessages.value[key] || [])].slice(
             0,
             MAX_FRONTEND_MESSAGES
           ),
@@ -188,12 +237,16 @@ const _useUnifiedChat = () => {
         const timer = setTimeout(() => {
           optimisticTimers.delete(timer);
           const settle = (message: UnifiedChatMessage) =>
-            message.id === optimistic.id ? { ...message, isPending: false } : message;
+            message.id === optimistic.id &&
+            chatChannelKey(message.platform ?? "twitch", message.channel) ===
+              chatChannelKey("twitch", channel)
+              ? { ...message, isPending: false }
+              : message;
           messages.value = messages.value.map(settle);
-          const key = channel.toLowerCase();
-          channelMessagesMap.value = {
-            ...channelMessagesMap.value,
-            [key]: (channelMessagesMap.value[key] || []).map(settle),
+          const key = chatChannelKey("twitch", channel);
+          individualMessages.value = {
+            ...individualMessages.value,
+            [key]: (individualMessages.value[key] || []).map(settle),
           };
         }, 1000);
         optimisticTimers.add(timer);
@@ -236,8 +289,87 @@ const _useUnifiedChat = () => {
     }
 
     try {
-      let pendingMessages: UnifiedChatMessage[] = [];
-      let flushTimer: any = null;
+      const pendingMessages: UnifiedChatMessage[] = [];
+      let flushTimer: ReturnType<typeof setTimeout> | undefined;
+
+      function enqueue(message: UnifiedChatMessage) {
+        pendingMessages.push(message);
+        if (flushTimer !== undefined) return;
+
+        const timer = setTimeout(() => {
+          optimisticTimers.delete(timer);
+          flushTimer = undefined;
+          const batch = pendingMessages.splice(0).toReversed();
+          const byChannel = new Map<string, UnifiedChatMessage[]>();
+          for (const msg of batch) {
+            if (msg.platform === "youtube") continue;
+            const key = chatChannelKey(msg.platform ?? "twitch", msg.channel);
+            const channel = byChannel.get(key) ?? [];
+            channel.push(msg);
+            byChannel.set(key, channel);
+          }
+
+          const nextMap = { ...individualMessages.value };
+          for (const [key, channel] of byChannel) {
+            nextMap[key] = [...channel, ...(nextMap[key] ?? [])].slice(0, MAX_FRONTEND_MESSAGES);
+          }
+
+          messages.value = [...batch, ...messages.value].slice(0, MAX_FRONTEND_MESSAGES);
+          if (byChannel.size) individualMessages.value = nextMap;
+        }, 50);
+        flushTimer = timer;
+        optimisticTimers.add(timer);
+      }
+
+      function receive(
+        event: Event<UnifiedChatMessage>,
+        platform: NonNullable<UnifiedChatMessage["platform"]>
+      ) {
+        if (disposed) return;
+        const msg = { ...event.payload, platform };
+        const key = chatChannelKey(platform, msg.channel);
+        const sameChannel = (other: UnifiedChatMessage) =>
+          chatChannelKey(other.platform ?? "twitch", other.channel) === key;
+        const sameMessage = (other: UnifiedChatMessage) =>
+          sameChannel(other) && other.id === msg.id;
+
+        if (platform === "youtube") {
+          if (pendingMessages.some(sameMessage) || messages.value.some(sameMessage)) return;
+        } else if (msg.id.startsWith("local-")) {
+          msg.isPending = true;
+          const timer = setTimeout(() => {
+            optimisticTimers.delete(timer);
+            const settle = (other: UnifiedChatMessage) =>
+              sameMessage(other) ? { ...other, isPending: false } : other;
+            messages.value = messages.value.map(settle);
+            individualMessages.value = {
+              ...individualMessages.value,
+              [key]: (individualMessages.value[key] ?? []).map(settle),
+            };
+          }, 1000);
+          optimisticTimers.add(timer);
+        } else if (platform === "kick") {
+          const matchesPending = (other: UnifiedChatMessage) =>
+            sameChannel(other) &&
+            other.isPending &&
+            other.username.toLowerCase() === msg.username.toLowerCase() &&
+            other.message === msg.message;
+          const pendingIndex = pendingMessages.findIndex(matchesPending);
+          if (pendingIndex >= 0) {
+            pendingMessages.splice(pendingIndex, 1);
+          }
+          const prior = messages.value.find(matchesPending);
+          if (prior) {
+            messages.value = messages.value.filter((other) => other !== prior);
+            individualMessages.value = {
+              ...individualMessages.value,
+              [key]: (individualMessages.value[key] ?? []).filter((other) => other !== prior),
+            };
+          }
+        }
+
+        enqueue(msg);
+      }
 
       const state = await invoke<{ state: ConnectionState }>("twitch_get_connection_state").catch(
         () => ({ state: "disconnected" as ConnectionState })
@@ -248,186 +380,39 @@ const _useUnifiedChat = () => {
 
       const localUnlistenMessage = await register<UnifiedChatMessage>(
         "unified-chat-message",
-        (event) => {
-          const msg = event.payload;
-          msg.platform = "twitch";
-
-          if (msg.id.startsWith("local-")) {
-            msg.isPending = true;
-            setTimeout(() => {
-              const idx = messages.value.findIndex((m) => m && m.id === msg.id);
-              if (idx !== -1) {
-                const newMsgs = [...messages.value];
-                newMsgs[idx] = { ...newMsgs[idx], isPending: false } as UnifiedChatMessage;
-                messages.value = newMsgs;
-              }
-
-              const chan = msg.channel.toLowerCase();
-              const cArr = channelMessagesMap.value[chan];
-              if (cArr) {
-                const cIdx = cArr.findIndex((m) => m && m.id === msg.id);
-                if (cIdx !== -1) {
-                  const newMap = { ...channelMessagesMap.value };
-                  const newArr = [...cArr];
-                  newArr[cIdx] = { ...newArr[cIdx], isPending: false } as UnifiedChatMessage;
-                  newMap[chan] = newArr;
-                  channelMessagesMap.value = newMap;
-                }
-              }
-            }, 1000);
-          }
-
-          pendingMessages.push(msg);
-          if (!flushTimer) {
-            flushTimer = setTimeout(() => {
-              if (pendingMessages.length > 0) {
-                const reversedPending = pendingMessages.toReversed();
-                const newMsgs = [...reversedPending, ...messages.value];
-                if (newMsgs.length > MAX_FRONTEND_MESSAGES) {
-                  newMsgs.length = MAX_FRONTEND_MESSAGES;
-                }
-                messages.value = newMsgs;
-
-                const newMap = { ...channelMessagesMap.value };
-                let mapChanged = false;
-                const byChannel = pendingMessages.reduce(
-                  (acc, msg) => {
-                    const chan = msg.channel.toLowerCase();
-                    if (!acc[chan]) acc[chan] = [];
-                    acc[chan].push(msg);
-                    return acc;
-                  },
-                  {} as Record<string, UnifiedChatMessage[]>
-                );
-
-                for (const [chan, msgs] of Object.entries(byChannel)) {
-                  const updated = [...msgs.toReversed(), ...(newMap[chan] || [])];
-                  if (updated.length > MAX_FRONTEND_MESSAGES) {
-                    updated.length = MAX_FRONTEND_MESSAGES;
-                  }
-                  newMap[chan] = updated;
-                  mapChanged = true;
-                }
-
-                if (mapChanged) {
-                  channelMessagesMap.value = newMap;
-                }
-
-                pendingMessages = [];
-              }
-              flushTimer = null;
-            }, 50);
-          }
-        }
+        (event) => receive(event, "twitch")
       );
-
       const localUnlistenKickMessage = await register<UnifiedChatMessage>(
         "kick-chat-message",
-        (event) => {
-          const msg = event.payload;
-          msg.platform = "kick";
-
-          if (msg.id.startsWith("local-")) {
-            msg.isPending = true;
-            setTimeout(() => {
-              const idx = messages.value.findIndex((m) => m && m.id === msg.id);
-              if (idx !== -1) {
-                const newMsgs = [...messages.value];
-                newMsgs[idx] = { ...newMsgs[idx], isPending: false } as UnifiedChatMessage;
-                messages.value = newMsgs;
-              }
-
-              const chan = msg.channel.toLowerCase();
-              const cArr = channelMessagesMap.value[chan];
-              if (cArr) {
-                const cIdx = cArr.findIndex((m) => m && m.id === msg.id);
-                if (cIdx !== -1) {
-                  const newMap = { ...channelMessagesMap.value };
-                  const newArr = [...cArr];
-                  newArr[cIdx] = { ...newArr[cIdx], isPending: false } as UnifiedChatMessage;
-                  newMap[chan] = newArr;
-                  channelMessagesMap.value = newMap;
-                }
-              }
-            }, 1000);
-          } else {
-            const pendingIdx = messages.value.findIndex(
-              (m) =>
-                m.isPending &&
-                m.platform === "kick" &&
-                m.channel === msg.channel &&
-                m.username.toLowerCase() === msg.username.toLowerCase() &&
-                m.message === msg.message
-            );
-            if (pendingIdx !== -1) {
-              const newMsgs = [...messages.value];
-              newMsgs.splice(pendingIdx, 1);
-              messages.value = newMsgs;
-            }
-
-            const chan = msg.channel.toLowerCase();
-            const cArr = channelMessagesMap.value[chan];
-            if (cArr) {
-              const pendingCIdx = cArr.findIndex(
-                (m) =>
-                  m.isPending &&
-                  m.platform === "kick" &&
-                  m.username.toLowerCase() === msg.username.toLowerCase() &&
-                  m.message === msg.message
-              );
-              if (pendingCIdx !== -1) {
-                const newMap = { ...channelMessagesMap.value };
-                const newArr = [...cArr];
-                newArr.splice(pendingCIdx, 1);
-                newMap[chan] = newArr;
-                channelMessagesMap.value = newMap;
-              }
-            }
-          }
-
-          pendingMessages.push(msg);
-          if (!flushTimer) {
-            flushTimer = setTimeout(() => {
-              if (pendingMessages.length > 0) {
-                const reversedPending = pendingMessages.toReversed();
-                const newMsgs = [...reversedPending, ...messages.value];
-                if (newMsgs.length > MAX_FRONTEND_MESSAGES) {
-                  newMsgs.length = MAX_FRONTEND_MESSAGES;
-                }
-                messages.value = newMsgs;
-
-                const newMap = { ...channelMessagesMap.value };
-                let mapChanged = false;
-                const byChannel = pendingMessages.reduce(
-                  (acc, msg) => {
-                    const chan = msg.channel.toLowerCase();
-                    if (!acc[chan]) acc[chan] = [];
-                    acc[chan].push(msg);
-                    return acc;
-                  },
-                  {} as Record<string, UnifiedChatMessage[]>
-                );
-
-                for (const [chan, msgs] of Object.entries(byChannel)) {
-                  const updated = [...msgs.toReversed(), ...(newMap[chan] || [])];
-                  if (updated.length > MAX_FRONTEND_MESSAGES) {
-                    updated.length = MAX_FRONTEND_MESSAGES;
-                  }
-                  newMap[chan] = updated;
-                  mapChanged = true;
-                }
-
-                if (mapChanged) {
-                  channelMessagesMap.value = newMap;
-                }
-
-                pendingMessages = [];
-              }
-              flushTimer = null;
-            }, 50);
-          }
-        }
+        (event) => receive(event, "kick")
       );
+      const localUnlistenYoutubeMessage = await register<UnifiedChatMessage>(
+        "youtube-chat-message",
+        (event) => receive(event, "youtube")
+      );
+      const history = retainedYoutubeMessages();
+      if (history.length) {
+        const received = new Set(
+          [...messages.value, ...pendingMessages]
+            .filter((msg) => msg.platform === "youtube")
+            .map((msg) => `${msg.channel}:${msg.id}`)
+        );
+        const merged = [...messages.value];
+        for (const msg of history) {
+          const key = `${msg.channel}:${msg.id}`;
+          if (received.has(key)) continue;
+          received.add(key);
+          merged.push({
+            ...msg,
+            platform: "youtube",
+            color: msg.color ?? null,
+            emotes: msg.emotes ?? null,
+          });
+        }
+        messages.value = merged
+          .toSorted((a, b) => b.timestamp_ms - a.timestamp_ms)
+          .slice(0, MAX_FRONTEND_MESSAGES);
+      }
 
       const localUnlistenState = await register<ConnectionStateEvent>(
         "twitch-connection-state",
@@ -451,12 +436,14 @@ const _useUnifiedChat = () => {
         localUnlistenTwitchError();
         localUnlistenMessage();
         localUnlistenKickMessage();
+        localUnlistenYoutubeMessage();
         localUnlistenState();
         localUnlistenAuthExpired();
       } else {
         unlistenTwitchError = localUnlistenTwitchError;
         unlistenMessage = localUnlistenMessage;
         unlistenKickMessage = localUnlistenKickMessage;
+        unlistenYoutubeMessage = localUnlistenYoutubeMessage;
         unlistenState = localUnlistenState;
         unlistenAuthExpired = localUnlistenAuthExpired;
       }
@@ -513,6 +500,38 @@ const _useUnifiedChat = () => {
     { deep: true, immediate: true }
   );
 
+  watchEffect(() => {
+    for (const stream of streams.value) {
+      if (stream.platform !== "youtube") continue;
+
+      const { channel } = stream;
+      const previous = youtubeChannelMetadata[channel];
+      const isVideoId = isYouTubeVideoId(channel);
+      const status = isVideoId
+        ? statuses.value[youtubeStatusKey(channel)]
+        : getStatus(channel, "youtube");
+      const handle =
+        status?.handle || stream.handle || previous?.handle || (isVideoId ? undefined : channel);
+      const channelStatus =
+        isVideoId && handle ? getStatus(`@${handle.replace(/^@+/, "")}`, "youtube") : null;
+      const displayName = [
+        status?.displayName,
+        channelStatus?.displayName,
+        previous?.displayName,
+        stream.displayName,
+      ].find((name) => name && (!isVideoId || name !== channel));
+      const avatarUrl = status?.avatarUrl || channelStatus?.avatarUrl || previous?.avatarUrl;
+
+      if (
+        displayName !== previous?.displayName ||
+        handle !== previous?.handle ||
+        avatarUrl !== previous?.avatarUrl
+      ) {
+        youtubeChannelMetadata[channel] = { displayName, handle, avatarUrl };
+      }
+    }
+  });
+
   onScopeDispose(() => {
     disposed = true;
     optimisticTimers.forEach((timer) => clearTimeout(timer));
@@ -520,6 +539,7 @@ const _useUnifiedChat = () => {
     unlistenTwitchError?.();
     unlistenMessage?.();
     unlistenKickMessage?.();
+    unlistenYoutubeMessage?.();
     unlistenState?.();
     unlistenAuthExpired?.();
   });
@@ -550,16 +570,16 @@ const _useUnifiedChat = () => {
       if (removed) {
         messages.value = newMsgs;
 
-        const chan = channel.toLowerCase();
-        const cArr = channelMessagesMap.value[chan];
+        const chan = chatChannelKey("twitch", channel);
+        const cArr = individualMessages.value[chan];
         if (cArr) {
           const cIdx = cArr.findIndex((m) => m && m.id === removed.id);
           if (cIdx !== -1) {
-            const newMap = { ...channelMessagesMap.value };
+            const newMap = { ...individualMessages.value };
             const newArr = [...cArr];
             newArr.splice(cIdx, 1);
             newMap[chan] = newArr;
-            channelMessagesMap.value = newMap;
+            individualMessages.value = newMap;
           }
         }
 
@@ -591,16 +611,16 @@ const _useUnifiedChat = () => {
       if (removed) {
         messages.value = newMsgs;
 
-        const chan = channel.toLowerCase();
-        const cArr = channelMessagesMap.value[chan];
+        const chan = chatChannelKey("kick", channel);
+        const cArr = individualMessages.value[chan];
         if (cArr) {
           const cIdx = cArr.findIndex((m) => m && m.id === removed.id);
           if (cIdx !== -1) {
-            const newMap = { ...channelMessagesMap.value };
+            const newMap = { ...individualMessages.value };
             const newArr = [...cArr];
             newArr.splice(cIdx, 1);
             newMap[chan] = newArr;
-            channelMessagesMap.value = newMap;
+            individualMessages.value = newMap;
           }
         }
 
@@ -612,10 +632,12 @@ const _useUnifiedChat = () => {
 
   return {
     messages,
+    messagesForActiveTab,
     channelMessagesMap,
     connectionState,
     channelColor,
     channelAvatars,
+    youtubeChannelMetadata,
     twitchChannels,
     kickChannels,
     ensureInitialized,

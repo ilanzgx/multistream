@@ -3,33 +3,34 @@ import { createSharedComposable } from "@vueuse/core";
 import { useStreams } from "./useStreams";
 import { useTwitchAuth } from "./useTwitchAuth";
 
+import { isTauri } from "./useUpdater";
+
 const _useUnifiedChatState = () => {
   const { streams } = useStreams();
   const { authenticated } = useTwitchAuth();
 
   const unifiedChatState = computed(() => {
-    const twitchStreams = streams.value.filter((s) => s.platform === "twitch");
-    const kickStreams = streams.value.filter((s) => s.platform === "kick");
-
-    const twitchCount = twitchStreams.length;
-    const kickCount = kickStreams.length;
-    const totalStreams = twitchCount + kickCount;
+    const nativeStreams = isTauri() ? streams.value : [];
+    const twitchCount = nativeStreams.filter((stream) => stream.platform === "twitch").length;
+    const kickCount = nativeStreams.filter((stream) => stream.platform === "kick").length;
+    const youtubeCount = nativeStreams.filter((stream) => stream.platform === "youtube").length;
+    const totalStreams = twitchCount + kickCount + youtubeCount;
 
     const twitchReadableCount = authenticated.value ? twitchCount : 0;
     const kickReadableCount = kickCount;
-    // The Unified Chat feature appears when there are at least 2 streams active in the app.
-    // This allows the user to discover the feature and understand why it might not be working.
+    const youtubeReadableCount = youtubeCount;
     const showUnifiedChat = totalStreams >= 2;
 
-    const activePlatforms: ("twitch" | "kick")[] = [];
+    const activePlatforms: ("twitch" | "kick" | "youtube")[] = [];
     if (twitchReadableCount > 0) activePlatforms.push("twitch");
     if (kickReadableCount > 0) activePlatforms.push("kick");
+    if (youtubeReadableCount > 0) activePlatforms.push("youtube");
 
     let warningMessage = "";
     let warningType: "none" | "banner" | "full" = "none";
 
     if (twitchCount > 0 && !authenticated.value) {
-      if (kickCount > 0) {
+      if (kickCount > 0 || youtubeCount > 0) {
         warningType = "banner";
         warningMessage = "chat.unified.warningTwitchLoginToMerge";
       } else {
@@ -43,7 +44,7 @@ const _useUnifiedChatState = () => {
       activePlatforms,
       warningMessage,
       warningType,
-      totalReadable: twitchReadableCount + kickReadableCount,
+      totalReadable: twitchReadableCount + kickReadableCount + youtubeReadableCount,
     };
   });
 

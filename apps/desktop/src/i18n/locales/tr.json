@@ -69,7 +69,14 @@
       "disclaimer": "Multistream bağımsız bir açık kaynaklı istemcidir ve Twitch, Kick, YouTube veya Amazon ile bağlantılı değildir, bunlar tarafından onaylanmamış veya desteklenmemiştir.",
       "disconnectConfirmTitle": "Hesabın bağlantısını kes?",
       "disconnectConfirmDescription": "{platform} hesabınızın bağlantısını kesmek istediğinizden emin misiniz? Sohbeti kullanmak ve takip edilen kanalları senkronize etmek için tekrar giriş yapmanız gerekecektir.",
-      "disconnectConfirmButton": "Bağlantıyı Kes"
+      "disconnectConfirmButton": "Bağlantıyı Kes",
+      "youtubeConnect": "YouTube ile bağlan",
+      "youtubeWindowHint": "Açılan pencerede Google ile giriş yapın. Birden fazla kanalınız varsa sohbette kullanmak istediğinizi seçin.",
+      "youtubeBlockedHint": "Google bazı hesaplarda veya sistemlerde girişi engelleyebilir. Kapatıp tekrar deneyin veya Google güvenlik ayarlarınızı kontrol edin.",
+      "privacyNotice": "Multistream doğrudan platforma bağlanır.",
+      "privacyLocalSession": "Oturumunuzu açık tutan veriler bu bilgisayarda kalır.",
+      "privacyFolderLink": "Oturum klasörünü aç",
+      "privacyFolderError": "Oturum klasörü açılamadı."
     },
     "help": {
       "title": "Yardım",
@@ -356,7 +363,27 @@
     "mention": "Bahset",
     "reward": "Kanal Puanı Ödülü",
     "highlightedMessage": "Öne Çıkarılan Mesaj",
-    "loadError": "Sohbet yüklenemedi. Lütfen uygulamayı yeniden açın."
+    "loadError": "Sohbet yüklenemedi. Lütfen uygulamayı yeniden açın.",
+    "loginPromptYoutube": "Bu canlı sohbette mesaj göndermek için YouTube hesabınızı bağlayın.",
+    "youtube": {
+      "disabled": "Bu yayın için canlı sohbet devre dışı bırakılmış.",
+      "superchat": "Super Chat",
+      "supersticker": "Super Sticker",
+      "membership": "Üye",
+      "authExpired": "YouTube oturumunuzun süresi doldu. Mesaj göndermek için hesabınızı yeniden bağlayın.",
+      "charLimit": "{count}/{max}",
+      "subscribersOnlyTitle": "Yalnızca abonelere özel mod",
+      "subscribersOnlyHint": "Mesaj göndermek için YouTube'da bu kanala abone olun.",
+      "membersOnlyTitle": "Yalnızca üyelere özel mod",
+      "membersOnlyHint": "Bu sohbette yalnızca kanal üyeleri mesaj gönderebilir.",
+      "restrictedTitle": "Sohbet kısıtlandı",
+      "closeSuperChat": "Super Chat'i kapat",
+      "subscribeButton": "Abone ol",
+      "subscribedSuccess": "Kanala abone olundu!",
+      "subscribedWaitHint": "Abone olundu! Bazı kanallar sohbeti açmak için abone olduktan sonra birkaç dakika (ör. 10 dk) beklemenizi ister.",
+      "authStorageWarning": "YouTube oturumunuz kapatıldı ancak kayıtlı oturum bu cihazdan kaldırılamadı.",
+      "restrictedHint": "Bu canlı sohbette şu anda yalnızca belirli kişiler mesaj gönderebilir."
+    }
   },
   "confirm": {
     "deleteOrphan": {

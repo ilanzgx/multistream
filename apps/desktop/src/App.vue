@@ -23,6 +23,7 @@ import EmptyState from "./components/main/EmptyState.vue";
 import OnboardingTour from "./components/dialogs/OnboardingTour.vue";
 import TwitchAuthDialog from "./components/dialogs/TwitchAuthDialog.vue";
 import KickAuthDialog from "./components/dialogs/KickAuthDialog.vue";
+import YoutubeAuthDialog from "./components/dialogs/YoutubeAuthDialog.vue";
 import ChangelogDialog from "./components/dialogs/ChangelogDialog.vue";
 import HardwareAccelerationConfirmDialog from "./components/dialogs/HardwareAccelerationConfirmDialog.vue";
 
@@ -37,11 +38,13 @@ const showOnboarding = ref(false);
 const dismissedWebBanner = ref(false);
 const showTwitchAuth = ref(false);
 const showKickAuth = ref(false);
+const showYoutubeAuth = ref(false);
 const showChangelog = ref(false);
 
 const hasOpenedOnboarding = ref(false);
 const hasOpenedTwitchAuth = ref(false);
 const hasOpenedKickAuth = ref(false);
+const hasOpenedYoutubeAuth = ref(false);
 const hasOpenedChangelog = ref(false);
 
 watch(
@@ -62,6 +65,13 @@ watch(
   showKickAuth,
   (val) => {
     if (val) hasOpenedKickAuth.value = true;
+  },
+  { immediate: true }
+);
+watch(
+  showYoutubeAuth,
+  (val) => {
+    if (val) hasOpenedYoutubeAuth.value = true;
   },
   { immediate: true }
 );
@@ -145,6 +155,7 @@ function isModalDialogOpen(): boolean {
     showOnboarding.value ||
     showTwitchAuth.value ||
     showKickAuth.value ||
+    showYoutubeAuth.value ||
     showChangelog.value ||
     Boolean(document.querySelector('[role="dialog"]'))
   );
@@ -288,6 +299,8 @@ function handleDialogShowEvent(e: Event) {
     showTwitchAuth.value = true;
   } else if (evt.detail === "kick-auth") {
     showKickAuth.value = true;
+  } else if (evt.detail === "youtube-auth") {
+    showYoutubeAuth.value = true;
   } else if (evt.detail === "changelog") {
     showChangelog.value = true;
   }
@@ -527,6 +540,7 @@ onUnmounted(() => {
 
     <TwitchAuthDialog v-if="hasOpenedTwitchAuth" v-model:open="showTwitchAuth" />
     <KickAuthDialog v-if="hasOpenedKickAuth" v-model:open="showKickAuth" />
+    <YoutubeAuthDialog v-if="hasOpenedYoutubeAuth" v-model:open="showYoutubeAuth" />
     <ChangelogDialog v-if="hasOpenedChangelog" v-model:open="showChangelog" />
     <HardwareAccelerationConfirmDialog v-if="needsGraphicsConfirmation" />
   </div>

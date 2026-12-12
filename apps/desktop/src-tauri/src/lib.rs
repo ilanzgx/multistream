@@ -29,9 +29,12 @@ use kick::state::KickState;
 
 mod youtube;
 use youtube::commands::{
-    youtube_check_channels_status, youtube_get_suggested_streams, youtube_resolve_live_id,
-    youtube_search_channels,
+    youtube_cancel_login, youtube_check_channels_status, youtube_get_auth_state,
+    youtube_get_suggested_streams, youtube_login, youtube_logout, youtube_resolve_live_id,
+    youtube_restore_auth, youtube_search_channels, youtube_send_message, youtube_set_channels,
+    youtube_subscribe_channel,
 };
+use youtube::state::YouTubeState;
 
 mod recording;
 use recording::commands::{
@@ -51,8 +54,17 @@ use network::check_network_connectivity;
 // fixed port
 const LOCALHOST_PORT: u16 = 14831;
 
-// realistic Chrome user-agent to avoid Cloudflare WebView fingerprint detection
-const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+// realistic Chrome user-agent to avoid Cloudflare/Google WebView fingerprint detection
+pub(crate) const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36";
+
+// Windows WebView2 requires all windows in the same app to share identical
+// browser arguments and user agent, otherwise it crashes.
+pub(crate) const BROWSER_ARGS: &str =
+    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
+                                       --disable-background-timer-throttling \
+                                       --disable-backgrounding-occluded-windows \
+                                       --disable-renderer-backgrounding \
+                                       --autoplay-policy=no-user-gesture-required";
 
 const SCREENSHOT_SCRIPT: &str = include_str!("core/screenshot_capture.js");
 const KEYBOARD_SCRIPT: &str = include_str!("core/keyboard_shortcuts.js");
@@ -67,6 +79,19 @@ static SHUTDOWN_INITIATED: AtomicBool = AtomicBool::new(false);
 static NEEDS_DEFAULT_RESTORE_SIZE: AtomicBool = AtomicBool::new(false);
 static INITIAL_WORK_AREA_WIDTH: AtomicU32 = AtomicU32::new(0);
 static INITIAL_WORK_AREA_HEIGHT: AtomicU32 = AtomicU32::new(0);
+
+#[tauri::command]
+async fn open_credentials_folder(app: tauri::AppHandle) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+
+    let folder = dirs::config_dir()
+        .ok_or_else(|| "Could not resolve the user configuration directory".to_owned())?
+        .join("multistream");
+    std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
+    app.opener()
+        .open_path(folder.to_string_lossy().into_owned(), None::<String>)
+        .map_err(|error| error.to_string())
+}
 
 #[tauri::command]
 async fn splashscreen_ready(app: tauri::AppHandle) -> Result<(), String> {
@@ -146,6 +171,7 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_deep_link::init())
         .invoke_handler(tauri::generate_handler![
+            open_credentials_folder,
             notifications::send_notification,
             screenshot::save_screenshot,
             screenshot::open_screenshot_folder,
@@ -194,6 +220,14 @@ pub fn run() {
             youtube_resolve_live_id,
             youtube_check_channels_status,
             youtube_search_channels,
+            youtube_login,
+            youtube_cancel_login,
+            youtube_logout,
+            youtube_get_auth_state,
+            youtube_restore_auth,
+            youtube_set_channels,
+            youtube_send_message,
+            youtube_subscribe_channel,
             check_network_connectivity,
             linux_graphics::linux_get_graphics_status,
             linux_graphics::linux_set_hardware_acceleration,
@@ -288,6 +322,11 @@ pub fn run() {
                 });
             }
 
+            let youtube_state = YouTubeState::new();
+            app.manage(youtube_state);
+            let app_handle = app.handle().clone();
+            tauri::async_runtime::spawn(youtube::commands::youtube_restore_auth(app_handle));
+
             if cfg!(debug_assertions) {
                 app.handle().plugin(
                     tauri_plugin_log::Builder::default()
@@ -345,15 +384,6 @@ pub fn run() {
                 });
             "#;
 
-            // Windows WebView2 requires all windows in the same app to share identical 
-            // browser arguments and user agent, otherwise it crashes.
-            let browser_args = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
-                                --disable-background-timer-throttling \
-                                --disable-backgrounding-occluded-windows \
-                                --disable-renderer-backgrounding \
-                                --autoplay-policy=no-user-gesture-required";
-
-
             // resolve url for main window
             let url = if cfg!(debug_assertions) {
                 tauri::WebviewUrl::External("http://localhost:5173".parse().unwrap())
@@ -393,7 +423,7 @@ pub fn run() {
                 .maximized(true)
                 .background_color(Color(31, 34, 39, 255))
                 .user_agent(USER_AGENT)
-                .additional_browser_args(browser_args)
+                .additional_browser_args(BROWSER_ARGS)
                 .initialization_script_for_all_frames(STREAM_FILTER_SCRIPT)
                 .initialization_script_for_all_frames(graveyard_script)
                 .initialization_script_for_all_frames(TAB_AUDIO_SCRIPT)

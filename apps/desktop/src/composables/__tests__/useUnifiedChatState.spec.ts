@@ -16,6 +16,9 @@ vi.mock("@/composables/useTwitchAuth", () => ({
   }),
 }));
 
+const native = vi.hoisted(() => ({ active: true }));
+vi.mock("../useUpdater", () => ({ isTauri: () => native.active }));
+
 import { useUnifiedChatState } from "../useUnifiedChatState";
 
 describe("useUnifiedChatState", () => {
@@ -24,11 +27,29 @@ describe("useUnifiedChatState", () => {
   beforeEach(() => {
     scope = effectScope();
     mockStreams.value = [];
+    native.active = true;
     mockAuthenticated.value = false;
   });
 
   afterEach(() => {
     scope.stop();
+  });
+
+  it.each([true, false])("includes YouTube feeds only in Tauri (%s)", (tauri) => {
+    // Arrange
+    native.active = tauri;
+    mockStreams.value = [
+      { platform: "youtube", channel: "AbCdEfGhIjK" },
+      { platform: "youtube", channel: "aBcDeFgHiJk" },
+    ];
+
+    // Act
+    const { unifiedChatState } = scope.run(useUnifiedChatState)!;
+
+    // Assert
+    expect(unifiedChatState.value.showUnifiedChat).toBe(tauri);
+    expect(unifiedChatState.value.totalReadable).toBe(tauri ? 2 : 0);
+    expect(unifiedChatState.value.activePlatforms).toEqual(tauri ? ["youtube"] : []);
   });
 
   it("does not show unified chat when there are less than 2 total streams", () => {

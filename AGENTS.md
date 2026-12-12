@@ -99,7 +99,7 @@ _(See [`multistream-desktop-backend`](.agents/skills/desktop-backend/SKILL.md) f
   - `kick/`: Kick API integration, OAuth flows, and WebSocket chat subscriptions.
   - `twitch/`: Twitch API integration and IRC chat connections.
   - `recording/`: Logic for capturing and recording streams/VODs.
-  - `youtube/`: YouTube live stream scraping, multi-stream concurrent discovery, and suggestions.
+  - `youtube/`: YouTube live discovery, multi-stream suggestions, Google session management, and native live chat.
   - `models.rs`: Shared data structures and serialization models.
   - `main.rs`: Application entry point.
   - `lib.rs`: Main Tauri Builder setup, plugins initialization, and IPC commands registration.
@@ -161,12 +161,12 @@ _(See [`multistream-website`](.agents/skills/website/SKILL.md) for full guide)_
     | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
     | **Twitch** | Official Iframe / Native HLS (Experimental) | ✅ Native | ✅ Native | IRC over WebSocket | GQL / API | ✅ Supported | ✅ Yes (Iframe) / ❌ No (HLS) |
     | **Kick** | Official Iframe | ✅ Native | ✅ Native | Pusher WebSocket | HTTP + Cloudflare bypass | ✅ Supported | ✅ Yes |
-    | **YouTube** | Official Iframe | ✅ Embed | ❌ Embed only | Official Iframe Embed | Local 2-Phase Scraping | ❌ Disabled (CDN drift) | ✅ Yes |
+    | **YouTube** | Official Iframe | ✅ Native on desktop, iframe on web | ✅ Native on desktop with login | InnerTube HTTP polling on desktop | Local 2-Phase Scraping | ❌ Disabled (CDN drift) | ✅ Yes |
     | **Custom** | Embed URL (Iframe) | ❌ None | ❌ None | None | None (Embed URL only) | ❌ Disabled | ❌ No (Immediate GC) |
 
   - **Twitch Integration:**
     - **Chat Protocol:** Twitch uses standard IRC connections.
-    - **Unified Chat (`useUnifiedChat.ts`):** Strictly READ-ONLY. It multiplexes multiple IRC channels into a single feed. Do NOT attempt to add message-sending logic here.
+    - **Unified Chat (`useUnifiedChat.ts`):** The view is read-only and combines Twitch, Kick, and YouTube messages from the active tab. Keep send controls in the individual chat views. Use platform plus channel as the feed identity, with case-insensitive Twitch and Kick names and exact YouTube video IDs.
     - **Native Individual Chat (`TwitchNativeChat.vue`):** Supports sending messages via `twitch_send_message` IPC.
     - **Optimistic UI & Smart Rollback:** Messages sent are optimistically injected with `isPending=true`. If the Rust IRC client receives a `NOTICE` (error) from Twitch, it emits a `twitch-chat-error` event. The frontend intercepts this, removes the pending message, restores the user's input text, and displays a toast. Never wait for a server round-trip to render user messages.
     - **Optimistic Deletion Strategy:** When rolling back an optimistic message (e.g., in `removeLastLocalMessage`), always iterate the message list from the **end to the beginning** (reverse scan) to ensure the _most recently_ sent pending message is targeted.
@@ -241,7 +241,15 @@ _(See [`multistream-website`](.agents/skills/website/SKILL.md) for full guide)_
 - **AVOID TRIAL AND ERROR:** When lacking context or information about a framework, library, or API, do not rely on trial and error. Always use the **Context7 MCP** to query and fetch the most up-to-date documentation.
 - **PRAGMATISM & PUSHBACK:** If a user requests a change or asks you to implement feedback from automated tools (e.g. CodeRabbit, linters) that adds significant maintenance burden, overengineering, or rigid corporate patterns (like strict hashes for all dependencies) to this personal project, YOU MUST QUESTION IT FIRST. Explain the trade-offs (e.g. 'If we do this, it will be a nightmare to maintain because X') and explicitly ask the user if they still want to proceed, or suggest a simpler pragmatic alternative. Do not blindly implement complex overhead without validating if it makes sense for the project's scale.
 
+### YouTube Authentication & Native Live Chat
+
+- **Session safety:** Read YouTube cookies in the incognito login WebView off the Windows UI thread. Apply validation results, cookie rotations, and revocations only if their captured session generation is still current under the auth lock. Revoke on HTTP 401 or explicit `UNAUTHENTICATED`. Preserve credentials on transport errors, HTTP 429/503, inconclusive responses, and 403 without an explicit auth rejection.
+- **Poller lifecycle:** Serialize desired-channel IPC updates, invalidate an unfinished join on teardown, and replace ended pollers when synchronizing channels. Reload emote mappings after a new bootstrap and keep log excerpts UTF-8 safe.
+- **Send and subscribe:** Roll back optimistic sends by their local message ID. Resolve the subscription target from `ytInitialPlayerResponse.videoDetails.channelId` and use discovered subscription parameters only when associated with that owner.
+- **Unified feed:** Deduplicate YouTube events by video ID and message ID within and across batches. Resolve names and avatars reactively from live status as it arrives.
+
 ## Documentation Map
 
 - **[`docs/architecture.md`](docs/architecture.md)**: Operational map for monorepo systems, frontend, backend IPC, and QA gates.
 - **[`docs/youtube-live-architecture.md`](docs/youtube-live-architecture.md)**: Operational map for YouTube scraping, anti-429 semaphore, and pagination bypass.
+- **[`docs/youtube-native-chat-architecture.md`](docs/youtube-native-chat-architecture.md)**: YouTube login, session generations, polling, and the active-tab chat feed.

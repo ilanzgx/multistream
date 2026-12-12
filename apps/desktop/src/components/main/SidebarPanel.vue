@@ -363,6 +363,7 @@ onUnmounted(() => {
                         :class="{
                           'text-[#bf94ff]': platform === 'twitch',
                           'text-[#53fc18]': platform === 'kick',
+                          'text-[#FF0000]': platform === 'youtube',
                         }"
                       />
                     </div>
@@ -406,6 +407,7 @@ onUnmounted(() => {
                           :class="{
                             'text-[#bf94ff]': platform === 'twitch',
                             'text-[#53fc18]': platform === 'kick',
+                            'text-[#FF0000]': platform === 'youtube',
                           }"
                         />
                       </div>

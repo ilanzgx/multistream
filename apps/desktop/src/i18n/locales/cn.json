@@ -69,7 +69,14 @@
       "disclaimer": "Multistream 是一个独立的开源客户端，与 Twitch、Kick、YouTube 或 Amazon 均无关联，亦未获得其认可或赞助。",
       "disconnectConfirmTitle": "断开账户连接？",
       "disconnectConfirmDescription": "您确定要断开您的 {platform} 账户连接吗？您需要重新登录才能使用聊天并同步关注的频道。",
-      "disconnectConfirmButton": "断开连接"
+      "disconnectConfirmButton": "断开连接",
+      "youtubeConnect": "连接 YouTube",
+      "youtubeWindowHint": "请在打开的窗口中登录 Google。如果您有多个频道，请选择要用于聊天的频道。",
+      "youtubeBlockedHint": "Google 可能会阻止部分账号或系统的登录。请关闭重试，或检查您的 Google 安全设置。",
+      "privacyNotice": "Multistream 直接连接平台。",
+      "privacyLocalSession": "用于保持登录的数据只保存在这台电脑上。",
+      "privacyFolderLink": "打开会话文件夹",
+      "privacyFolderError": "无法打开会话文件夹。"
     },
     "backup": {
       "title": "数据与备份",
@@ -356,7 +363,27 @@
     "mention": "提及",
     "reward": "频道积分奖励",
     "highlightedMessage": "突出显示的消息",
-    "loadError": "无法加载聊天。请重新打开应用。"
+    "loadError": "无法加载聊天。请重新打开应用。",
+    "loginPromptYoutube": "连接您的 YouTube 账号以在此直播聊天中发送消息。",
+    "youtube": {
+      "disabled": "此直播已禁用实时聊天。",
+      "superchat": "Super Chat",
+      "supersticker": "Super Sticker",
+      "membership": "会员",
+      "authExpired": "您的 YouTube 会话已过期。请重新连接账号以发送消息。",
+      "charLimit": "{count}/{max}",
+      "subscribersOnlyTitle": "仅限订阅者模式",
+      "subscribersOnlyHint": "在 YouTube 上订阅此频道以发送消息。",
+      "membersOnlyTitle": "仅限会员模式",
+      "membersOnlyHint": "只有频道会员可以在此聊天中发送消息。",
+      "restrictedTitle": "聊天受限",
+      "closeSuperChat": "关闭 Super Chat",
+      "subscribeButton": "订阅",
+      "subscribedSuccess": "已订阅频道！",
+      "subscribedWaitHint": "已订阅！部分频道在订阅后需要等待几分钟（例如 10 分钟）才能解锁聊天。",
+      "authStorageWarning": "你已退出 YouTube，但无法从此设备移除已保存的登录会话。",
+      "restrictedHint": "此直播聊天目前限制可以发送消息的用户。"
+    }
   },
   "confirm": {
     "deleteOrphan": {

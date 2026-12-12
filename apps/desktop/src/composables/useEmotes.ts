@@ -40,6 +40,7 @@ interface BttvChannelResponse {
 import { API_CONFIG } from "@/config/api";
 import { CDN_CONFIG } from "@/config/cdn";
 import { TWITCH_GLOBAL_EMOTES } from "@/config/twitchGlobalEmotes";
+import type { YouTubeMessageRun } from "@/composables/useYoutubeChat";
 
 type RawToken =
   | { type: "text"; content: string }
@@ -491,11 +492,64 @@ const _useEmotes = () => {
     return dict;
   };
 
+  const parseYouTubeRuns = (runs: YouTubeMessageRun[]): ParsedToken[] => {
+    const finalTokens: ParsedToken[] = [];
+
+    for (const run of runs) {
+      if (run.type === "emote") {
+        finalTokens.push({ type: "emote", content: run.url, code: run.code });
+        continue;
+      }
+
+      const content = run.content;
+      if (!content) continue;
+
+      let lastIndex = 0;
+      let match: RegExpExecArray | null;
+      URL_REGEX.lastIndex = 0;
+
+      while ((match = URL_REGEX.exec(content)) !== null) {
+        let url = match[0];
+        const start = match.index;
+
+        let depth = 0;
+        let end = 0;
+        for (let i = 0; i < url.length; i++) {
+          const character = url.charAt(i);
+          if (character === "(") depth++;
+          if (character === ")") {
+            if (depth === 0) continue;
+            depth--;
+          }
+          if (!/[.,;:!?]/.test(character)) end = i + 1;
+        }
+        url = url.slice(0, end);
+        if (!/^(?:https?:\/\/|www\.)[^/]/i.test(url)) continue;
+        URL_REGEX.lastIndex = start + url.length;
+
+        if (start > lastIndex) {
+          finalTokens.push({ type: "text", content: content.substring(lastIndex, start) });
+        }
+
+        const href = url.toLowerCase().startsWith("www.") ? `https://${url}` : url;
+        finalTokens.push({ type: "link", content: url, url: href });
+        lastIndex = URL_REGEX.lastIndex;
+      }
+
+      if (lastIndex < content.length) {
+        finalTokens.push({ type: "text", content: content.substring(lastIndex) });
+      }
+    }
+
+    return finalTokens;
+  };
+
   loadGlobalEmotes().catch(console.error);
 
   return {
     loadChannelEmotes,
     parseMessage,
+    parseYouTubeRuns,
     encodeKickMessage,
     getEmoteDictionary,
   };
