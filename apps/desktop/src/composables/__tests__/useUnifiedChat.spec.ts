@@ -56,6 +56,35 @@ describe("useUnifiedChat", () => {
   const listenerCallbacks: Record<string, EventCallback> = {};
   const unlistenFns: Record<string, ReturnType<typeof vi.fn>> = {};
 
+  it.each(["youtube", "twitch"])(
+    "flushes a mixed lot starting with %s without crossing feeds",
+    async (first) => {
+      // Arrange
+      const channel = "AbCdEfGhIjK";
+      const chat = scope.run(() => useUnifiedChat())!;
+      await vi.advanceTimersByTimeAsync(0);
+      const twitch = () => emitChatMessage("unified-chat-message", channel.toLowerCase(), "twitch");
+      const youtube = () => emitChatMessage("youtube-chat-message", channel, "youtube");
+
+      // Act
+      (first === "youtube" ? youtube : twitch)();
+      emitChatMessage("kick-chat-message", channel.toLowerCase(), "kick");
+      (first === "youtube" ? twitch : youtube)();
+      await vi.advanceTimersByTimeAsync(49);
+      const beforeFlush = chat.channelMessagesMap.value[channel.toLowerCase()];
+      await vi.advanceTimersByTimeAsync(1);
+
+      // Assert
+      expect(beforeFlush).toBeUndefined();
+      expect(chat.messages.value.slice(0, 3).map(({ id }) => id)).toEqual(
+        first === "youtube" ? ["twitch", "kick", "youtube"] : ["youtube", "kick", "twitch"]
+      );
+      expect(chat.channelMessagesMap.value[channel.toLowerCase()]?.map(({ id }) => id)).toEqual([
+        "twitch",
+      ]);
+    }
+  );
+
   function emitChatMessage(event: string, channel: string, id: string) {
     listenerCallbacks[event]?.({
       payload: {
