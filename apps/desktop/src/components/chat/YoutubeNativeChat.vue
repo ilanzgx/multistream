@@ -1,5 +1,6 @@
 <script lang="ts" setup>
 import { ref, computed, onMounted, onUnmounted, nextTick, watch } from "vue";
+import { canPublish, reserveSend } from "@/lib/youtubeSendGuard";
 import { Send, WifiOff, RefreshCw, ArrowDown, MessageSquareOff, Lock } from "@lucide/vue";
 import { useYoutubeChat } from "@/composables/useYoutubeChat";
 import { useYoutubeAuth } from "@/composables/useYoutubeAuth";
@@ -68,6 +69,7 @@ async function handleSubscribe() {
     toast.success(t("chat.youtube.subscribedSuccess"), { position: "bottom-right" });
   } catch (error) {
     if (revision.value !== subscriptionRevision) return;
+    if (error === "YOUTUBE_THROTTLED") return;
     console.error("Failed to subscribe to YouTube channel", error);
     toast.error(typeof error === "string" ? error : t("chat.sendError"), {
       position: "bottom-right",
@@ -110,7 +112,10 @@ const canType = computed(
     !restriction.value?.restricted &&
     !isSending.value
 );
-const canSend = computed(() => canType.value && Boolean(draft.value) && !isOverLimit.value);
+const canSend = computed(
+  () =>
+    canType.value && Boolean(draft.value) && !isOverLimit.value && canPublish(videoId, draft.value)
+);
 
 function handleMention(targetUsername: string) {
   const tag = `@${targetUsername} `;
@@ -145,7 +150,7 @@ function scrollToBottom() {
 }
 
 async function handleSend() {
-  if (!canSend.value) return;
+  if (!canSend.value || !reserveSend(videoId, draft.value)) return;
   const text = draft.value;
 
   const sender = username.value || t("chat.you");
@@ -174,6 +179,7 @@ async function handleSend() {
     if (restored && !newMessage.value) {
       newMessage.value = restored;
     }
+    if (error === "YOUTUBE_THROTTLED") return;
     console.error("Failed to send YouTube message", error);
     toast.error(typeof error === "string" ? error : t("chat.sendError"), {
       position: "bottom-right",

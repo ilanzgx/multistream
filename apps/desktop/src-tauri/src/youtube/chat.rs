@@ -1419,6 +1419,20 @@ pub async fn send_chat_message(
         .header("X-YouTube-Client-Name", "1")
         .header("X-YouTube-Client-Version", &ctx.client_version)
         .json(&body);
+    {
+        let _current = state
+            .lock_current_auth(generation)
+            .await
+            .ok_or(YouTubeError::Throttled)?;
+        if WRITE.blocked() {
+            return Err(YouTubeError::Throttled);
+        }
+        state
+            .sends
+            .lock()
+            .await
+            .reserve(video_id, trimmed, std::time::Instant::now())?;
+    }
     let resp = WRITE.send(request, false).await?;
 
     let data = read_chat_response(app, generation, resp).await?;
@@ -1636,6 +1650,7 @@ async fn revoke_auth_for_task(
     } else {
         None
     };
+    *state.sends.lock().await = Default::default();
     *current = None;
     state.advance_auth_generation();
     let _ = app.emit(

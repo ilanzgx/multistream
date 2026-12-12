@@ -157,6 +157,7 @@ pub async fn youtube_login(
             return Err(YouTubeError::LoginCancelled);
         }
         auth::store_auth(&info)?;
+        *state.sends.lock().await = Default::default();
         *current = Some(info);
         state.advance_auth_generation();
         emit_auth_state(&app, current.as_ref());
@@ -195,6 +196,7 @@ pub async fn youtube_logout(
     state: State<'_, YouTubeState>,
 ) -> Result<(), YouTubeError> {
     let mut current = state.auth.lock().await;
+    *state.sends.lock().await = Default::default();
     *current = None;
     state.advance_auth_generation();
     let _ = app.emit(

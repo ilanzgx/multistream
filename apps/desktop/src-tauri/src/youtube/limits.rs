@@ -94,6 +94,24 @@ impl Gate {
     }
 }
 
+#[derive(Default)]
+pub struct Sends(Vec<(Instant, String, [u8; 32])>);
+impl Sends {
+    pub fn reserve(&mut self, video: &str, text: &str, now: Instant) -> Result<(), YouTubeError> {
+        use sha2::{Digest, Sha256};
+        let digest: [u8; 32] = Sha256::digest(text.trim().as_bytes()).into();
+        self.0
+            .retain(|(at, _, _)| now.duration_since(*at) < Duration::from_secs(5));
+        if self.0.iter().any(|(at, id, msg)| {
+            now.duration_since(*at) < Duration::from_secs(1) || (id == video && *msg == digest)
+        }) {
+            return Err(YouTubeError::Throttled);
+        }
+        self.0.push((now, video.into(), digest));
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -123,6 +141,28 @@ mod tests {
         assert!(!Gate::new().blocked());
     }
 
+    #[test]
+    fn interleaved_attempts_share_one_account_window() {
+        // Arrange
+        let start = Instant::now();
+        let mut sends = Sends::default();
+        // Act
+        let mut send = |id, msg, ms| {
+            sends
+                .reserve(id, msg, start + Duration::from_millis(ms))
+                .is_ok()
+        };
+        let results = [
+            send("A", " hi ", 0),
+            send("B", "other", 999),
+            send("A", "other", 1000),
+            send("A", "hi", 2000),
+            send("a", "hi", 2000),
+            send("A", "hi", 5000),
+        ];
+        // Assert
+        assert_eq!(results, [true, false, true, false, true, true]);
+    }
     #[test]
     fn throttle_only_extends_deadlines() {
         // Arrange
