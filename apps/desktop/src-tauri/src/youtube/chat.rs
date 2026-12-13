@@ -997,6 +997,20 @@ async fn account_panel(
     Ok((bootstrap.context, data, headers))
 }
 
+fn eligibility_delay(age: Duration) -> Duration {
+    Duration::from_secs(match age.as_secs() {
+        0..=299 => 60,
+        300..=899 => 120,
+        _ => 300,
+    })
+}
+
+fn panel_failure_delay(failures: &mut usize) -> Duration {
+    let seconds = [30, 60, 120, 300][*failures];
+    *failures = (*failures + 1).min(3);
+    Duration::from_secs(seconds)
+}
+
 fn spawn_channel_poller(
     app: AppHandle,
     video_id: String,
@@ -1145,22 +1159,22 @@ fn spawn_channel_poller(
                                     store_auth,
                                 )
                                 .await;
-                                panel_retry = None;
+                                let Some(_task) =
+                                    lock_current_task(&state, &video_id, &identity).await
+                                else {
+                                    return;
+                                };
                                 panel_failures = 0;
-                                // Subscription age can unlock sending without changing the public panel.
                                 let mut pending = state.pending_subscriptions.lock().await;
-                                if pending
-                                    .get(&video_id)
-                                    .is_some_and(|since| since.elapsed() < Duration::from_secs(300))
-                                    && extract_chat_restriction(&video_id, &data).is_some_and(|r| {
-                                        r.mode.as_deref() == Some("subscribers_only")
-                                    })
+                                // Missing panel data cannot confirm that participation was unlocked.
+                                if extract_chat_restriction(&video_id, &data)
+                                    .is_some_and(|r| r.mode.as_deref() != Some("subscribers_only"))
                                 {
-                                    panel_retry =
-                                        Some(std::time::Instant::now() + Duration::from_secs(60));
-                                } else {
                                     pending.remove(&video_id);
                                 }
+                                panel_retry = pending.get(&video_id).map(|since| {
+                                    std::time::Instant::now() + eligibility_delay(since.elapsed())
+                                });
                                 panel = Some((ctx, data));
                             }
                             Err(YouTubeError::AuthExpired) => {
@@ -1175,9 +1189,10 @@ fn spawn_channel_poller(
                                 }
                             }
                             Err(_) => {
-                                panel_failures += 1;
-                                panel_retry = (panel_failures <= 2)
-                                    .then(|| std::time::Instant::now() + Duration::from_secs(30));
+                                panel_retry = Some(
+                                    std::time::Instant::now()
+                                        + panel_failure_delay(&mut panel_failures),
+                                );
                             }
                         }
                         previous_public_panel = public_panel;
@@ -1672,6 +1687,26 @@ async fn revoke_auth_for_task(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn eligibility_checks_continue_beyond_ten_minutes() {
+        // Arrange
+        let ages = [299, 300, 600, 900, 3600];
+        // Act
+        let delays = ages.map(|age| eligibility_delay(Duration::from_secs(age)).as_secs());
+        // Assert
+        assert_eq!(delays, [60, 120, 120, 300, 300]);
+    }
+
+    #[test]
+    fn panel_recovery_keeps_retrying_after_three_failures() {
+        // Arrange
+        let mut failures = 0;
+        // Act
+        let delays = [(); 6].map(|_| panel_failure_delay(&mut failures).as_secs());
+        // Assert
+        assert_eq!(delays, [30, 60, 120, 300, 300, 300]);
+    }
 
     #[test]
     fn public_continuations_do_not_send_account_headers() {

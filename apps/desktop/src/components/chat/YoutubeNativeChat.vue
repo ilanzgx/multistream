@@ -1,6 +1,11 @@
 <script lang="ts" setup>
 import { ref, computed, onMounted, onUnmounted, nextTick, watch } from "vue";
-import { canPublish, reserveSend } from "@/lib/youtubeSendGuard";
+import {
+  canPublish,
+  handleWriteThrottle,
+  reserveSend,
+  writesBlocked,
+} from "@/lib/youtubeSendGuard";
 import { Send, WifiOff, RefreshCw, ArrowDown, MessageSquareOff, Lock } from "@lucide/vue";
 import { useYoutubeChat } from "@/composables/useYoutubeChat";
 import { useYoutubeAuth } from "@/composables/useYoutubeAuth";
@@ -58,7 +63,13 @@ const restrictionHint = computed(() => {
 });
 
 async function handleSubscribe() {
-  if (!authenticated.value || !isOnline.value || isSubscribing.value || hasSubscribedJustNow.value)
+  if (
+    writesBlocked.value ||
+    !authenticated.value ||
+    !isOnline.value ||
+    isSubscribing.value ||
+    hasSubscribedJustNow.value
+  )
     return;
   const subscriptionRevision = revision.value;
   isSubscribing.value = true;
@@ -68,8 +79,7 @@ async function handleSubscribe() {
     hasSubscribedJustNow.value = true;
     toast.success(t("chat.youtube.subscribedSuccess"), { position: "bottom-right" });
   } catch (error) {
-    if (revision.value !== subscriptionRevision) return;
-    if (error === "YOUTUBE_THROTTLED") return;
+    if (handleWriteThrottle(error) || revision.value !== subscriptionRevision) return;
     console.error("Failed to subscribe to YouTube channel", error);
     toast.error(typeof error === "string" ? error : t("chat.sendError"), {
       position: "bottom-right",
@@ -179,7 +189,7 @@ async function handleSend() {
     if (restored && !newMessage.value) {
       newMessage.value = restored;
     }
-    if (error === "YOUTUBE_THROTTLED") return;
+    if (handleWriteThrottle(error)) return;
     console.error("Failed to send YouTube message", error);
     toast.error(typeof error === "string" ? error : t("chat.sendError"), {
       position: "bottom-right",
@@ -319,7 +329,7 @@ onUnmounted(() => {
           v-if="restriction.mode === 'subscribers_only' && !hasSubscribedJustNow"
           type="button"
           class="h-7 px-3 rounded-full bg-[#f1f1f1] hover:bg-[#d9d9d9] active:scale-[0.98] text-[#0f0f0f] text-[11px] font-medium shrink-0 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-          :disabled="!isOnline || isSubscribing"
+          :disabled="!isOnline || isSubscribing || writesBlocked"
           @click="handleSubscribe"
         >
           {{ t("chat.youtube.subscribeButton") }}

@@ -238,7 +238,9 @@ pub async fn youtube_send_message(
     video_id: String,
     message: String,
 ) -> Result<YouTubeSendReceipt, YouTubeError> {
-    chat::send_chat_message(&app, &video_id, &message).await
+    chat::send_chat_message(&app, &video_id, &message)
+        .await
+        .map_err(|error| super::limits::WRITE.write_error(error))
 }
 
 #[tauri::command]
@@ -246,5 +248,7 @@ pub async fn youtube_subscribe_channel(
     app: AppHandle,
     video_id: String,
 ) -> Result<(), YouTubeError> {
-    chat::subscribe_to_channel(&app, &video_id).await
+    chat::subscribe_to_channel(&app, &video_id)
+        .await
+        .map_err(|error| super::limits::WRITE.write_error(error))
 }

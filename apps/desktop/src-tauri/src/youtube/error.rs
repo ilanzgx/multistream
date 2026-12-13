@@ -5,6 +5,8 @@ use thiserror::Error;
 pub enum YouTubeError {
     #[error("YOUTUBE_THROTTLED")]
     Throttled,
+    #[error("YouTube write cooldown")]
+    WriteCooldown(u64),
     #[error("Login required")]
     LoginRequired,
     #[error("HTTP request failed: {0}")]
@@ -37,6 +39,9 @@ impl Serialize for YouTubeError {
     where
         S: serde::Serializer,
     {
+        if let Self::WriteCooldown(ms) = self {
+            return serde_json::json!({ "youtubeWriteCooldownMs": ms }).serialize(serializer);
+        }
         serializer.serialize_str(&self.to_string())
     }
 }

@@ -133,6 +133,10 @@ Use `cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml`, `bun run de
 
 Public watch pages and continuations use their own visitor context without account cookies. Only an explicit LOGIN_REQUIRED player response permits authenticated polling. Public responses cannot rotate or revoke credentials. Signed-in clients fetch a separate account panel for restrictions, sending parameters and emotes on initialization and public permission changes. Account changes restart tasks and subscription success refreshes the affected chat.
 
+After a subscription, the next successful public poll checks eligibility when the account refresh is due. The interval starts at one minute, increases to two minutes after five minutes and reaches five minutes after fifteen minutes. A missing panel leaves the subscription pending. Failed account requests retry after 30, 60, 120 and then 300 seconds until recovery.
+
+When YouTube limits writes, the backend returns the remaining delay to the desktop client. All YouTube chats disable sending and subscribing for that duration. Users can keep editing their drafts. The client never resubmits a blocked action automatically.
+
 The initial continuation honors an explicit delay. Subsequent polls default to three seconds and wait at least one second including time spent delivering messages. HTTP 429 pauses the affected request group (reading, authentication or writing). Retry-After accepts seconds or an HTTP date. Missing or invalid guidance uses 30, 60, 120 and then 300 seconds. Writes are never replayed automatically.
 
 The local guard allows one send per second across the account and blocks identical trimmed text for five seconds per case-sensitive video ID. It keeps recent attempts in memory only. These safeguards are not official service limits. Internal endpoints may change or become unavailable.

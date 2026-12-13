@@ -62,6 +62,21 @@ impl Gate {
             tokio::time::sleep(delay.min(Duration::from_secs(3600))).await;
         }
     }
+    pub fn write_error(&self, error: YouTubeError) -> YouTubeError {
+        if matches!(error, YouTubeError::Throttled) {
+            let remaining = self.0.lock().unwrap().remaining();
+            if !remaining.is_zero() {
+                return YouTubeError::WriteCooldown(
+                    remaining
+                        .as_nanos()
+                        .div_ceil(1_000_000)
+                        .min(u64::MAX as u128) as u64,
+                );
+            }
+        }
+        error
+    }
+
     pub fn blocked(&self) -> bool {
         !self.0.lock().unwrap().remaining().is_zero()
     }
@@ -137,6 +152,9 @@ mod tests {
         // Assert
         assert!(matches!(first, Err(YouTubeError::Throttled)));
         assert!(matches!(second, Err(YouTubeError::Throttled)));
+        let error = gate.write_error(YouTubeError::Throttled);
+        let payload = serde_json::to_value(error).unwrap();
+        assert!((1..=3_600_000).contains(&payload["youtubeWriteCooldownMs"].as_u64().unwrap()));
         assert!(waiting.is_err());
         assert!(!Gate::new().blocked());
     }
