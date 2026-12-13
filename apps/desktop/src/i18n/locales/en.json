@@ -524,7 +524,8 @@
       "escTitle": "Exit & Dismiss",
       "esc": "Exit fullscreen, immersive view, or dismiss sidebars",
       "fullscreenTitle": "Fullscreen",
-      "fullscreen": "Toggle application fullscreen"
+      "fullscreen": "Toggle application fullscreen",
+      "restoreTab": "Reopen the last closed tab"
     },
     "goToStep": "Go to step {step}",
     "hintLabel": "Tip"

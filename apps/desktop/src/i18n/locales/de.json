@@ -524,7 +524,8 @@
       "escTitle": "Beenden & Schließen",
       "esc": "Vollbild, immersiven Modus verlassen oder Bedienfelder schließen",
       "fullscreenTitle": "Vollbild",
-      "fullscreen": "Vollbildmodus der Anwendung umschalten"
+      "fullscreen": "Vollbildmodus der Anwendung umschalten",
+      "restoreTab": "Zuletzt geschlossenen Tab wieder öffnen"
     },
     "goToStep": "Zu Schritt {step}",
     "hintLabel": "Tipp"

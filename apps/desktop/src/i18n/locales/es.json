@@ -524,7 +524,8 @@
       "escTitle": "Salir y Ocultar",
       "esc": "Salir de pantalla completa, modo inmersivo o cerrar paneles",
       "fullscreenTitle": "Pantalla Completa",
-      "fullscreen": "Alternar pantalla completa de la aplicación"
+      "fullscreen": "Alternar pantalla completa de la aplicación",
+      "restoreTab": "Volver a abrir la última pestaña cerrada"
     },
     "goToStep": "Ir al paso {step}",
     "hintLabel": "Consejo"

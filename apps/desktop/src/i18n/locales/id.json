@@ -524,7 +524,8 @@
       "escTitle": "Keluar & Sembunyikan",
       "esc": "Keluar dari layar penuh, mode imersif, atau tutup panel",
       "fullscreenTitle": "Layar Penuh",
-      "fullscreen": "Alihkan mode layar penuh aplikasi"
+      "fullscreen": "Alihkan mode layar penuh aplikasi",
+      "restoreTab": "Buka kembali tab terakhir yang ditutup"
     },
     "goToStep": "Buka langkah {step}",
     "hintLabel": "Tips"

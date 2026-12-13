@@ -524,7 +524,8 @@
       "escTitle": "退出并隐藏",
       "esc": "退出全屏、沉浸模式或关闭面板",
       "fullscreenTitle": "全屏",
-      "fullscreen": "切换应用程序全屏模式"
+      "fullscreen": "切换应用程序全屏模式",
+      "restoreTab": "重新打开上次关闭的标签页"
     },
     "goToStep": "前往第 {step} 步",
     "hintLabel": "提示"

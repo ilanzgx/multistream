@@ -524,7 +524,8 @@
       "escTitle": "Çık ve Gizle",
       "esc": "Tam ekrandan, sürükleyici moddan çıkın veya panelleri kapatın",
       "fullscreenTitle": "Tam Ekran",
-      "fullscreen": "Uygulama tam ekran modunu aç/kapat"
+      "fullscreen": "Uygulama tam ekran modunu aç/kapat",
+      "restoreTab": "Son kapatılan sekmeyi yeniden aç"
     },
     "goToStep": "Adıma git: {step}",
     "hintLabel": "İpucu"

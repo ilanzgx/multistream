@@ -524,7 +524,8 @@
       "escTitle": "Quitter et masquer",
       "esc": "Quitter le plein écran, le mode immersif ou fermer les panneaux",
       "fullscreenTitle": "Plein écran",
-      "fullscreen": "Basculer l'application en plein écran"
+      "fullscreen": "Basculer l'application en plein écran",
+      "restoreTab": "Rouvrir le dernier onglet fermé"
     },
     "goToStep": "Aller à l'étape {step}",
     "hintLabel": "Astuce"

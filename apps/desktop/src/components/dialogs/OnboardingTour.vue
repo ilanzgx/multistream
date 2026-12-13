@@ -40,6 +40,7 @@ const emit = defineEmits<{
 }>();
 
 const currentStep = ref(1);
+const restoreShortcut = navigator.platform.startsWith("Mac") ? "⌘ + ⇧ + T" : "Ctrl + Shift + T";
 const { isSupported } = useTranscription();
 
 const visibleSteps = computed(() => {
@@ -612,7 +613,7 @@ onUnmounted(() => {
                 </div>
               </div>
 
-              <!-- STEP 7: 2x2 Keyboard Shortcuts Grid -->
+              <!-- STEP 7: Keyboard Shortcuts -->
               <div
                 v-else-if="currentStep === 7"
                 class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 p-3.5 bg-[#181a1f] rounded-xl border border-[#262930]"
@@ -730,6 +731,18 @@ onUnmounted(() => {
                       $t("onboarding.step7.esc")
                     }}</span>
                   </div>
+                </div>
+                <div
+                  class="sm:col-span-2 flex items-center gap-3 p-3 bg-[#14161a] border border-[#262930] rounded-lg"
+                >
+                  <kbd
+                    class="flex items-center px-1.5 h-8 text-xs font-semibold text-white bg-[#1e2127] border border-[#3a3f4b] rounded-lg shadow-xs shrink-0"
+                  >
+                    {{ restoreShortcut }}
+                  </kbd>
+                  <span class="text-xs font-semibold text-white">{{
+                    $t("onboarding.step7.restoreTab")
+                  }}</span>
                 </div>
               </div>
             </div>

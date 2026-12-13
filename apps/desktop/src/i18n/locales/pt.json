@@ -524,7 +524,8 @@
       "escTitle": "Sair e Ocultar",
       "esc": "Sair da tela cheia, modo imersivo ou fechar painéis",
       "fullscreenTitle": "Tela Cheia",
-      "fullscreen": "Alternar tela cheia da aplicação"
+      "fullscreen": "Alternar tela cheia da aplicação",
+      "restoreTab": "Reabrir a última aba fechada"
     },
     "goToStep": "Ir para a etapa {step}",
     "hintLabel": "Dica"

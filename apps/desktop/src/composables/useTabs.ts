@@ -78,6 +78,7 @@ const readLegacySelectedChat = (): string => {
 const _useTabs = () => {
   const tabs = useStorage<StreamTab[]>("multistream.tabs", []);
   const activeTabId = useStorage<string>("multistream.activeTabId", "");
+  const closedTabs: { tab: StreamTab; index: number }[] = [];
 
   const ensureValidState = () => {
     if (tabs.value.length === 0) {
@@ -224,7 +225,13 @@ const _useTabs = () => {
     const index = tabs.value.findIndex((tab) => tab.id === tabId);
     if (index === -1) return null;
 
-    const removedTab = tabs.value[index]!;
+    const removedTab = tabs.value[index];
+    if (!removedTab) return null;
+    closedTabs.push({
+      index,
+      tab: { ...removedTab, streams: removedTab.streams.map((stream) => ({ ...stream })) },
+    });
+    if (closedTabs.length > MAX_TABS) closedTabs.shift();
     const remaining = tabs.value.filter((tab) => tab.id !== tabId);
 
     if (activeTabId.value === tabId) {
@@ -235,6 +242,34 @@ const _useTabs = () => {
     tabs.value = remaining;
     mountedTabIds.delete(tabId);
     return removedTab.streams;
+  };
+
+  const restoreClosedTab = () => {
+    const entry = closedTabs.at(-1);
+    if (!entry) return "empty";
+    if (tabs.value.length >= MAX_TABS) return "maxTabs";
+
+    const { tab, index } = entry;
+    if (allStreams.value.length + tab.streams.length > MAX_GLOBAL_STREAMS) return "maxStreams";
+    if (tab.streams.some((s) => findTabByStream(s.channel, s.platform, s.iframeUrl))) {
+      return "duplicate";
+    }
+
+    // Suspended graveyard players must never be reused by a restored stream.
+    const streams = tab.streams.map((stream) => ({ ...stream, id: crypto.randomUUID() }));
+    const focusIndex = tab.streams.findIndex((stream) => stream.id === tab.focusedStreamId);
+    const restored = createEmptyTab({
+      name: tab.name,
+      streams,
+      selectedChat: tab.selectedChat,
+      focusedStreamId: streams[focusIndex]?.id ?? null,
+    });
+    const next = [...tabs.value];
+    next.splice(index, 0, restored);
+    tabs.value = next;
+    activeTabId.value = restored.id;
+    closedTabs.pop();
+    return "restored";
   };
 
   const renameTab = (tabId: string, name: string | null) => {
@@ -338,6 +373,7 @@ const _useTabs = () => {
   };
 
   const resetTabs = () => {
+    closedTabs.length = 0;
     const freshTab = createEmptyTab();
     mountedTabIds.clear();
     mountedTabIds.add(freshTab.id);
@@ -365,6 +401,7 @@ const _useTabs = () => {
     cycleTab,
     switchTabByIndex,
     closeTab,
+    restoreClosedTab,
     renameTab,
     reorderTabs,
     moveStreamToTab,
