@@ -27,7 +27,10 @@
     "suggestedLabel": "Рекомендуемые стримы",
     "suggestedDescription": "Популярные прямые трансляции сейчас",
     "noSuggestions": "Стримы не найдены",
-    "resolvingLive": "Проверка статуса прямой трансляции YouTube..."
+    "resolvingLive": "Проверка статуса прямой трансляции YouTube...",
+    "channelOffline": "Не в эфире",
+    "statusUnknown": "Статус неизвестен",
+    "checkingLive": "Проверка…"
   },
   "settings": {
     "tooltip": "Настройки",

@@ -27,7 +27,10 @@
     "suggestedLabel": "Önerilen Yayınlar",
     "suggestedDescription": "Şu anda popüler canlı yayınlar",
     "noSuggestions": "Yayın bulunamadı",
-    "resolvingLive": "YouTube canlı yayın durumu kontrol ediliyor..."
+    "resolvingLive": "YouTube canlı yayın durumu kontrol ediliyor...",
+    "channelOffline": "Çevrimdışı",
+    "statusUnknown": "Durum bilinmiyor",
+    "checkingLive": "Kontrol ediliyor…"
   },
   "settings": {
     "tooltip": "Ayarlar",

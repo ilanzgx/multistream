@@ -27,7 +27,10 @@
     "suggestedLabel": "Vorgeschlagene Streams",
     "suggestedDescription": "Beliebte Livestreams im Moment",
     "noSuggestions": "Keine Streams gefunden",
-    "resolvingLive": "YouTube-Livestatus wird überprüft..."
+    "resolvingLive": "YouTube-Livestatus wird überprüft...",
+    "channelOffline": "Offline",
+    "statusUnknown": "Status unbekannt",
+    "checkingLive": "Prüfe…"
   },
   "settings": {
     "tooltip": "Einstellungen",

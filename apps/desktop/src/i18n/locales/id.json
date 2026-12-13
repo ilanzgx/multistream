@@ -27,7 +27,10 @@
     "suggestedLabel": "Stream yang Disarankan",
     "suggestedDescription": "Siaran langsung populer saat ini",
     "noSuggestions": "Tidak ada stream ditemukan",
-    "resolvingLive": "Memeriksa status siaran langsung YouTube..."
+    "resolvingLive": "Memeriksa status siaran langsung YouTube...",
+    "channelOffline": "Offline",
+    "statusUnknown": "Status belum diketahui",
+    "checkingLive": "Memeriksa…"
   },
   "settings": {
     "tooltip": "Pengaturan",

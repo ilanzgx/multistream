@@ -27,7 +27,10 @@
     "suggestedLabel": "Transmisiones Sugeridas",
     "suggestedDescription": "Transmisiones en vivo populares ahora",
     "noSuggestions": "No se encontraron transmisiones",
-    "resolvingLive": "Comprobando estado de la transmisión en YouTube..."
+    "resolvingLive": "Comprobando estado de la transmisión en YouTube...",
+    "channelOffline": "Sin conexión",
+    "statusUnknown": "Estado desconocido",
+    "checkingLive": "Comprobando…"
   },
   "settings": {
     "tooltip": "Configuraciones",

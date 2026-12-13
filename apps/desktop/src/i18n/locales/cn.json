@@ -27,7 +27,10 @@
     "suggestedLabel": "推荐直播",
     "suggestedDescription": "当前热门直播",
     "noSuggestions": "未找到直播",
-    "resolvingLive": "正在检查 YouTube 直播状态..."
+    "resolvingLive": "正在检查 YouTube 直播状态...",
+    "channelOffline": "未开播",
+    "statusUnknown": "状态未知",
+    "checkingLive": "检查中…"
   },
   "settings": {
     "tooltip": "设置",

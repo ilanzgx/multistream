@@ -27,7 +27,10 @@
     "suggestedLabel": "Transmissões Sugeridas",
     "suggestedDescription": "Transmissões ao vivo em alta no momento",
     "noSuggestions": "Nenhuma transmissão encontrada",
-    "resolvingLive": "Verificando transmissão ao vivo..."
+    "resolvingLive": "Verificando transmissão ao vivo...",
+    "channelOffline": "Offline",
+    "statusUnknown": "Status incerto",
+    "checkingLive": "Verificando…"
   },
   "settings": {
     "tooltip": "Configurações",

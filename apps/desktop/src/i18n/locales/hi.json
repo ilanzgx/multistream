@@ -27,7 +27,10 @@
     "suggestedLabel": "सुझाए गए स्ट्रीम",
     "suggestedDescription": "इस समय के लोकप्रिय लाइव स्ट्रीम",
     "noSuggestions": "कोई स्ट्रीम नहीं मिला",
-    "resolvingLive": "YouTube लाइव स्थिति जांची जा रही है..."
+    "resolvingLive": "YouTube लाइव स्थिति जांची जा रही है...",
+    "channelOffline": "ऑफ़लाइन",
+    "statusUnknown": "स्थिति अज्ञात",
+    "checkingLive": "जाँच जारी है…"
   },
   "settings": {
     "tooltip": "सेटिंग्स",

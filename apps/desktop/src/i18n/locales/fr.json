@@ -27,7 +27,10 @@
     "suggestedLabel": "Streams suggérés",
     "suggestedDescription": "Diffusions en direct populaires en ce moment",
     "noSuggestions": "Aucun stream trouvé",
-    "resolvingLive": "Vérification du direct YouTube..."
+    "resolvingLive": "Vérification du direct YouTube...",
+    "channelOffline": "Hors ligne",
+    "statusUnknown": "Statut inconnu",
+    "checkingLive": "Vérification…"
   },
   "settings": {
     "tooltip": "Paramètres",

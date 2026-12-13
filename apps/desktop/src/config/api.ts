@@ -4,6 +4,7 @@ export const API_CONFIG = {
     gqlUrl: "https://gql.twitch.tv/gql",
   },
   kick: {
+    searchUrl: "https://kick.com/api/search?searched_word=",
     apiBaseUrl: "https://kick.com/api/v2/channels",
     apiV1BaseUrl: "https://kick.com/api/v1/channels",
     apiV1Url: (channel: string) =>

@@ -138,9 +138,9 @@ const isDropdownOpen = computed(
 );
 
 const selectSearchResult = (result: { channel: string; handle?: string }) => {
+  if (isResolvingLive.value) return;
   channelName.value = (result.handle || result.channel).replace(/^@+/, "");
-  clearSearch();
-  activeSearchIndex.value = -1;
+  void handleAddStream();
 };
 
 const handleSearchKeydown = (e: KeyboardEvent) => {

@@ -1,11 +1,11 @@
-import { ref, watchEffect, toValue } from "vue";
+import { ref, watchSyncEffect, toValue } from "vue";
 import type { MaybeRefOrGetter } from "vue";
 import { createSharedComposable } from "@vueuse/core";
 import { invoke } from "@tauri-apps/api/core";
 import type { Platform } from "./useStreams";
 import { httpGet, httpPost } from "@/lib/http";
 import { API_CONFIG } from "@/config/api";
-import { useLiveStatus } from "./useLiveStatus";
+import { useLiveStatus, type LiveStatus } from "./useLiveStatus";
 import { useFavorites } from "./useFavorites";
 import { useRecents } from "./useRecents";
 
@@ -13,7 +13,10 @@ export interface ChannelSearchResult {
   channel: string;
   handle?: string;
   platform: Platform;
-  isLive: boolean;
+  isLive?: boolean;
+  checking?: boolean;
+  avatarUrl?: string;
+  viewerCount?: number;
   category?: string;
 }
 
@@ -32,7 +35,7 @@ function getLocalChannelMatches(
     displayName?: string;
     handle?: string;
   }[],
-  getStatus?: (channel: string, platform: Platform) => any
+  getStatus?: (channel: string, platform: Platform) => LiveStatus | null
 ): ChannelSearchResult[] {
   const cleanQuery = query.toLowerCase().replace(/^@+/, "").trim();
   if (!cleanQuery) return [];
@@ -44,7 +47,8 @@ function getLocalChannelMatches(
     channel: string,
     displayName?: string,
     defaultCategory?: string,
-    handle?: string
+    handle?: string,
+    suggested = false
   ) => {
     const cleanChannel = channel.replace(/^@+/, "").trim();
     const cleanDisplay = (displayName || "").replace(/^@+/, "").trim();
@@ -68,7 +72,9 @@ function getLocalChannelMatches(
         channel: cleanDisplay || cleanChannel,
         handle: resolvedHandle,
         platform,
-        isLive: status?.isLive ?? false,
+        isLive: status?.isLive ?? (suggested ? true : undefined),
+        avatarUrl: status?.avatarUrl,
+        viewerCount: status?.viewerCount,
         category: status?.category || defaultCategory,
       });
     }
@@ -88,7 +94,7 @@ function getLocalChannelMatches(
 
   for (const sug of suggestedStreams) {
     if (sug.platform === platform) {
-      checkAndAdd(sug.channel, sug.displayName, sug.category, sug.handle);
+      checkAndAdd(sug.channel, sug.displayName, sug.category, sug.handle, true);
     }
   }
 
@@ -111,6 +117,7 @@ async function searchTwitchChannels(query: string): Promise<ChannelSearchResult[
         channels {
           items {
             login
+            profileImageURL(width: 70)
             stream {
               viewersCount
               game { displayName }
@@ -130,66 +137,137 @@ async function searchTwitchChannels(query: string): Promise<ChannelSearchResult[
     if (!response.ok) return null;
 
     const data = await response.json();
-    const items: any[] = data?.data?.searchFor?.channels?.items ?? [];
+    const items: {
+      login: string;
+      profileImageURL?: string;
+      stream: { viewersCount: number; game?: { displayName: string } } | null;
+    }[] = data?.data?.searchFor?.channels?.items ?? [];
 
-    return items.slice(0, SEARCH_LIMIT).map((item: any) => ({
-      channel: item.login as string,
-      platform: "twitch" as Platform,
-      isLive: item.stream !== null,
-      category: item.stream?.game?.displayName as string | undefined,
+    return items.slice(0, SEARCH_LIMIT).map((item) => ({
+      channel: item.login,
+      platform: "twitch",
+      isLive: !!item.stream,
+      avatarUrl: item.profileImageURL,
+      viewerCount: item.stream?.viewersCount,
+      category: item.stream?.game?.displayName,
     }));
   } catch {
     return null;
   }
 }
 
-/**
- * @brief Search Kick channels by looking up the typed slug directly
- *
- * The Kick public search endpoint is protected by Cloudflare and cannot
- * be called from a desktop app without browser cookies. Instead, we do a
- * direct channel lookup against the typed name — it either resolves (and
- * we return that single result) or returns 404 (no results). This gives
- * instant feedback for exact-match queries, which is the most common
- * autocomplete use-case.
- *
- * @param query The search string (treated as a channel slug)
- * @param cachedKickChannels Kick channels already loaded in memory to match by prefix
- * @return Matching channel(s), or null on network failure
- */
-async function searchKickChannels(
-  query: string,
-  cachedKickChannels: { channel: string; isLive: boolean; category?: string }[]
-): Promise<ChannelSearchResult[] | null> {
-  const trimmed = query.toLowerCase().trim();
+interface KickChannel {
+  slug: string;
+  isLive?: boolean;
+  user?: { profilePic?: string };
+}
 
-  const fromCache = cachedKickChannels
-    .filter((s) => s.channel.toLowerCase().startsWith(trimmed))
-    .slice(0, SEARCH_LIMIT)
-    .map((s) => ({
-      channel: s.channel,
-      platform: "kick" as Platform,
-      isLive: s.isLive,
-      category: s.category,
-    }));
-
-  if (fromCache.length > 0) return fromCache;
-
+async function searchKickChannels(query: string): Promise<ChannelSearchResult[]> {
+  const slug = query.toLowerCase();
   try {
-    const slug = trimmed;
-    const response = await httpGet(`${API_CONFIG.kick.apiBaseUrl}/${encodeURIComponent(slug)}`);
-
-    if (response.status === 404) return [];
-    if (!response.ok) return null;
-
-    const data = await response.json();
-    const channelSlug = (data?.slug ?? slug) as string;
-    const isLive = data?.livestream !== null && data?.livestream !== undefined;
-    const category = data?.livestream?.categories?.[0]?.name as string | undefined;
-
-    return [{ channel: channelSlug, platform: "kick" as Platform, isLive, category }];
+    const response = await httpGet(API_CONFIG.kick.searchUrl + encodeURIComponent(slug));
+    if (response.ok) {
+      const data: { channels?: KickChannel[] } = await response.json();
+      if (Array.isArray(data.channels) && data.channels.length) {
+        return data.channels
+          .filter((item) => typeof item.slug === "string" && item.slug)
+          .slice(0, SEARCH_LIMIT)
+          .map((item) => ({
+            channel: item.slug,
+            platform: "kick",
+            isLive: item.isLive,
+            avatarUrl: item.user?.profilePic,
+          }));
+      }
+    }
   } catch {
-    return null;
+    // The website search can be unavailable even when exact channel lookup works.
+  }
+
+  if (!/^[a-z0-9_-]+$/.test(slug)) return [];
+  try {
+    const response = await httpGet(API_CONFIG.kick.apiBaseUrl + "/" + slug);
+    if (!response.ok) return [];
+    const data = await response.json();
+    if (!data.slug) return [];
+    return [
+      {
+        channel: data.slug,
+        platform: "kick",
+        isLive: !!data.livestream,
+        category: data.livestream?.categories?.[0]?.name,
+        avatarUrl: data.user?.profile_pic,
+      },
+    ];
+  } catch {
+    return [];
+  }
+}
+
+interface YouTubeChannel {
+  channel: string;
+  displayName?: string;
+  isLive: boolean;
+  avatarUrl?: string;
+  category?: string;
+}
+
+async function searchYouTubeChannels(query: string): Promise<ChannelSearchResult[]> {
+  const channels = await invoke<YouTubeChannel[]>("youtube_search_channels", { query }).catch(
+    () => []
+  );
+  return channels.map((item) => ({
+    channel: item.displayName || item.channel,
+    handle: item.channel,
+    platform: "youtube",
+    avatarUrl: item.avatarUrl,
+    isLive: item.isLive || undefined,
+    category: item.category?.startsWith("@") ? undefined : item.category,
+  }));
+}
+
+function keyOf(result: ChannelSearchResult) {
+  return (result.handle || result.channel).replace(/^@+/, "").toLowerCase();
+}
+
+function mergeResults(local: ChannelSearchResult[], remote: ChannelSearchResult[], query: string) {
+  const merged = new Map(local.map((item) => [keyOf(item), item]));
+  for (const item of remote) {
+    const key = keyOf(item);
+    const previous = merged.get(key);
+    merged.set(key, {
+      ...previous,
+      ...item,
+      isLive: item.isLive ?? previous?.isLive,
+      category: item.category ?? previous?.category,
+      avatarUrl: item.avatarUrl ?? previous?.avatarUrl,
+      viewerCount: item.viewerCount ?? previous?.viewerCount,
+    });
+  }
+  const exact = query.toLowerCase();
+  return [...merged.values()]
+    .toSorted((a, b) => Number(keyOf(b) === exact) - Number(keyOf(a) === exact))
+    .slice(0, SEARCH_LIMIT);
+}
+
+async function verifyYouTubeResults(rows: ChannelSearchResult[]) {
+  const pending = rows.filter((row) => row.checking);
+  if (!pending.length) return;
+  const channels = pending.map((row) => row.handle || row.channel);
+  const statuses = await invoke<(LiveStatus & { channel: string })[]>(
+    "youtube_check_channels_status",
+    { channels }
+  ).catch(() => []);
+  for (const row of pending) {
+    const status = statuses.find((item) =>
+      [item.channel, item.handle].some((id) => id?.replace(/^@+/, "").toLowerCase() === keyOf(row))
+    );
+    if (status) {
+      row.isLive = status.isLive;
+      row.viewerCount = status.viewerCount;
+      row.avatarUrl ||= status.avatarUrl;
+    }
+    row.checking = false;
   }
 }
 
@@ -201,7 +279,7 @@ const _useChannelSearch = () => {
   /**
    * @brief Create a reactive search session for a given query and platform
    *
-   * Watches `query` and `platform` reactively via watchEffect, debounces
+   * Watches `query` and `platform` reactively, debounces
    * the search by 300ms, and populates `results` with up to 5 channel
    * suggestions. Supported platforms: twitch, kick, youtube. For other platforms,
    * results stay empty.
@@ -227,130 +305,48 @@ const _useChannelSearch = () => {
       }
     };
 
-    watchEffect(() => {
-      const currentQuery = toValue(query);
+    // Selecting a result sets the input and clears the pending search in the same tick.
+    watchSyncEffect((onCleanup) => {
       const currentPlatform = toValue(platform);
-
-      results.value = [];
-
-      if (debounceTimer) {
-        clearTimeout(debounceTimer);
-        debounceTimer = null;
-      }
-
-      const trimmed = currentQuery.trim();
-      if (
-        !trimmed ||
-        (currentPlatform !== "twitch" &&
-          currentPlatform !== "kick" &&
-          currentPlatform !== "youtube")
-      ) {
-        isLoading.value = false;
-        return;
-      }
+      const trimmed = toValue(query).trim().replace(/^@+/, "");
+      onCleanup(clear);
+      if (!trimmed || trimmed.includes("/") || currentPlatform === "custom") return;
 
       isLoading.value = true;
-      const requestId = ++currentRequestId;
-
+      const requestId = currentRequestId;
       debounceTimer = setTimeout(async () => {
-        let found: ChannelSearchResult[] = [];
-
-        if (currentPlatform === "youtube") {
-          const localMatches = getLocalChannelMatches(
-            trimmed,
-            "youtube",
-            favorites.value,
-            recents.value,
-            suggestedStreams.value,
-            getStatus
-          );
-          const cleanTrimmed = trimmed.replace(/^@+/, "").trim();
-          if (localMatches.length < SEARCH_LIMIT && cleanTrimmed.length > 0) {
-            try {
-              const remoteResults: {
-                channel: string;
-                display_name?: string;
-                is_live: boolean;
-                category?: string;
-              }[] = await invoke("youtube_search_channels", { query: cleanTrimmed });
-              const seen = new Set(localMatches.map((m) => (m.handle ?? m.channel).toLowerCase()));
-              for (const r of remoteResults) {
-                const key = r.channel.toLowerCase();
-                if (!seen.has(key)) {
-                  seen.add(key);
-                  localMatches.push({
-                    channel: r.display_name || r.channel,
-                    handle: r.channel,
-                    platform: "youtube",
-                    isLive: r.is_live,
-                    category: r.category,
-                  });
-                }
-                if (localMatches.length >= SEARCH_LIMIT) break;
-              }
-            } catch {
-              /* silent */
-            }
-          }
-          if (localMatches.length === 0 && cleanTrimmed.length > 0) {
-            const status = getStatus ? getStatus(cleanTrimmed, "youtube") : null;
-            localMatches.push({
-              channel: cleanTrimmed,
-              platform: "youtube",
-              isLive: status?.isLive ?? false,
-              category: status?.category,
-            });
-          }
-          found = localMatches.slice(0, SEARCH_LIMIT);
-        } else if (currentPlatform === "twitch") {
-          const localMatches = getLocalChannelMatches(
-            trimmed,
-            "twitch",
-            favorites.value,
-            recents.value,
-            suggestedStreams.value,
-            getStatus
-          );
-          const remoteResults = (await searchTwitchChannels(trimmed)) ?? [];
-          const merged: ChannelSearchResult[] = [...localMatches];
-          const seen = new Set(localMatches.map((m) => m.channel.toLowerCase()));
-          for (const r of remoteResults) {
-            const key = r.channel.toLowerCase();
-            if (!seen.has(key)) {
-              seen.add(key);
-              merged.push(r);
-            }
-          }
-          found = merged.slice(0, SEARCH_LIMIT);
-        } else if (currentPlatform === "kick") {
-          const localMatches = getLocalChannelMatches(
-            trimmed,
-            "kick",
-            favorites.value,
-            recents.value,
-            suggestedStreams.value,
-            getStatus
-          );
-          const kickCache = suggestedStreams.value
-            .filter((s) => s.platform === "kick")
-            .map((s) => ({ channel: s.channel, isLive: true, category: s.category }));
-          const remoteResults = (await searchKickChannels(trimmed, kickCache)) ?? [];
-          const merged: ChannelSearchResult[] = [...localMatches];
-          const seen = new Set(localMatches.map((m) => m.channel.toLowerCase()));
-          for (const r of remoteResults) {
-            const key = r.channel.toLowerCase();
-            if (!seen.has(key)) {
-              seen.add(key);
-              merged.push(r);
-            }
-          }
-          found = merged.slice(0, SEARCH_LIMIT);
-        }
-
+        const local = getLocalChannelMatches(
+          trimmed,
+          currentPlatform,
+          favorites.value,
+          recents.value,
+          suggestedStreams.value,
+          getStatus
+        );
+        const remote =
+          currentPlatform === "youtube"
+            ? await searchYouTubeChannels(trimmed)
+            : currentPlatform === "kick"
+              ? await searchKickChannels(trimmed)
+              : await searchTwitchChannels(trimmed);
         if (requestId !== currentRequestId) return;
+
+        const found = mergeResults(local, remote ?? [], trimmed);
+        if (currentPlatform === "youtube") {
+          if (!found.length)
+            found.push({
+              channel: trimmed,
+              platform: "youtube",
+              isLive: getStatus(trimmed, "youtube")?.isLive,
+            });
+          for (const row of found) row.checking = row.isLive === undefined;
+        }
 
         results.value = found;
         isLoading.value = false;
+        if (currentPlatform === "youtube") {
+          debounceTimer = setTimeout(() => verifyYouTubeResults(results.value), DEBOUNCE_MS);
+        }
       }, DEBOUNCE_MS);
     });
 
