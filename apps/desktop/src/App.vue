@@ -84,8 +84,16 @@ watch(
 );
 
 const { streams, mountedStreams, addStream, clearStreams } = useStreams();
-const { activeTabId, hasMultipleTabs, createTab, switchTab, cycleTab, switchTabByIndex } =
-  useTabs();
+const {
+  tabs,
+  isTabMounted,
+  activeTabId,
+  hasMultipleTabs,
+  createTab,
+  switchTab,
+  cycleTab,
+  switchTabByIndex,
+} = useTabs();
 const {
   sidebarOpen,
   setSelectedChat,
@@ -112,6 +120,10 @@ const {
   toggleFullscreen,
   handleEscape,
 } = useImmersiveMode();
+
+const emptyTabs = computed(() =>
+  tabs.value.filter((tab) => isTabMounted(tab.id) && tab.streams.length === 0)
+);
 
 const shouldShowTabBar = computed(() => hasMultipleTabs.value || alwaysShowTabBar.value);
 
@@ -487,11 +499,18 @@ onUnmounted(() => {
         <!-- stream grid (kept mounted across visited tabs to preserve iframes / Graveyard) -->
         <StreamGrid v-if="mountedStreams.length > 0" v-show="streams.length > 0" />
 
-        <EmptyState
-          v-if="streams.length === 0"
-          @add="sidebarRef?.openAddDialog()"
-          @tour="showOnboarding = true"
-        />
+        <div
+          v-for="tab in emptyTabs"
+          v-show="tab.id === activeTabId"
+          :key="tab.id"
+          class="h-full overflow-y-auto"
+        >
+          <EmptyState
+            :data-testid="tab.id === activeTabId ? 'empty-state' : undefined"
+            @add="sidebarRef?.openAddDialog()"
+            @tour="showOnboarding = true"
+          />
+        </div>
       </main>
     </div>
 

@@ -1,6 +1,7 @@
 <script lang="ts" setup>
-import { ref, computed, watch } from "vue";
+import { computed, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import { useTabSuggestions } from "@/composables/useTabSuggestions";
 import { useStreams } from "@/composables/useStreams";
 import { useLiveStatus } from "@/composables/useLiveStatus";
 import type { SuggestedStream } from "@/composables/useLiveStatus";
@@ -19,15 +20,8 @@ const { suggestedStreams, isLoadingSuggestions, fetchStreamsForCategory, refresh
 const { locale } = useI18n();
 
 const PAGE_SIZE = 18;
-const currentPage = ref(1);
-const selectedCategory = ref<string | null>(null);
-
-// On-demand streams fetched per category, accumulated across clicks.
-// Keyed by "platform:channel" so duplicates are naturally avoided.
-// Persists when going back to "All" so those streams remain visible.
-const extraStreams = ref<Map<string, SuggestedStream>>(new Map());
-const isLoadingCategoryStreams = ref(false);
-let fetchVersion = 0;
+const { currentPage, selectedCategory, extraStreams, isLoadingCategoryStreams, selectCategory } =
+  useTabSuggestions(fetchStreamsForCategory);
 
 // Unified list: base suggestions + every on-demand stream ever fetched,
 // with the base taking precedence to avoid duplicating fresh data.
@@ -70,59 +64,12 @@ const paginatedStreams = computed(() => {
   return filteredStreams.value.slice(start, start + PAGE_SIZE);
 });
 
-// Reset to page 1 only on full reload (not background updates)
-watch(isLoadingSuggestions, (newVal) => {
-  if (newVal) {
-    currentPage.value = 1;
-  }
-});
-
 // Clamp currentPage to valid range after re-interleaving or filter change
 watch([totalPages, selectedCategory], ([newTotal]) => {
   if (currentPage.value > newTotal) {
     currentPage.value = newTotal;
   }
 });
-
-async function selectCategory(category: string | null) {
-  selectedCategory.value = category;
-  currentPage.value = 1;
-
-  if (!category) {
-    isLoadingCategoryStreams.value = false;
-    return;
-  }
-
-  // Version guard: if the user clicks another chip before this fetch
-  // completes, the stale result is discarded.
-  const version = ++fetchVersion;
-  isLoadingCategoryStreams.value = true;
-
-  try {
-    const results = await fetchStreamsForCategory(category);
-
-    if (version !== fetchVersion) return;
-
-    // Normalize the category field to the chip label.
-    // Twitch may return streams under a different canonical name
-    // (e.g. "Counter-Strike" for the "Counter-Strike 2" chip from Kick).
-    // Overriding ensures they show under the correct chip and don't
-    // create phantom extra chips in availableCategories.
-    for (const stream of results) {
-      stream.category = category;
-    }
-
-    // Merge new streams into the persistent extra map
-    const updated = new Map(extraStreams.value);
-    for (const stream of results) {
-      const key = `${stream.platform}:${stream.channel}`;
-      if (!updated.has(key)) updated.set(key, stream);
-    }
-    extraStreams.value = updated;
-  } finally {
-    if (version === fetchVersion) isLoadingCategoryStreams.value = false;
-  }
-}
 
 const formatViewers = (count?: number) => {
   if (count === undefined || count === null) return "";
@@ -133,8 +80,7 @@ const formatViewers = (count?: number) => {
 };
 
 const handleManualRefresh = () => {
-  currentPage.value = 1;
-  selectedCategory.value = null;
+  void selectCategory(null);
   refreshSuggestions();
 };
 </script>
