@@ -105,6 +105,7 @@ const shortcuts = [
             :is="stream.icon"
             v-for="stream in item.streams"
             :key="stream.name"
+            aria-hidden="true"
             class="size-3.5"
             :style="{ color: stream.color }"
           />
@@ -115,7 +116,12 @@ const shortcuts = [
         <div v-for="stream in workspace?.streams" :key="stream.name" class="scene flex-1 h-36">
           <TourLandscape :scene="stream.scene" />
           <span class="badge absolute top-2 left-2">
-            <component :is="stream.icon" class="size-4" :style="{ color: stream.color }" />
+            <component
+              :is="stream.icon"
+              aria-hidden="true"
+              class="size-4"
+              :style="{ color: stream.color }"
+            />
             {{ stream.name }}
           </span>
         </div>
@@ -162,9 +168,12 @@ const shortcuts = [
     >
       <div v-for="platform in availableAccounts" :key="platform.name" class="panel">
         <strong class="flex items-center gap-3 text-base"
-          ><component :is="platform.icon" class="size-6" :style="{ color: platform.color }" />{{
-            platform.name
-          }}</strong
+          ><component
+            :is="platform.icon"
+            aria-hidden="true"
+            class="size-6"
+            :style="{ color: platform.color }"
+          />{{ platform.name }}</strong
         >
         <div
           v-for="feature in platform.features"

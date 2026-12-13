@@ -507,7 +507,7 @@
       "captionTranslation": "English: Hello everyone.",
       "badgeWhisper": "Whisper CPU",
       "badgeLocal": "100% Local",
-      "hint": "Download the Base model under Settings → Transcription. Click the microphone in the right sidebar to turn on captions. See past captions in the Transcription tab."
+      "hint": "Download the Base model under Settings → Transcription. Click the microphone in the right sidebar to turn on captions. See past captions in the Transcript tab."
     },
     "step6": {
       "title": "Local Recording",

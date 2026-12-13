@@ -507,7 +507,7 @@
       "captionTranslation": "Inggris: Hello everyone.",
       "badgeWhisper": "Whisper CPU",
       "badgeLocal": "100% Lokal",
-      "hint": "Unduh model Base di Pengaturan → Transkripsi. Klik mikrofon di bilah sisi kanan untuk mengaktifkan subtitle. Lihat riwayat di tab Transkripsi."
+      "hint": "Unduh model Base di Pengaturan → Transkripsi. Klik mikrofon di bilah sisi kanan untuk mengaktifkan subtitle. Lihat riwayat di tab Transkrip."
     },
     "step6": {
       "title": "Perekaman Lokal",

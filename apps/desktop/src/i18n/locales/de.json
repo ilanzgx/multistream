@@ -507,7 +507,7 @@
       "captionTranslation": "Englisch: Hello everyone.",
       "badgeWhisper": "Whisper CPU",
       "badgeLocal": "100% Lokal",
-      "hint": "Lade unter Einstellungen → Transkription das Modell Base herunter. Aktiviere die Untertitel über das Mikrofon rechts. Den Verlauf findest du im Tab „Transkription“."
+      "hint": "Lade unter Einstellungen → Transkription das Modell Base herunter. Aktiviere die Untertitel über das Mikrofon rechts. Den Verlauf findest du im Tab „Transkript“."
     },
     "step6": {
       "title": "Lokale Aufnahme",
