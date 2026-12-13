@@ -11,12 +11,13 @@ import {
   DialogClose,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { sortFavoriteChips } from "@/lib/favoriteChips";
 import StreamChip from "./_components/StreamChip.vue";
 import ChannelSearchDropdown from "./_components/ChannelSearchDropdown.vue";
 import { useStreams, type Platform } from "@/composables/useStreams";
 import { useRecents } from "@/composables/useRecents";
 import { useLiveStatus, type SuggestedStream } from "@/composables/useLiveStatus";
-import { useFavorites, type FavoriteChannel } from "@/composables/useFavorites";
+import { useFavorites } from "@/composables/useFavorites";
 import { useChannelSearch } from "@/composables/useChannelSearch";
 import { PLATFORMS } from "@/config/platforms";
 import { REFRESH_CONFIG } from "@/config/api";
@@ -49,30 +50,7 @@ const {
 const { favorites, addFavorite, removeFavorite } = useFavorites();
 const { t, locale } = useI18n();
 
-const sortedFavorites = computed(() => {
-  const getFavoriteMeta = (fav: FavoriteChannel) => {
-    const name = fav.displayName || fav.channel;
-    const status = getStatus(name, fav.platform);
-    const tier = status?.isLive ? 1 : fav.platform === "custom" ? 2 : 3;
-    const viewers = status?.viewerCount ?? 0;
-    return { name, tier, viewers };
-  };
-
-  return [...favorites.value].toSorted((a, b) => {
-    const metaA = getFavoriteMeta(a);
-    const metaB = getFavoriteMeta(b);
-
-    if (metaA.tier !== metaB.tier) {
-      return metaA.tier - metaB.tier;
-    }
-
-    if (metaA.tier === 1 && metaA.viewers !== metaB.viewers) {
-      return metaB.viewers - metaA.viewers;
-    }
-
-    return metaA.name.localeCompare(metaB.name);
-  });
-});
+const sortedFavorites = computed(() => sortFavoriteChips(favorites.value, getStatus));
 
 // Suggestions filtering & categories
 const selectedCategory = ref<string | null>(null);
@@ -126,13 +104,12 @@ const selectCategory = async (category: string | null) => {
   }
 };
 
-const formatViewers = (count?: number): string => {
-  if (count === undefined || count === null) return "";
-  return new Intl.NumberFormat(locale.value, {
-    notation: "compact",
-    maximumFractionDigits: 1,
-  }).format(count);
-};
+const viewerFormatter = computed(
+  () => new Intl.NumberFormat(locale.value, { notation: "compact", maximumFractionDigits: 1 })
+);
+
+const formatViewers = (count?: number): string =>
+  count == null ? "" : viewerFormatter.value.format(count);
 
 // local state
 const channelName = ref("");
@@ -641,6 +618,13 @@ watch(
                   <StreamChip
                     v-for="recent in recents"
                     :key="`${recent.platform}:${recent.channel}:${recent.iframeUrl || ''}`"
+                    :status="
+                      getStatus(
+                        recent.displayName || recent.handle || recent.channel,
+                        recent.platform
+                      )
+                    "
+                    :format-viewers="formatViewers"
                     :channel="recent.handle || recent.channel"
                     :display-name="recent.displayName"
                     :platform="recent.platform"
@@ -680,8 +664,10 @@ watch(
                   class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-1.5 content-start items-start overflow-y-auto flex-1 max-h-[160px] sm:max-h-[180px] lg:max-h-[220px] pr-1 py-0.5 overflow-x-hidden scrollbar-thin"
                 >
                   <StreamChip
-                    v-for="favorite in sortedFavorites"
+                    v-for="{ favorite, status } in sortedFavorites"
                     :key="`${favorite.platform}:${favorite.channel}:${favorite.iframeUrl || ''}`"
+                    :status="status"
+                    :format-viewers="formatViewers"
                     :channel="favorite.channel"
                     :display-name="favorite.displayName"
                     :platform="favorite.platform"

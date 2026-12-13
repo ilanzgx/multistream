@@ -31,6 +31,7 @@ const emit = defineEmits<{
   (e: "update:open", value: boolean): void;
 }>();
 
+const visitedTabs = ref(new Set<string | number>());
 const isRunningInTauri = isTauri();
 const { isSupported } = useTranscription();
 const isRecordingSupported = ref<boolean>(false);
@@ -58,7 +59,12 @@ onMounted(() => {
         </DialogDescription>
       </DialogHeader>
 
-      <Tabs default-value="geral" class="flex flex-col flex-1 overflow-hidden mt-2">
+      <Tabs
+        default-value="geral"
+        class="flex flex-col flex-1 overflow-hidden mt-2"
+        @update:model-value="visitedTabs.add($event)"
+        @vue:unmounted="visitedTabs.clear()"
+      >
         <TabsList class="w-full flex items-center justify-between bg-[#1e2127] p-1 px-1.5">
           <TabsTrigger
             value="geral"
@@ -109,15 +115,20 @@ onMounted(() => {
 
         <div class="flex-1 overflow-y-auto mt-4 pr-5 [scrollbar-gutter:stable] scrollbar-thin">
           <SettingsGeneralTab @close="emit('update:open', false)" />
-          <SettingsConnectionsTab @close="emit('update:open', false)" />
-          <SettingsDataTab @close="emit('update:open', false)" />
-          <SettingsResourcesTab v-if="isRunningInTauri && isSupported" />
+          <SettingsConnectionsTab
+            v-if="visitedTabs.has('conexoes')"
+            @close="emit('update:open', false)"
+          />
+          <SettingsDataTab v-if="visitedTabs.has('dados')" @close="emit('update:open', false)" />
+          <SettingsResourcesTab
+            v-if="visitedTabs.has('recursos') && isRunningInTauri && isSupported"
+          />
           <SettingsRecordingTab
             v-if="isRunningInTauri && isRecordingSupported"
             :open="open"
             :is-recording-supported="isRecordingSupported"
           />
-          <SettingsAboutTab @close="emit('update:open', false)" />
+          <SettingsAboutTab v-if="visitedTabs.has('sobre')" @close="emit('update:open', false)" />
         </div>
       </Tabs>
 
