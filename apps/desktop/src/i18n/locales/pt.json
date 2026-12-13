@@ -472,28 +472,30 @@
       "title": "Adicionar Streams",
       "description": "Monte sua grade com transmissões ao vivo da Twitch, Kick, YouTube ou links de embed personalizados, tudo na mesma tela e com conexões diretas às plataformas.",
       "customPlatform": "Custom",
-      "hint": "Aperte {key} ou clique no botão '+' na barra lateral direita para adicionar canais. Com várias lives abertas, você pode arrastar os quadros para reordenar a grade ou apertar F sobre uma transmissão para destacá-la."
+      "hint": "Pressione {key} ou clique em + na barra lateral direita para adicionar um canal. Arraste os players para reorganizar a grade. Para destacar uma live, passe o mouse sobre ela e pressione F."
     },
     "step2": {
       "title": "Controle de Chat",
       "description": "Acompanhe as mensagens de todas as transmissões abertas em tempo real na barra lateral direita, sem precisar trocar de janela.",
       "chatActive": "Chat Ativo",
-      "hint": "Use o seletor no topo do painel de chat para escolher o Chat Unificado (que junta todas as lives da grade em um só feed de leitura) ou aperte de {keys} no teclado para pular direto para o chat individual de um canal e enviar mensagens."
+      "hint": "No topo do chat, escolha Chat Unificado para ler todas as mensagens. Para responder, selecione um canal ou use as teclas {keys} para abrir o chat individual."
     },
     "step3": {
-      "title": "Contas da Twitch e Kick",
+      "title": "Conexões",
       "description": "Vincule suas contas para participar do chat ao vivo com seus emotes favoritos e acompanhar seus canais favoritos direto pela barra lateral.",
       "feature1": "Chat ao vivo",
       "feature3": "Canais seguidos",
       "badgeEmotes": "Emotes 7TV & BTTV",
       "twitchSub": "Chat ao vivo, emotes e canais seguidos",
       "kickSub": "Chat ao vivo e emotes personalizados",
-      "hint": "Vá em Configurações → Conexões para entrar com a Twitch ou Kick. Ao conectar a Twitch, a barra lateral esquerda passa a listar automaticamente os canais seguidos que estão ao vivo, além de liberar emotes da 7TV, BTTV e FFZ no chat."
+      "hint": "Gerencie suas contas em {path}. Ao conectar a Twitch, você também vê na barra esquerda quais canais seguidos estão ao vivo.",
+      "desktopDescription": "Conecte suas contas da Twitch, Kick e YouTube para enviar mensagens no chat de cada canal.",
+      "channelEmotes": "Emotes do canal"
     },
     "step4": {
       "title": "Explorar por Categoria",
       "description": "Descubra quem está transmitindo agora na Twitch e na Kick filtrando por jogo ou categoria, sem precisar abrir o navegador para procurar links.",
-      "hint": "As sugestões aparecem na tela inicial quando a grade está vazia e também dentro da janela de Adicionar Stream (tecla {key}). Basta escolher uma categoria e clicar em qualquer card ao vivo para adicioná-lo imediatamente à grade."
+      "hint": "Escolha uma categoria e clique em uma transmissão para adicioná-la à grade. As sugestões aparecem na tela inicial e na janela Adicionar Stream ({key})."
     },
     "step5": {
       "title": "Transcrição ao Vivo",
@@ -502,14 +504,14 @@
       "captionTranslation": "Inglês: Hello everyone.",
       "badgeWhisper": "Whisper CPU",
       "badgeLocal": "100% Local",
-      "hint": "Para configurar, abra Configurações → Transcrição e baixe um modelo local (o modelo Base é o mais indicado para a maioria dos PCs). Depois, clique no ícone de microfone na barra lateral direita para exibir as legendas sobre o vídeo e o histórico na aba Transcrição."
+      "hint": "Em Configurações → Transcrição, baixe o modelo Base. Use o microfone na barra lateral direita para ativar as legendas e acompanhe o histórico na aba Transcrição."
     },
     "step6": {
       "title": "Gravação Local",
       "description": "Grave qualquer transmissão ao vivo da Twitch, Kick ou YouTube na qualidade original da fonte, salvando direto em arquivos MP4 no seu computador.",
       "badgeRec": "REC",
       "badgeFormat": "MP4 Source",
-      "hint": "Ative o recurso em Configurações → Gravação para instalar o gravador na primeira vez. Depois, passe o mouse sobre a transmissão que deseja gravar e clique no botão de gravação na barra superior do player. Você também pode escolher a pasta de destino nas configurações."
+      "hint": "Instale o gravador em Configurações → Gravação e escolha a pasta de destino. Passe o mouse sobre uma live e clique no botão de gravação no topo do player."
     },
     "step7": {
       "title": "Atalhos de Teclado",
@@ -520,7 +522,7 @@
       "screenshotTitle": "Captura de Tela",
       "focusTitle": "Focar Transmissão",
       "focus": "Expandir a transmissão sob o cursor",
-      "hint": "Os atalhos funcionam a qualquer momento fora dos campos de digitação, inclusive quando o cursor está sobre o player de vídeo. Você pode rever este guia sempre que quiser em Configurações → Geral → Mostrar Tour de Integração.",
+      "hint": "Os atalhos funcionam até sobre o vídeo, exceto ao digitar em um campo de texto. Para rever o tour, abra Configurações → Geral → Mostrar Tour de Integração.",
       "escTitle": "Sair e Ocultar",
       "esc": "Sair da tela cheia, modo imersivo ou fechar painéis",
       "fullscreenTitle": "Tela Cheia",
@@ -528,7 +530,12 @@
       "restoreTab": "Reabrir a última aba fechada"
     },
     "goToStep": "Ir para a etapa {step}",
-    "hintLabel": "Dica"
+    "hintLabel": "Dica",
+    "stepWorkspaces": {
+      "title": "Abas e espaços de trabalho",
+      "description": "Cada aba tem sua própria grade, chat selecionado e filtros de sugestões. Experimente alternar entre as abas abaixo.",
+      "hint": "Crie uma aba com {shortcut}. Clique duas vezes no nome para renomeá-la ou arraste a aba para mudar sua posição."
+    }
   },
   "webBanner": {
     "title": "O Multistream roda melhor no app desktop.",

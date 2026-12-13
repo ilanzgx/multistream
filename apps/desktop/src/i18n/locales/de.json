@@ -472,28 +472,30 @@
       "title": "Streams hinzufügen",
       "description": "Stelle dein Raster mit Live-Streams von Twitch, Kick, YouTube oder eigenen Embed-Links auf einem einzigen Bildschirm zusammen, mit direkter Verbindung zu jeder Plattform.",
       "customPlatform": "Eigener",
-      "hint": "Drücke {key} oder klicke rechts in der Seitenleiste auf '+', um Kanäle hinzuzufügen. Bei mehreren geöffneten Streams kannst du Kacheln per Drag-and-Drop neu anordnen oder F über einem Stream drücken, um ihn hervorzuheben."
+      "hint": "Drücke {key} oder klicke rechts in der Seitenleiste auf +, um einen Kanal hinzuzufügen. Ziehe die Player an die gewünschte Position. Zum Vergrößern zeige auf einen Stream und drücke F."
     },
     "step2": {
       "title": "Chat-Steuerung",
       "description": "Verfolge Live-Nachrichten aller geöffneten Streams direkt in der rechten Seitenleiste, ohne das Fenster zu wechseln.",
       "chatActive": "Aktiver Chat",
-      "hint": "Wähle oben im Chat-Panel den Vereinten Chat (der alle Streams deines Rasters in einem Lese-Feed bündelt) oder drücke {keys} auf der Tastatur, um direkt zum Chat eines einzelnen Kanals zu wechseln und Nachrichten zu senden."
+      "hint": "Wähle oben „Einheitlicher Chat“, um alle Nachrichten zu lesen. Zum Antworten wähle einen Kanal oder öffne dessen Chat mit {keys}."
     },
     "step3": {
-      "title": "Twitch- & Kick-Konten",
+      "title": "Verbindungen",
       "description": "Verknüpfe deine Konten, um mit deinen Lieblings-Emotes im Live-Chat mitzuschreiben und deine Kanäle direkt in der Seitenleiste im Blick zu behalten.",
       "feature1": "Live-Chat",
       "feature3": "Gefolgte Kanäle",
       "badgeEmotes": "7TV & BTTV Emotes",
       "twitchSub": "Live-Chat, Emotes & gefolgte Kanäle",
       "kickSub": "Live-Chat & eigene Emotes",
-      "hint": "Öffne Einstellungen → Verbindungen, um dich bei Twitch oder Kick anzumelden. Nach der Verbindung mit Twitch zeigt die linke Seitenleiste automatisch deine aktuell live gestreamten Kanäle an und schaltet 7TV-, BTTV- und FFZ-Emotes im Chat frei."
+      "hint": "Verwalte deine Konten unter {path}. Wenn du Twitch verbindest, siehst du links auch, welche der Kanäle, denen du folgst, gerade live sind.",
+      "desktopDescription": "Verbinde deine Konten bei Twitch, Kick und YouTube, um im jeweiligen Kanalchat zu schreiben.",
+      "channelEmotes": "Kanal-Emotes"
     },
     "step4": {
       "title": "Nach Kategorie durchsuchen",
       "description": "Sieh sofort, wer gerade auf Twitch und Kick live ist, indem du nach Spiel oder Kategorie filterst, ganz ohne im Browser nach Links zu suchen.",
-      "hint": "Live-Vorschläge erscheinen auf dem Startbildschirm bei leerem Raster sowie im Dialog „Stream hinzufügen“ (Taste {key}). Wähle einfach eine Kategorie und klicke auf eine Live-Karte, um sie direkt in dein Raster aufzunehmen."
+      "hint": "Wähle eine Kategorie und klicke auf einen Stream, um ihn ins Raster aufzunehmen. Vorschläge findest du auf der Startseite und unter „Neuen Stream hinzufügen“ ({key})."
     },
     "step5": {
       "title": "Live-Transkription",
@@ -502,14 +504,14 @@
       "captionTranslation": "Englisch: Hello everyone.",
       "badgeWhisper": "Whisper CPU",
       "badgeLocal": "100% Lokal",
-      "hint": "Öffne zur Einrichtung Einstellungen → Transkription und lade ein lokales Modell herunter (das Base-Modell eignet sich für die meisten PCs am besten). Klicke danach rechts in der Seitenleiste auf das Mikrofon-Symbol, um Untertitel über dem Video und den Verlauf im Tab „Transkript“ anzuzeigen."
+      "hint": "Lade unter Einstellungen → Transkription das Modell Base herunter. Aktiviere die Untertitel über das Mikrofon rechts. Den Verlauf findest du im Tab „Transkription“."
     },
     "step6": {
       "title": "Lokale Aufnahme",
       "description": "Nimm jeden Live-Stream von Twitch, Kick oder YouTube in der Originalqualität der Quelle auf und speichere ihn direkt als MP4-Datei auf deinem Computer.",
       "badgeRec": "REC",
       "badgeFormat": "MP4 Source",
-      "hint": "Aktiviere die Funktion unter Einstellungen → Aufnahme, um den Recorder beim ersten Mal einzurichten. Fahre dann mit der Maus über einen aktiven Stream und klicke in der oberen Player-Leiste auf die Aufnahmetaste. Den Speicherordner kannst du ebenfalls in den Einstellungen anpassen."
+      "hint": "Installiere unter Einstellungen → Aufnahme den Recorder und wähle den Zielordner. Zeige auf einen Stream und klicke oben im Player auf die Aufnahmetaste."
     },
     "step7": {
       "title": "Tastenkombinationen",
@@ -520,7 +522,7 @@
       "screenshotTitle": "Screenshot",
       "focusTitle": "Stream fokussieren",
       "focus": "Stream unter dem Mauszeiger vergrößern",
-      "hint": "Die Tastenkürzel funktionieren jederzeit außerhalb von Textfeldern, selbst wenn sich der Mauszeiger über einem Video-Player befindet. Du kannst diese Einführung jederzeit unter Einstellungen → Allgemein → Einführungstour anzeigen erneut öffnen.",
+      "hint": "Tastenkürzel funktionieren auch über dem Video, außer bei der Texteingabe. Zum Wiederholen der Tour öffne Einstellungen → Allgemein → Einführungstour anzeigen.",
       "escTitle": "Beenden & Schließen",
       "esc": "Vollbild, immersiven Modus verlassen oder Bedienfelder schließen",
       "fullscreenTitle": "Vollbild",
@@ -528,7 +530,12 @@
       "restoreTab": "Zuletzt geschlossenen Tab wieder öffnen"
     },
     "goToStep": "Zu Schritt {step}",
-    "hintLabel": "Tipp"
+    "hintLabel": "Tipp",
+    "stepWorkspaces": {
+      "title": "Tabs und Arbeitsbereiche",
+      "description": "Jeder Tab hat ein eigenes Raster, einen ausgewählten Chat und eigene Filter für Vorschläge. Wechsle unten zwischen den Tabs.",
+      "hint": "Öffne mit {shortcut} einen neuen Tab. Doppelklicke zum Umbenennen auf den Namen oder verschiebe den Tab durch Ziehen."
+    }
   },
   "webBanner": {
     "title": "Multistream läuft besser als Desktop-App.",
