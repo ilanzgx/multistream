@@ -12,11 +12,13 @@ import { useVirtualList } from "@vueuse/core";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useI18n } from "vue-i18n";
+import { isPickerTabAvailable, isRecentEmoteAvailable } from "@/lib/chatInput";
 
 const { t } = useI18n();
 
 const props = defineProps<{
   emotes: Map<string, EmoteData>;
+  channelEmotesOnly?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -66,6 +68,7 @@ onUnmounted(() => {
 const parsedEmotes = computed<PickerEmote[]>(() => {
   const result: PickerEmote[] = [];
   props.emotes.forEach((data, code) => {
+    if (!isPickerTabAvailable(data.provider, props.channelEmotesOnly)) return;
     result.push({
       id: `${data.provider}-${code}`,
       name: code,
@@ -75,6 +78,12 @@ const parsedEmotes = computed<PickerEmote[]>(() => {
   });
   return result;
 });
+
+const validRecents = computed(() =>
+  recentEmotes.value.filter((emote) =>
+    isRecentEmoteAvailable(emote, props.emotes, props.channelEmotesOnly)
+  )
+);
 
 const filteredEmotes = computed(() => {
   const query = searchQuery.value.toLowerCase().trim();
@@ -99,7 +108,7 @@ const filteredEmotes = computed(() => {
   }
 
   return activeTab.value === "recent"
-    ? recentEmotes.value.filter((e) => props.emotes.has(e.name))
+    ? validRecents.value
     : parsedEmotes.value.filter((e) => e.provider === activeTab.value);
 });
 
@@ -143,22 +152,21 @@ const handleOpenChange = (open: boolean) => {
   isOpen.value = open;
   if (open) {
     searchQuery.value = "";
-    const validRecents = recentEmotes.value.filter((e) => props.emotes.has(e.name));
-    if (validRecents.length === 0) {
-      activeTab.value = "channel";
-    } else {
-      activeTab.value = "recent";
-    }
+    activeTab.value = validRecents.value.length ? "recent" : "channel";
   }
 };
 
-const tabs = computed<{ value: EmoteProvider | "recent"; label: string }[]>(() => [
+const allTabs = computed<{ value: EmoteProvider | "recent"; label: string }[]>(() => [
   { value: "recent", label: t("chat.emotes.tabs.recent") },
   { value: "global", label: t("chat.emotes.tabs.global") },
   { value: "channel", label: t("chat.emotes.tabs.channel") },
   { value: "bttv", label: "BTTV" },
   { value: "7tv", label: "7TV" },
 ]);
+
+const tabs = computed(() =>
+  allTabs.value.filter((tab) => isPickerTabAvailable(tab.value, props.channelEmotesOnly))
+);
 </script>
 
 <template>

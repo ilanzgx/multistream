@@ -1,5 +1,34 @@
 import { describe, it, expect } from "vitest";
-import { parseReleaseNotes, parseInlineSegments } from "../changelogParser";
+import { contributorAvatar, parseReleaseNotes, parseInlineSegments } from "../changelogParser";
+
+describe("contributorAvatar", () => {
+  it("uses the same small avatar URL for equivalent GitHub profiles", () => {
+    // Arrange
+    const line = parseInlineSegments("Fix by [dev](https://github.com/Dev/)");
+
+    // Act
+    const avatar = contributorAvatar(line);
+
+    // Assert
+    expect(avatar).toBe("https://avatars.githubusercontent.com/dev?s=32");
+  });
+
+  it.each([
+    "by Alice",
+    "by [dev](https://github.com/dev/repo)",
+    "by [dev](https://github.com.example/dev)",
+    "[dev](https://github.com/dev)",
+  ])("ignores non-author links and plain names in %s", (text) => {
+    // Arrange
+    const segments = parseInlineSegments(text);
+
+    // Act
+    const avatar = contributorAvatar(segments);
+
+    // Assert
+    expect(avatar).toBeUndefined();
+  });
+});
 
 describe("changelogParser unit tests", () => {
   describe("parseInlineSegments", () => {

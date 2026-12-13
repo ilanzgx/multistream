@@ -27,7 +27,10 @@
     "suggestedLabel": "Transmisiones Sugeridas",
     "suggestedDescription": "Transmisiones en vivo populares ahora",
     "noSuggestions": "No se encontraron transmisiones",
-    "resolvingLive": "Comprobando estado de la transmisión en YouTube..."
+    "resolvingLive": "Comprobando estado de la transmisión en YouTube...",
+    "channelOffline": "Sin conexión",
+    "statusUnknown": "Estado desconocido",
+    "checkingLive": "Comprobando…"
   },
   "settings": {
     "tooltip": "Configuraciones",
@@ -472,28 +475,30 @@
       "title": "Añadir Transmisiones",
       "description": "Arma tu cuadrícula con transmisiones en vivo de Twitch, Kick, YouTube o enlaces integrados personalizados en una sola pantalla y con conexión directa a cada plataforma.",
       "customPlatform": "Personalizado",
-      "hint": "Pulsa {key} o haz clic en '+' en la barra lateral derecha para añadir canales. Con varias transmisiones abiertas, arrastra los cuadros para reordenar la cuadrícula o pulsa F sobre una transmisión para destacarla."
+      "hint": "Pulsa {key} o haz clic en + en la barra derecha para añadir un canal. Arrastra los reproductores para reordenarlos. Para destacar una transmisión, pasa el cursor sobre ella y pulsa F."
     },
     "step2": {
       "title": "Control de Chat",
       "description": "Sigue los mensajes en tiempo real de todas tus transmisiones abiertas en la barra lateral derecha, sin cambiar de ventana.",
       "chatActive": "Chat Activo",
-      "hint": "Usa el selector en la parte superior del panel de chat para elegir el Chat Unificado (que reúne todas las transmisiones en un solo feed de lectura) o pulsa de {keys} en el teclado para ir al chat individual de un canal y enviar mensajes."
+      "hint": "Elige Chat Unificado arriba para leer todos los mensajes. Para responder, selecciona un canal o pulsa {keys} para abrir su chat."
     },
     "step3": {
-      "title": "Cuentas de Twitch y Kick",
+      "title": "Conexiones",
       "description": "Vincula tus cuentas para participar en el chat en vivo con tus emotes favoritos y seguir tus canales desde la barra lateral.",
       "feature1": "Chat en vivo",
       "feature3": "Canales seguidos",
       "badgeEmotes": "Emotes 7TV y BTTV",
       "twitchSub": "Chat en vivo, emotes y canales seguidos",
       "kickSub": "Chat en vivo y emotes personalizados",
-      "hint": "Abre Ajustes → Conexiones para iniciar sesión con Twitch o Kick. Al conectar Twitch, la barra lateral izquierda muestra automáticamente los canales seguidos que están en vivo y activa los emotes de 7TV, BTTV y FFZ en el chat."
+      "hint": "Gestiona tus cuentas en {path}. Al conectar Twitch, verás a la izquierda los canales que sigues y que están en directo.",
+      "desktopDescription": "Conecta tus cuentas de Twitch, Kick y YouTube para enviar mensajes en el chat de cada canal.",
+      "channelEmotes": "Emotes del canal"
     },
     "step4": {
       "title": "Explorar por Categoría",
       "description": "Descubre quién está transmitiendo ahora mismo en Twitch y Kick filtrando por juego o categoría, sin abrir el navegador para buscar enlaces.",
-      "hint": "Las sugerencias en vivo aparecen en la pantalla inicial cuando la cuadrícula está vacía y también dentro de la ventana Añadir Stream (tecla {key}). Elige una categoría y haz clic en cualquier tarjeta para añadirla al instante."
+      "hint": "Elige una categoría y haz clic en una transmisión para añadirla a la cuadrícula. Encontrarás sugerencias en la pantalla de inicio y en Agregar Nueva Stream ({key})."
     },
     "step5": {
       "title": "Transcripción en Vivo",
@@ -502,14 +507,14 @@
       "captionTranslation": "Inglés: Hello everyone.",
       "badgeWhisper": "Whisper CPU",
       "badgeLocal": "100% Local",
-      "hint": "Para configurarlo, abre Ajustes → Transcripción y descarga un modelo local (el modelo Base es el más equilibrado para la mayoría de PC). Luego haz clic en el icono de micrófono en la barra lateral derecha para mostrar subtítulos sobre el video y ver el historial en la pestaña Transcripción."
+      "hint": "Descarga el modelo Base en Configuraciones → Transcripción. Activa los subtítulos con el micrófono de la barra derecha y consulta el historial en la pestaña Transcripción."
     },
     "step6": {
       "title": "Grabación Local",
       "description": "Graba cualquier transmisión en vivo de Twitch, Kick o YouTube con la calidad original de la fuente, guardándola directamente como archivo MP4 en tu computadora.",
       "badgeRec": "REC",
       "badgeFormat": "MP4 Source",
-      "hint": "Activa la función en Ajustes → Grabación para instalar el grabador la primera vez. Después, pasa el cursor sobre la transmisión que quieras grabar y haz clic en el botón de grabación en la barra superior del reproductor. También puedes elegir la carpeta de destino en los ajustes."
+      "hint": "Instala el grabador y elige una carpeta en Configuraciones → Grabación. Pasa el cursor sobre una transmisión y haz clic en el botón de grabación de la parte superior del reproductor."
     },
     "step7": {
       "title": "Atajos de Teclado",
@@ -520,14 +525,20 @@
       "screenshotTitle": "Captura de Pantalla",
       "focusTitle": "Enfocar Transmisión",
       "focus": "Expandir la transmisión bajo el cursor",
-      "hint": "Los atajos funcionan en cualquier momento fuera de los campos de texto, incluso cuando el cursor está sobre el reproductor de video. Puedes volver a abrir esta guía cuando quieras en Ajustes → General → Mostrar Tour de Integración.",
+      "hint": "Los atajos funcionan incluso sobre el vídeo, salvo al escribir en un campo de texto. Para repetir el tour, ve a Configuraciones → General → Mostrar tour de inducción.",
       "escTitle": "Salir y Ocultar",
       "esc": "Salir de pantalla completa, modo inmersivo o cerrar paneles",
       "fullscreenTitle": "Pantalla Completa",
-      "fullscreen": "Alternar pantalla completa de la aplicación"
+      "fullscreen": "Alternar pantalla completa de la aplicación",
+      "restoreTab": "Volver a abrir la última pestaña cerrada"
     },
     "goToStep": "Ir al paso {step}",
-    "hintLabel": "Consejo"
+    "hintLabel": "Consejo",
+    "stepWorkspaces": {
+      "title": "Pestañas y espacios de trabajo",
+      "description": "Cada pestaña tiene su propia cuadrícula, chat seleccionado y filtros de sugerencias. Prueba a cambiar entre las pestañas de abajo.",
+      "hint": "Crea una pestaña con {shortcut}. Haz doble clic en su nombre para cambiarlo o arrastra la pestaña para moverla."
+    }
   },
   "webBanner": {
     "title": "Multistream funciona mejor en la app de escritorio.",
@@ -575,7 +586,8 @@
     "maintenance": "Esta actualización incluye mejoras internas de estabilidad y rendimiento.",
     "errorTitle": "No se pudieron cargar las notas de la versión",
     "errorDescription": "Comprueba tu conexión o consulta la versión directamente en GitHub.",
-    "retry": "Intentar de nuevo"
+    "retry": "Intentar de nuevo",
+    "technicalDetails": "Detalles técnicos"
   },
   "immersive": {
     "tooltip": "Modo Inmersivo",

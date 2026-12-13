@@ -27,7 +27,10 @@
     "suggestedLabel": "推荐直播",
     "suggestedDescription": "当前热门直播",
     "noSuggestions": "未找到直播",
-    "resolvingLive": "正在检查 YouTube 直播状态..."
+    "resolvingLive": "正在检查 YouTube 直播状态...",
+    "channelOffline": "未开播",
+    "statusUnknown": "状态未知",
+    "checkingLive": "检查中…"
   },
   "settings": {
     "tooltip": "设置",
@@ -472,28 +475,30 @@
       "title": "添加直播流",
       "description": "在同一屏幕上组合来自 Twitch、Kick、YouTube 或自定义嵌入链接的直播画面，并与各平台建立直接连接。",
       "customPlatform": "自定义",
-      "hint": "按 {key} 键或点击右侧边栏的“+”添加频道。打开多个直播后，可拖动画面调整顺序，或将鼠标悬停在某个直播上按 F 键将其放大为主视图。"
+      "hint": "按 {key} 或点击右侧边栏的“+”添加频道。拖动播放器调整布局。将鼠标悬停在直播画面上并按 F 即可放大。"
     },
     "step2": {
       "title": "聊天控制",
       "description": "在右侧边栏实时查看所有已打开直播间的聊天消息，无需来回切换窗口。",
       "chatActive": "当前聊天室",
-      "hint": "使用聊天面板顶部的选择器切换到“统一聊天”（将网格中所有直播合并为单一阅读流），或按键盘上的 {keys} 键跳转到单个频道的聊天并发送消息。"
+      "hint": "在聊天面板顶部选择“统一聊天”查看所有消息。要回复消息，请选择频道或按 {keys} 打开对应频道的聊天。"
     },
     "step3": {
-      "title": "Twitch 与 Kick 账号",
+      "title": "连接",
       "description": "关联您的账号，即可使用喜爱的表情参与实时聊天，并在侧边栏直接追踪关注的频道动态。",
       "feature1": "实时聊天",
       "feature3": "已关注频道",
       "badgeEmotes": "7TV & BTTV 表情支持",
       "twitchSub": "实时聊天、自定义表情与已关注频道",
       "kickSub": "实时聊天与自定义表情",
-      "hint": "前往“设置 → 连接”登录 Twitch 或 Kick。连接 Twitch 后，左侧边栏会自动列出当前正在直播的已关注频道，并在聊天中解锁 7TV、BTTV 和 FFZ 表情。"
+      "hint": "在“{path}”中管理账号。连接 Twitch 后，左侧边栏还会显示你关注且正在直播的频道。",
+      "desktopDescription": "连接 Twitch、Kick 和 YouTube 账号，即可在各频道的聊天室中发送消息。",
+      "channelEmotes": "频道表情"
     },
     "step4": {
       "title": "按分类浏览",
       "description": "按游戏或分类筛选，直接查看 Twitch 和 Kick 上当前正在直播的频道，无需打开浏览器查找链接。",
-      "hint": "当网格为空时，直播推荐会显示在主屏幕上，同时也会出现在“添加直播”窗口（快捷键 {key}）中。选择任意分类并点击直播卡片即可直接添加到网格。"
+      "hint": "选择分类，点击直播即可将其添加到网格。你可以在主屏幕或“添加新直播”窗口（{key}）中查看推荐。"
     },
     "step5": {
       "title": "实时语音转录",
@@ -502,14 +507,14 @@
       "captionTranslation": "英文: Hello everyone.",
       "badgeWhisper": "Whisper CPU",
       "badgeLocal": "100% 本地离线",
-      "hint": "配置方法：打开“设置 → 转录”并下载本地模型（大多数电脑推荐使用 Base 模型）。随后点击右侧边栏的麦克风图标，即可在视频上方显示实时字幕，并在“转录”标签页查看历史记录。"
+      "hint": "在“设置 → 转录”中下载 Base 模型。点击右侧边栏的麦克风图标开启字幕，在“转录”选项卡中查看历史记录。"
     },
     "step6": {
       "title": "本地直播录制",
       "description": "以源流原始画质录制 Twitch、Kick 或 YouTube 上的任何直播，并直接保存为电脑上的 MP4 文件。",
       "badgeRec": "REC",
       "badgeFormat": "MP4 Source",
-      "hint": "首次使用时，请在“设置 → 录制”中开启该功能并安装录制组件。之后只需将鼠标悬停在任意活动直播上，点击播放器顶部工具栏的录制按钮即可开始，保存目录也可在设置中自定义。"
+      "hint": "在“设置 → 录制”中安装录制组件并选择保存文件夹。将鼠标悬停在直播画面上，点击播放器顶部的录制按钮。"
     },
     "step7": {
       "title": "快捷键操作",
@@ -520,14 +525,20 @@
       "screenshotTitle": "截图",
       "focusTitle": "聚焦直播",
       "focus": "将鼠标悬停的直播展开为主视图",
-      "hint": "只要不在文本输入框内，快捷键随时可用，即使鼠标位于视频播放器上方也能生效。您可以随时在“设置 → 常规 → 显示新手引导”中重新打开本指南。",
+      "hint": "除在文本框中输入时外，鼠标悬停在视频上时也能使用快捷键。要重看教程，请前往“设置 → 常规 → 显示新手教程”。",
       "escTitle": "退出并隐藏",
       "esc": "退出全屏、沉浸模式或关闭面板",
       "fullscreenTitle": "全屏",
-      "fullscreen": "切换应用程序全屏模式"
+      "fullscreen": "切换应用程序全屏模式",
+      "restoreTab": "重新打开上次关闭的标签页"
     },
     "goToStep": "前往第 {step} 步",
-    "hintLabel": "提示"
+    "hintLabel": "提示",
+    "stepWorkspaces": {
+      "title": "标签页与工作区",
+      "description": "每个标签页都有独立的直播布局、聊天频道和推荐筛选条件。试试切换下方的标签页。",
+      "hint": "按 {shortcut} 新建标签页。双击名称即可重命名，拖动标签页可调整顺序。"
+    }
   },
   "webBanner": {
     "title": "Multistream 在桌面应用上运行得更好。",
@@ -575,7 +586,8 @@
     "maintenance": "本次更新包含内部稳定性与性能优化。",
     "errorTitle": "无法加载更新日志",
     "errorDescription": "请检查您的网络连接，或直接在 GitHub 上查看发布内容。",
-    "retry": "重试"
+    "retry": "重试",
+    "technicalDetails": "技术详情"
   },
   "immersive": {
     "tooltip": "沉浸模式",

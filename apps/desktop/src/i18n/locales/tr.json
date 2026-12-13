@@ -27,7 +27,10 @@
     "suggestedLabel": "Önerilen Yayınlar",
     "suggestedDescription": "Şu anda popüler canlı yayınlar",
     "noSuggestions": "Yayın bulunamadı",
-    "resolvingLive": "YouTube canlı yayın durumu kontrol ediliyor..."
+    "resolvingLive": "YouTube canlı yayın durumu kontrol ediliyor...",
+    "channelOffline": "Çevrimdışı",
+    "statusUnknown": "Durum bilinmiyor",
+    "checkingLive": "Kontrol ediliyor…"
   },
   "settings": {
     "tooltip": "Ayarlar",
@@ -472,28 +475,30 @@
       "title": "Yayın Ekle",
       "description": "Twitch, Kick, YouTube veya özel yerleştirme bağlantılarından gelen canlı yayınları doğrudan platform bağlantılarıyla tek bir ekranda birleştirin.",
       "customPlatform": "Özel",
-      "hint": "Kanal eklemek için {key} tuşuna basın veya sağ kenar çubuğundaki '+' düğmesine tıklayın. Birden fazla yayın açıkken kareleri sürükleyerek sıralamayı değiştirebilir veya bir yayının üzerine gelip F tuşuna basarak onu büyütebilirsiniz."
+      "hint": "Kanal eklemek için {key} tuşuna basın veya sağ kenar çubuğundaki + simgesine tıklayın. Oynatıcıları sürükleyerek sıralayın. Yayını büyütmek için üzerine gelip F tuşuna basın."
     },
     "step2": {
       "title": "Sohbet Kontrolü",
       "description": "Pencere değiştirmeden tüm açık yayınlarınızın canlı sohbet mesajlarını sağ kenar çubuğundan takip edin.",
       "chatActive": "Aktif Sohbet",
-      "hint": "Izgaranızdaki tüm yayınları tek bir okuma akışında birleştiren Birleşik Sohbet'i seçmek için sohbet panelinin üstündeki seçiciyi kullanın veya tek bir kanalın sohbetine geçip mesaj göndermek için klavyede {keys} tuşlarına basın."
+      "hint": "Tüm mesajları okumak için üstten Birleşik Sohbet’i seçin. Yanıt vermek için bir kanal seçin veya {keys} tuşlarıyla kanalın sohbetini açın."
     },
     "step3": {
-      "title": "Twitch ve Kick Hesapları",
+      "title": "Bağlantılar",
       "description": "Favori ifadelerinizle canlı sohbete katılmak ve sevdiğiniz kanalları doğrudan kenar çubuğundan takip etmek için hesaplarınızı bağlayın.",
       "feature1": "Canlı sohbet",
       "feature3": "Takip edilenler",
       "badgeEmotes": "7TV ve BTTV İfadeleri",
       "twitchSub": "Canlı sohbet, ifadeler ve takip edilen kanallar",
       "kickSub": "Canlı sohbet ve özel ifadeler",
-      "hint": "Twitch veya Kick ile giriş yapmak için Ayarlar → Bağlantılar'ı açın. Twitch'i bağladığınızda sol kenar çubuğu o anda yayında olan takip ettiğiniz kanalları otomatik olarak listeler ve sohbette 7TV, BTTV ile FFZ ifadelerini açar."
+      "hint": "Hesaplarınızı {path} bölümünden yönetin. Twitch’i bağladığınızda takip ettiğiniz kanallardan yayında olanları solda görürsünüz.",
+      "desktopDescription": "Kanal sohbetlerine mesaj göndermek için Twitch, Kick ve YouTube hesaplarınızı bağlayın.",
+      "channelEmotes": "Kanal ifadeleri"
     },
     "step4": {
       "title": "Kategoriye Göre Göz At",
       "description": "Bağlantı aramak için tarayıcı açmaya gerek kalmadan, oyuna veya kategoriye göre filtreleyerek Twitch ve Kick'te şu anda kimlerin yayında olduğunu görün.",
-      "hint": "Canlı öneriler, ızgaranız boşken ana ekranda ve Yayın Ekle penceresinde ({key} tuşu) görünür. Herhangi bir kategori seçin ve doğrudan ızgaranıza eklemek için bir canlı yayın kartına tıklayın."
+      "hint": "Bir kategori seçip yayına tıklayarak ızgaraya ekleyin. Önerileri ana ekranda ve Yeni Yayın Ekle ({key}) penceresinde bulabilirsiniz."
     },
     "step5": {
       "title": "Canlı Altyazı ve Çeviri",
@@ -502,14 +507,14 @@
       "captionTranslation": "İngilizce: Hello everyone.",
       "badgeWhisper": "Whisper CPU",
       "badgeLocal": "%100 Yerel",
-      "hint": "Kurulum için Ayarlar → Transkripsiyon'u açın ve yerel bir model indirin (Base modeli çoğu bilgisayar için en dengelisidir). Ardından videonun üzerinde altyazıları göstermek ve Transkript sekmesinde geçmişi görmek için sağ kenar çubuğundaki mikrofon simgesine tıklayın."
+      "hint": "Ayarlar → Deşifre bölümünden Base modelini indirin. Sağ kenar çubuğundaki mikrofonla altyazıları açın. Geçmişi Deşifre sekmesinde görebilirsiniz."
     },
     "step6": {
       "title": "Yerel Kayıt",
       "description": "Twitch, Kick veya YouTube'daki herhangi bir canlı yayını orijinal kaynak kalitesinde kaydedin ve doğrudan bilgisayarınıza MP4 dosyası olarak saklayın.",
       "badgeRec": "REC",
       "badgeFormat": "MP4 Source",
-      "hint": "İlk kullanımda kaydediciyi kurmak için Ayarlar → Kayıt bölümünden özelliği etkinleştirin. Ardından aktif bir yayının üzerine gelip oynatıcının üst araç çubuğundaki kayıt düğmesine tıklayın. Kayıt klasörünü Ayarlar'dan değiştirebilirsiniz."
+      "hint": "Ayarlar → Kayıt bölümünden kayıt aracını kurun ve hedef klasörü seçin. Yayının üzerine gelip oynatıcının üstündeki kayıt düğmesine tıklayın."
     },
     "step7": {
       "title": "Klavye Kısayolları",
@@ -520,14 +525,20 @@
       "screenshotTitle": "Ekran Görüntüsü",
       "focusTitle": "Yayına Odaklan",
       "focus": "Üzerine gelinen yayını ana görünüm yap",
-      "hint": "Kısayollar, imleciniz video oynatıcının üzerinde olsa bile metin kutuları dışında her zaman çalışır. Bu rehberi istediğiniz zaman Ayarlar → Genel → Tanıtım Turunu Göster altından yeniden açabilirsiniz.",
+      "hint": "Metin alanına yazarken kısayollar devre dışıdır. Diğer zamanlarda imleç videonun üzerindeyken bile çalışır. Turu tekrarlamak için Ayarlar → Genel → Tanıtım Turunu Göster’i seçin.",
       "escTitle": "Çık ve Gizle",
       "esc": "Tam ekrandan, sürükleyici moddan çıkın veya panelleri kapatın",
       "fullscreenTitle": "Tam Ekran",
-      "fullscreen": "Uygulama tam ekran modunu aç/kapat"
+      "fullscreen": "Uygulama tam ekran modunu aç/kapat",
+      "restoreTab": "Son kapatılan sekmeyi yeniden aç"
     },
     "goToStep": "Adıma git: {step}",
-    "hintLabel": "İpucu"
+    "hintLabel": "İpucu",
+    "stepWorkspaces": {
+      "title": "Sekmeler ve çalışma alanları",
+      "description": "Her sekmenin kendi düzeni, seçili sohbeti ve öneri filtreleri vardır. Aşağıdaki sekmeler arasında geçiş yapmayı deneyin.",
+      "hint": "{shortcut} ile sekme açın. Adını değiştirmek için sekme adına çift tıklayın veya sırasını değiştirmek için sekmeyi sürükleyin."
+    }
   },
   "webBanner": {
     "title": "Multistream masaüstü uygulamasında daha iyi çalışır.",
@@ -575,7 +586,8 @@
     "maintenance": "Bu güncelleme dahili kararlılık ve performans iyileştirmeleri içerir.",
     "errorTitle": "Sürüm notları yüklenemedi",
     "errorDescription": "Bağlantınızı kontrol edin veya sürümü doğrudan GitHub'da görüntüleyin.",
-    "retry": "Tekrar dene"
+    "retry": "Tekrar dene",
+    "technicalDetails": "Teknik ayrıntılar"
   },
   "immersive": {
     "tooltip": "Sürükleyici Mod",

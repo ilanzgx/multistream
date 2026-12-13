@@ -466,6 +466,36 @@ describe("useLiveStatus composable unit tests (Critical Paths)", () => {
       fetchSpy.mockRestore();
     });
 
+    it("should fall back to Kick web thumbnail URL when v2 livestream thumbnail is null", async () => {
+      // Arrange
+      mockFavorites.value = [{ channel: "jaycartwrightusa", platform: "kick" }];
+      const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          id: 76096252,
+          livestream: {
+            channel_id: 76096252,
+            viewer_count: 1200,
+            session_title: "Live now",
+            categories: [{ name: "Just Chatting" }],
+            thumbnail: null,
+          },
+          user: { profile_pic: "https://img.kick/jay.jpg" },
+        }),
+      } as Response);
+
+      // Act
+      await sut.checkAll();
+
+      // Assert
+      expect(sut.getStatus("jaycartwrightusa", "kick")?.thumbnailUrl).toBe(
+        "https://web.kick.com/api/v1/channels/76096252/thumbnail.jpeg?height=360"
+      );
+
+      fetchSpy.mockRestore();
+    });
+
     it("should handle Kick 404 response as offline channel", async () => {
       // Arrange
       mockFavorites.value = [{ channel: "offline_user", platform: "kick" }];

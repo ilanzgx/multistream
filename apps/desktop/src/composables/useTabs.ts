@@ -78,6 +78,7 @@ const readLegacySelectedChat = (): string => {
 const _useTabs = () => {
   const tabs = useStorage<StreamTab[]>("multistream.tabs", []);
   const activeTabId = useStorage<string>("multistream.activeTabId", "");
+  const closedTabs: { tab: StreamTab; index: number }[] = [];
 
   const ensureValidState = () => {
     if (tabs.value.length === 0) {
@@ -132,10 +133,11 @@ const _useTabs = () => {
   const getTabById = (tabId: string): StreamTab | undefined =>
     tabs.value.find((tab) => tab.id === tabId);
 
-  const getTabIdForStream = (streamId: string): string | null => {
-    const owner = tabs.value.find((tab) => tab.streams.some((s) => s.id === streamId));
-    return owner ? owner.id : null;
-  };
+  const findStreamOwner = (streamId: string): StreamTab | undefined =>
+    tabs.value.find((tab) => tab.streams.some((stream) => stream.id === streamId));
+
+  const getTabIdForStream = (streamId: string): string | null =>
+    findStreamOwner(streamId)?.id ?? null;
 
   const isInActiveTab = (streamId: string): boolean =>
     activeTab.value.streams.some((s) => s.id === streamId);
@@ -223,7 +225,13 @@ const _useTabs = () => {
     const index = tabs.value.findIndex((tab) => tab.id === tabId);
     if (index === -1) return null;
 
-    const removedTab = tabs.value[index]!;
+    const removedTab = tabs.value[index];
+    if (!removedTab) return null;
+    closedTabs.push({
+      index,
+      tab: { ...removedTab, streams: removedTab.streams.map((stream) => ({ ...stream })) },
+    });
+    if (closedTabs.length > MAX_TABS) closedTabs.shift();
     const remaining = tabs.value.filter((tab) => tab.id !== tabId);
 
     if (activeTabId.value === tabId) {
@@ -234,6 +242,34 @@ const _useTabs = () => {
     tabs.value = remaining;
     mountedTabIds.delete(tabId);
     return removedTab.streams;
+  };
+
+  const restoreClosedTab = () => {
+    const entry = closedTabs.at(-1);
+    if (!entry) return "empty";
+    if (tabs.value.length >= MAX_TABS) return "maxTabs";
+
+    const { tab, index } = entry;
+    if (allStreams.value.length + tab.streams.length > MAX_GLOBAL_STREAMS) return "maxStreams";
+    if (tab.streams.some((s) => findTabByStream(s.channel, s.platform, s.iframeUrl))) {
+      return "duplicate";
+    }
+
+    // Suspended graveyard players must never be reused by a restored stream.
+    const streams = tab.streams.map((stream) => ({ ...stream, id: crypto.randomUUID() }));
+    const focusIndex = tab.streams.findIndex((stream) => stream.id === tab.focusedStreamId);
+    const restored = createEmptyTab({
+      name: tab.name,
+      streams,
+      selectedChat: tab.selectedChat,
+      focusedStreamId: streams[focusIndex]?.id ?? null,
+    });
+    const next = [...tabs.value];
+    next.splice(index, 0, restored);
+    tabs.value = next;
+    activeTabId.value = restored.id;
+    closedTabs.pop();
+    return "restored";
   };
 
   const renameTab = (tabId: string, name: string | null) => {
@@ -263,7 +299,7 @@ const _useTabs = () => {
   };
 
   const moveStreamToTab = (streamId: string, targetTabId: string): boolean => {
-    const sourceTab = tabs.value.find((tab) => tab.streams.some((s) => s.id === streamId));
+    const sourceTab = findStreamOwner(streamId);
     const targetTab = tabs.value.find((tab) => tab.id === targetTabId);
     if (!sourceTab || !targetTab || sourceTab.id === targetTab.id) return false;
 
@@ -295,7 +331,7 @@ const _useTabs = () => {
 
   const moveStreamToNewTab = (streamId: string): StreamTab | null => {
     if (tabs.value.length >= MAX_TABS) return null;
-    const sourceTab = tabs.value.find((tab) => tab.streams.some((s) => s.id === streamId));
+    const sourceTab = findStreamOwner(streamId);
     if (!sourceTab) return null;
 
     const stream = sourceTab.streams.find((s) => s.id === streamId);
@@ -322,7 +358,7 @@ const _useTabs = () => {
   };
 
   const removeStreamFromAnyTab = (streamId: string): Stream | null => {
-    const owner = tabs.value.find((tab) => tab.streams.some((s) => s.id === streamId));
+    const owner = findStreamOwner(streamId);
     if (!owner) return null;
     const stream = owner.streams.find((s) => s.id === streamId) || null;
     if (!stream) return null;
@@ -337,6 +373,7 @@ const _useTabs = () => {
   };
 
   const resetTabs = () => {
+    closedTabs.length = 0;
     const freshTab = createEmptyTab();
     mountedTabIds.clear();
     mountedTabIds.add(freshTab.id);
@@ -364,6 +401,7 @@ const _useTabs = () => {
     cycleTab,
     switchTabByIndex,
     closeTab,
+    restoreClosedTab,
     renameTab,
     reorderTabs,
     moveStreamToTab,
@@ -375,28 +413,26 @@ const _useTabs = () => {
 
 type TabsComposable = ReturnType<typeof _useTabs>;
 
-let sharedSubscribers = 0;
-let sharedState: TabsComposable | undefined;
-let sharedScope: EffectScope | undefined;
+// VueUse skips sharing in Node, but tab consumers must share the same state in tests too.
+let shared: { scope: EffectScope; state: TabsComposable; subscribers: number } | undefined;
 
 const disposeSharedTabs = () => {
-  sharedSubscribers -= 1;
-  if (sharedScope && sharedSubscribers <= 0) {
-    sharedScope.stop();
-    sharedState = undefined;
-    sharedScope = undefined;
-    sharedSubscribers = 0;
-  }
+  if (!shared) return;
+  shared.subscribers -= 1;
+  if (shared.subscribers > 0) return;
+  shared.scope.stop();
+  shared = undefined;
 };
 
 export const useTabs = (): TabsComposable => {
-  sharedSubscribers += 1;
-  if (!sharedScope) {
-    sharedScope = effectScope(true);
-    sharedState = sharedScope.run(() => _useTabs());
+  if (!shared) {
+    const scope = effectScope(true);
+    const state = scope.run(_useTabs);
+    if (!state) throw new Error("Failed to initialize tab state");
+    shared = { scope, state, subscribers: 0 };
   }
-  if (getCurrentScope()) {
-    onScopeDispose(disposeSharedTabs);
-  }
-  return sharedState!;
+
+  shared.subscribers += 1;
+  if (getCurrentScope()) onScopeDispose(disposeSharedTabs);
+  return shared.state;
 };

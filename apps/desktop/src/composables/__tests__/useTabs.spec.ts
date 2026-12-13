@@ -1,6 +1,6 @@
 import { effectScope, type EffectScope } from "vue";
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { useTabs, MAX_TABS } from "../useTabs";
+import { useTabs, MAX_TABS, MAX_GLOBAL_STREAMS } from "../useTabs";
 import type { Stream } from "../useStreams";
 
 describe("useTabs composable unit tests", () => {
@@ -16,6 +16,24 @@ describe("useTabs composable unit tests", () => {
 
   afterEach(() => {
     scope?.stop();
+  });
+
+  it("keeps tab state shared until the last consumer leaves", () => {
+    // Arrange
+    const second = effectScope();
+    const consumer = second.run(useTabs);
+
+    // Act
+    scope.stop();
+    const remaining = second.run(useTabs);
+    second.stop();
+    scope = effectScope();
+    const fresh = scope.run(useTabs);
+
+    // Assert
+    expect(consumer).toBe(sut);
+    expect(remaining).toBe(sut);
+    expect(fresh).not.toBe(sut);
   });
 
   it("should initialize with one default tab", () => {
@@ -46,6 +64,89 @@ describe("useTabs composable unit tests", () => {
     expect(migrated.activeTab.value.streams).toEqual(legacyStreams);
     expect(migrated.activeTab.value.focusedStreamId).toBe("legacy-1");
     expect(migrated.activeTab.value.selectedChat).toBe("twitch:gaules");
+  });
+
+  it("restores the original position, stream order, chat and focus with fresh player IDs", () => {
+    // Arrange
+    sut.createTab({
+      name: "Sports",
+      initialStreams: [
+        { id: "a", platform: "custom", channel: "A", iframeUrl: "https://example.com/live" },
+        { id: "b", platform: "youtube", channel: "B", displayName: "Game", handle: "game" },
+      ],
+    });
+    sut.setActiveTabFocusedStreamId("b");
+    sut.setActiveTabSelectedChat("youtube:B");
+    const original = sut.activeTab.value;
+    sut.createTab();
+    sut.closeTab(original.id);
+
+    // Act
+    const result = sut.restoreClosedTab();
+    const restored = sut.activeTab.value;
+
+    // Assert
+    expect(result).toBe("restored");
+    expect(sut.tabs.value[1]).toBe(restored);
+    expect(restored.name).toBe("Sports");
+    expect(restored.selectedChat).toBe("youtube:B");
+    expect(restored.focusedStreamId).toBe(restored.streams[1]?.id);
+    expect(sut.isTabMounted(restored.id)).toBe(true);
+    expect(restored.streams).toHaveLength(2);
+    restored.streams.forEach((stream, index) => {
+      expect(stream.id).not.toBe(original.streams[index]?.id);
+      expect(stream).toEqual({ ...original.streams[index], id: stream.id });
+    });
+  });
+
+  it("keeps only the last twelve closures and restores empty tabs newest first", () => {
+    // Arrange
+    for (let i = 0; i <= MAX_TABS; i++) {
+      sut.createTab({ name: String(i) });
+      sut.closeTab(sut.activeTabId.value);
+    }
+
+    // Act
+    const names = Array.from({ length: MAX_TABS - 1 }, () => {
+      sut.restoreClosedTab();
+      return sut.activeTab.value.name;
+    });
+    const blocked = sut.restoreClosedTab();
+    sut.closeTab(sut.activeTabId.value);
+    sut.resetTabs();
+
+    // Assert
+    expect(names).toEqual(Array.from({ length: MAX_TABS - 1 }, (_, i) => String(MAX_TABS - i)));
+    expect(blocked).toBe("maxTabs");
+    expect(sut.restoreClosedTab()).toBe("empty");
+  });
+
+  it("preserves the entire history entry on a duplicate or stream limit conflict", () => {
+    // Arrange
+    const original: Stream = { id: "original", platform: "kick", channel: "Example" };
+    sut.createTab({ initialStreams: [original] });
+    sut.closeTab(sut.activeTabId.value);
+    sut.setActiveTabStreams([{ ...original, id: "other", channel: "example" }]);
+
+    // Act
+    const duplicate = sut.restoreClosedTab();
+    sut.setActiveTabStreams(
+      Array.from({ length: MAX_GLOBAL_STREAMS }, (_, i) => ({
+        id: String(i),
+        channel: String(i),
+        platform: "twitch",
+      }))
+    );
+    const full = sut.restoreClosedTab();
+    sut.setActiveTabStreams([]);
+    const retry = sut.restoreClosedTab();
+
+    // Assert
+    expect(duplicate).toBe("duplicate");
+    expect(full).toBe("maxStreams");
+    expect(retry).toBe("restored");
+    expect(sut.activeTab.value.streams[0]?.channel).toBe("Example");
+    expect(sut.restoreClosedTab()).toBe("empty");
   });
 
   it("should create, switch, cycle, and respect MAX_TABS limit", () => {

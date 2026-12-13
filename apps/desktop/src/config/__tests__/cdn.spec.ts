@@ -85,6 +85,17 @@ describe("cdn config templates unit tests", () => {
       // Assert
       expect(url).toBe("https://files.kick.com/emotes/123456/fullsize");
     });
+
+    it("should generate Kick preview thumbnail URL with default height", () => {
+      // Arrange
+      const channelId = 76096252;
+
+      // Act
+      const url = CDN_CONFIG.kick.previewThumbnail(channelId);
+
+      // Assert
+      expect(url).toBe("https://web.kick.com/api/v1/channels/76096252/thumbnail.jpeg?height=360");
+    });
   });
 
   describe("UI-Avatars fallback template", () => {

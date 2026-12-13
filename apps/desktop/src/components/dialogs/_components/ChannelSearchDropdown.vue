@@ -1,12 +1,26 @@
 <script setup lang="ts">
+import { useTemplateRef, watch } from "vue";
+import { useI18n } from "vue-i18n";
+import { Eye } from "@lucide/vue";
 import { PLATFORMS } from "@/config/platforms";
 import type { ChannelSearchResult } from "@/composables/useChannelSearch";
 
-defineProps<{
+const { locale } = useI18n();
+
+const props = defineProps<{
   results: ChannelSearchResult[];
   isLoading: boolean;
   activeIndex: number;
 }>();
+
+const list = useTemplateRef<HTMLDivElement>("list");
+watch(
+  () => props.activeIndex,
+  (index) => {
+    if (index >= 0) list.value?.children[index]?.scrollIntoView({ block: "nearest" });
+  },
+  { flush: "post" }
+);
 
 const emit = defineEmits<{
   (e: "select", result: ChannelSearchResult): void;
@@ -25,7 +39,8 @@ const emit = defineEmits<{
   >
     <div
       v-if="isLoading || results.length > 0"
-      class="absolute left-0 right-0 top-[calc(100%+4px)] z-50 rounded-lg border border-[#262930] bg-[#14161a] shadow-xl overflow-hidden"
+      ref="list"
+      class="absolute left-0 right-0 top-[calc(100%+4px)] z-50 rounded-lg border border-[#262930] bg-[#14161a] shadow-xl overflow-y-auto max-h-[40vh]"
       role="listbox"
     >
       <!-- Loading skeletons -->
@@ -35,7 +50,7 @@ const emit = defineEmits<{
           :key="i"
           class="flex items-center gap-3 px-3 py-2.5 border-b border-[#262930]/40 last:border-0 opacity-50"
         >
-          <div class="h-3.5 w-3.5 rounded-full bg-[#262930] shrink-0" />
+          <div class="size-8 rounded-full bg-[#262930] shrink-0" />
           <div class="h-3 flex-1 rounded bg-[#262930]" />
           <div class="h-3 w-16 rounded bg-[#262930]" />
         </div>
@@ -52,43 +67,62 @@ const emit = defineEmits<{
           class="w-full flex items-center gap-3 px-3 py-2.5 text-left transition-colors duration-100 cursor-pointer border-b border-[#262930]/40 last:border-0 focus:outline-none"
           :class="[
             index === activeIndex
-              ? 'bg-[#1a1d21] text-white'
-              : 'text-gray-300 hover:bg-[#1a1d21] hover:text-white',
+              ? 'bg-[#242830] text-white'
+              : 'text-gray-300 hover:bg-[#242830] hover:text-white',
           ]"
-          @mousedown.prevent="emit('select', result)"
+          @mousedown.prevent
+          @click="emit('select', result)"
           @mouseenter="emit('highlight', index)"
         >
-          <!-- Platform icon -->
-          <component
-            :is="PLATFORMS[result.platform]?.icon"
-            :size="14"
-            class="shrink-0"
-            :style="{ color: PLATFORMS[result.platform]?.color }"
-          />
-
-          <!-- Channel name -->
-          <span class="text-sm font-medium text-white truncate flex-1"
-            >{{ result.channel
-            }}<span v-if="result.handle" class="text-gray-500 font-normal ml-1"
-              >@{{ result.handle }}</span
-            ></span
-          >
-
-          <!-- Live badge -->
-          <span v-if="result.isLive" class="flex items-center gap-1.5 shrink-0">
-            <span class="size-1.5 rounded-full bg-rose-500" />
-            <span class="text-[10px] font-semibold uppercase tracking-wide text-rose-400">{{
-              $t("nativePlayer.live")
-            }}</span>
-          </span>
-
-          <!-- Category when live, or subscriber count for YouTube search results -->
-          <span
-            v-if="result.category && (result.isLive || result.handle)"
-            class="text-[10px] text-gray-400 truncate max-w-20 shrink-0"
-          >
-            {{ result.category }}
-          </span>
+          <div class="relative size-8 shrink-0 grid place-items-center rounded-full bg-[#242830]">
+            <component
+              :is="PLATFORMS[result.platform]?.icon"
+              :size="15"
+              :style="{ color: PLATFORMS[result.platform]?.color }"
+              aria-hidden="true"
+            />
+            <img
+              v-if="result.avatarUrl"
+              :key="result.avatarUrl"
+              :src="result.avatarUrl"
+              alt=""
+              class="absolute inset-0 size-full rounded-full object-cover"
+              referrerpolicy="no-referrer"
+              decoding="async"
+              @error="($event.currentTarget as HTMLImageElement).hidden = true"
+            />
+          </div>
+          <div class="min-w-0 flex-1">
+            <div class="truncate text-sm font-medium text-white">{{ result.channel }}</div>
+            <div class="truncate text-xs text-gray-400">
+              <span v-if="result.handle">@{{ result.handle }}</span>
+              <span v-if="result.category && (result.isLive || result.platform === 'youtube')"
+                ><span v-if="result.handle"> · </span>{{ result.category }}</span
+              >
+            </div>
+          </div>
+          <template v-if="result.isLive">
+            <span
+              v-if="result.viewerCount"
+              class="hidden sm:flex items-center gap-1 text-xs tabular-nums text-gray-300"
+            >
+              <Eye class="size-3.5" aria-hidden="true" />{{
+                result.viewerCount.toLocaleString(locale)
+              }}
+            </span>
+            <span
+              class="inline-flex items-center gap-1.5 rounded-md bg-rose-500/15 text-rose-300 px-2 py-1 text-[11px] font-semibold uppercase tracking-wide"
+            >
+              <span class="size-1.5 rounded-full bg-rose-400" />{{ $t("nativePlayer.live") }}
+            </span>
+          </template>
+          <span v-else class="text-xs text-gray-400 shrink-0">{{
+            result.checking
+              ? $t("add.checkingLive")
+              : result.isLive === false
+                ? $t("add.channelOffline")
+                : $t("add.statusUnknown")
+          }}</span>
         </div>
       </template>
     </div>

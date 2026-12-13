@@ -1,7 +1,46 @@
 import { describe, it, expect } from "vitest";
-import { calculateEmoteInsertion, generateHtmlFromText } from "../chatInput";
+import {
+  calculateEmoteInsertion,
+  generateHtmlFromText,
+  isPickerTabAvailable,
+  isRecentEmoteAvailable,
+} from "../chatInput";
 
 describe("chatInput utility unit tests", () => {
+  it("requires matching channel providers and URLs only for channel-only recents", () => {
+    // Arrange
+    const recent = { id: "1", name: "wave", provider: "channel", url: "current" } as const;
+    const emotes = new Map([["wave", recent]]);
+    const stale = { ...recent, url: "old" };
+    const global = { ...recent, provider: "global" } as const;
+
+    // Act
+    const channelOnly = [recent, stale, global].map((item) =>
+      isRecentEmoteAvailable(item, emotes, true)
+    );
+    const changedProvider = isRecentEmoteAvailable(recent, new Map([["wave", global]]), true);
+
+    // Assert
+    expect(channelOnly).toEqual([true, false, false]);
+    expect(changedProvider).toBe(false);
+    expect(isRecentEmoteAvailable(stale, emotes)).toBe(true);
+    expect(isRecentEmoteAvailable(recent, new Map(), true)).toBe(false);
+    expect(isRecentEmoteAvailable(recent, new Map())).toBe(false);
+  });
+
+  it("limits YouTube to recent and channel tabs while keeping all tabs by default", () => {
+    // Arrange
+    const tabs = ["recent", "global", "channel", "bttv", "7tv"] as const;
+
+    // Act
+    const youtube = tabs.filter((tab) => isPickerTabAvailable(tab, true));
+    const standard = tabs.filter((tab) => isPickerTabAvailable(tab));
+
+    // Assert
+    expect(youtube).toEqual(["recent", "channel"]);
+    expect(standard).toEqual(tabs);
+  });
+
   describe("calculateEmoteInsertion", () => {
     it("should append emote at the end when caret is at the end of text", () => {
       // Arrange

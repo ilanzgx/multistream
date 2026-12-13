@@ -1,3 +1,23 @@
+import type { EmoteProvider, PickerEmote } from "@/composables/useRecentEmotes";
+import type { EmoteData } from "@/composables/useEmotes";
+
+export function isRecentEmoteAvailable(
+  emote: PickerEmote,
+  emotes: ReadonlyMap<string, EmoteData>,
+  channelOnly = false
+): boolean {
+  const current = emotes.get(emote.name);
+  if (!current) return false;
+  return (
+    !channelOnly ||
+    (emote.provider === "channel" && current.provider === "channel" && current.url === emote.url)
+  );
+}
+
+export function isPickerTabAvailable(tab: EmoteProvider | "recent", channelOnly = false): boolean {
+  return !channelOnly || tab === "recent" || tab === "channel";
+}
+
 export interface EmoteInsertionResult {
   newText: string;
   newOffset: number;

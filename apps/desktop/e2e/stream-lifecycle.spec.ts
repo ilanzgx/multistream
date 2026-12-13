@@ -14,6 +14,23 @@ test.describe("Stream lifecycle E2E Test", () => {
     await page.reload();
   });
 
+  test("clicking a search result opens the selected stream immediately", async ({ page }) => {
+    // Arrange
+    await page.route("https://kick.com/api/search?*", (route) =>
+      route.fulfill({ json: { channels: [{ slug: "gaules", isLive: true }] } })
+    );
+    await page.getByTestId("add-stream-btn").click();
+    await page.getByTestId("platform-kick").click();
+    await page.getByTestId("channel-input").fill("gaul");
+
+    // Act
+    await page.getByRole("option", { name: /gaules/i }).click();
+
+    // Assert
+    await expect(page.getByRole("dialog")).not.toBeVisible();
+    await expect(page.getByTestId("stream-item-gaules")).toBeVisible();
+  });
+
   test("add a Kick stream -> appears in grid -> remove it", async ({ page }) => {
     // Arrange: verify EmptyState is visible
     await expect(page.getByTestId("empty-state")).toBeVisible();

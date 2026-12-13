@@ -168,3 +168,34 @@ export function parseReleaseNotes(rawBody: string): ParsedChangelog {
     isMaintenance: false,
   };
 }
+export function contributorAvatar(segments: InlineSegment[]) {
+  const author = segments.at(-1);
+  const prefix = segments.at(-2);
+  if (author?.type !== "link" || prefix?.type !== "text" || !/\bby\s+$/i.test(prefix.content)) {
+    return;
+  }
+
+  const login = /^https:\/\/github\.com\/([a-z0-9-]{1,39})\/?$/i.exec(author.url)?.[1];
+  if (login) return `https://avatars.githubusercontent.com/${login.toLowerCase()}?s=32`;
+}
+
+export function groupReleaseSections(sections: ChangelogSection[]) {
+  const highlights: ChangelogSection[] = [];
+  const technical: ChangelogSection[] = [];
+
+  for (const section of sections) {
+    const commitsOnly =
+      !section.paragraphs?.length &&
+      !section.notes?.length &&
+      section.items.length > 0 &&
+      section.items.every((item) =>
+        item.some(
+          (segment) => segment.type === "link" && /\/commit\/[a-f0-9]{7,40}$/i.test(segment.url)
+        )
+      );
+    if (commitsOnly) technical.push(section);
+    else highlights.push(section);
+  }
+
+  return { highlights, technical };
+}

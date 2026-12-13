@@ -4,9 +4,11 @@ import { useI18n } from "vue-i18n";
 import { X } from "@lucide/vue";
 import { PLATFORMS } from "@/config/platforms";
 import type { Platform } from "@/composables/useStreams";
-import { useLiveStatus } from "@/composables/useLiveStatus";
+import type { LiveStatus } from "@/composables/useLiveStatus";
 
 const props = defineProps<{
+  status: LiveStatus | null;
+  formatViewers: (count?: number) => string;
   channel: string;
   platform: Platform;
   displayName?: string;
@@ -18,23 +20,13 @@ const emit = defineEmits<{
   (e: "remove"): void;
 }>();
 
-const { getStatus } = useLiveStatus();
-const { t, locale } = useI18n();
-const status = computed(() => getStatus(props.displayName || props.channel, props.platform));
-
-const formatViewers = (count?: number): string => {
-  if (count === undefined || count === null) return "";
-  return new Intl.NumberFormat(locale.value, {
-    notation: "compact",
-    maximumFractionDigits: 1,
-  }).format(count);
-};
+const { t } = useI18n();
 
 const chipTitle = computed(() => {
-  if (status.value?.isLive) {
+  if (props.status?.isLive) {
     const viewers =
-      status.value.viewerCount !== undefined ? formatViewers(status.value.viewerCount) : "?";
-    const category = status.value.category ? ` • ${status.value.category}` : "";
+      props.status.viewerCount !== undefined ? props.formatViewers(props.status.viewerCount) : "?";
+    const category = props.status.category ? ` • ${props.status.category}` : "";
     return `🔴 ${t("nativePlayer.live")} — ${t("stream.viewers", { count: viewers })}${category}`;
   }
   if (props.platform === "custom") {

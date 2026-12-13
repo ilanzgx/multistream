@@ -27,7 +27,10 @@
     "suggestedLabel": "Stream yang Disarankan",
     "suggestedDescription": "Siaran langsung populer saat ini",
     "noSuggestions": "Tidak ada stream ditemukan",
-    "resolvingLive": "Memeriksa status siaran langsung YouTube..."
+    "resolvingLive": "Memeriksa status siaran langsung YouTube...",
+    "channelOffline": "Offline",
+    "statusUnknown": "Status belum diketahui",
+    "checkingLive": "Memeriksa…"
   },
   "settings": {
     "tooltip": "Pengaturan",
@@ -472,28 +475,30 @@
       "title": "Tambah Stream",
       "description": "Susun grid Anda dengan siaran langsung dari Twitch, Kick, YouTube, atau tautan sematan khusus dalam satu layar dengan koneksi langsung ke setiap platform.",
       "customPlatform": "Kustom",
-      "hint": "Tekan {key} atau klik '+' di bilah sisi kanan untuk menambahkan saluran. Saat beberapa siaran terbuka, seret ubin untuk mengatur ulang urutan grid atau tekan F saat mengarahkan kursor ke siaran untuk memperbesarnya."
+      "hint": "Tekan {key} atau klik + di bilah sisi kanan untuk menambahkan saluran. Seret pemutar untuk mengatur ulang tata letak. Arahkan kursor ke siaran dan tekan F untuk memperbesarnya."
     },
     "step2": {
       "title": "Kontrol Obrolan",
       "description": "Ikuti pesan langsung dari semua siaran yang terbuka di bilah sisi kanan tanpa perlu berpindah jendela.",
       "chatActive": "Obrolan Aktif",
-      "hint": "Gunakan pemilih di bagian atas panel obrolan untuk memilih Obrolan Terpadu (yang menggabungkan semua siaran di grid Anda menjadi satu umpan bacaan), atau tekan {keys} di keyboard untuk berpindah ke obrolan satu saluran dan mengirim pesan."
+      "hint": "Pilih Obrolan Terpadu di bagian atas untuk membaca semua pesan. Untuk membalas, pilih saluran atau tekan {keys} untuk membuka obrolan saluran tersebut."
     },
     "step3": {
-      "title": "Akun Twitch & Kick",
+      "title": "Koneksi",
       "description": "Tautkan akun Anda untuk berpartisipasi dalam obrolan langsung dengan emote favorit serta memantau saluran favorit langsung dari bilah sisi.",
       "feature1": "Obrolan langsung",
       "feature3": "Saluran diikuti",
       "badgeEmotes": "Emotikon 7TV & BTTV",
       "twitchSub": "Obrolan langsung, emote & saluran yang diikuti",
       "kickSub": "Obrolan langsung & emote kustom",
-      "hint": "Buka Pengaturan → Koneksi untuk masuk dengan Twitch atau Kick. Menghubungkan Twitch akan otomatis menampilkan saluran yang Anda ikuti yang sedang siaran langsung di bilah sisi kiri serta membuka emote 7TV, BTTV, dan FFZ di obrolan."
+      "hint": "Kelola akun Anda di {path}. Setelah Twitch terhubung, bilah sisi kiri juga menampilkan saluran yang Anda ikuti dan sedang siaran langsung.",
+      "desktopDescription": "Hubungkan akun Twitch, Kick, dan YouTube untuk mengirim pesan di obrolan masing-masing saluran.",
+      "channelEmotes": "Emote saluran"
     },
     "step4": {
       "title": "Jelajahi Berdasarkan Kategori",
       "description": "Lihat siapa yang sedang siaran langsung saat ini di Twitch dan Kick dengan memfilter berdasarkan game atau kategori, tanpa perlu membuka browser untuk mencari tautan.",
-      "hint": "Saran siaran langsung muncul di layar utama saat grid Anda kosong dan di dalam jendela Tambah Siaran (tombol {key}). Pilih kategori mana saja lalu klik kartu siaran langsung untuk langsung memasukkannya ke grid Anda."
+      "hint": "Pilih kategori lalu klik siaran untuk menambahkannya ke grid. Saran tersedia di layar utama dan jendela Tambah Stream Baru ({key})."
     },
     "step5": {
       "title": "Transkripsi Langsung",
@@ -502,14 +507,14 @@
       "captionTranslation": "Inggris: Hello everyone.",
       "badgeWhisper": "Whisper CPU",
       "badgeLocal": "100% Lokal",
-      "hint": "Untuk mengaturnya, buka Pengaturan → Transkripsi dan unduh model lokal (model Base paling cocok untuk sebagian besar PC). Setelah itu, klik ikon mikrofon di bilah sisi kanan untuk menampilkan teks di atas video dan melihat riwayatnya di tab Transkrip."
+      "hint": "Unduh model Base di Pengaturan → Transkripsi. Klik mikrofon di bilah sisi kanan untuk mengaktifkan subtitle. Lihat riwayat di tab Transkrip."
     },
     "step6": {
       "title": "Perekaman Lokal",
       "description": "Rekam siaran langsung mana pun dari Twitch, Kick, atau YouTube dengan kualitas sumber asli, tersimpan langsung sebagai file MP4 di komputer Anda.",
       "badgeRec": "REC",
       "badgeFormat": "MP4 Source",
-      "hint": "Aktifkan fitur ini di Pengaturan → Perekaman untuk memasang perekam saat pertama kali digunakan. Lalu arahkan kursor ke siaran aktif mana pun dan klik tombol rekam di bilah alat atas pemutar. Anda juga dapat mengubah folder penyimpanan di Pengaturan."
+      "hint": "Pasang perekam dan pilih folder tujuan di Pengaturan → Perekaman. Arahkan kursor ke siaran lalu klik tombol rekam di bagian atas pemutar."
     },
     "step7": {
       "title": "Pintasan Papan Ketik",
@@ -520,14 +525,20 @@
       "screenshotTitle": "Tangkapan Layar",
       "focusTitle": "Fokus Siaran",
       "focus": "Perbesar siaran di bawah kursor sebagai tampilan utama",
-      "hint": "Pintasan berfungsi kapan saja di luar kolom input teks, bahkan saat kursor Anda berada di atas pemutar video. Anda dapat membuka kembali panduan ini kapan saja melalui Pengaturan → Umum → Tampilkan Tur Pengenalan.",
+      "hint": "Pintasan tetap berfungsi saat kursor berada di atas video, kecuali saat Anda mengetik di kolom teks. Untuk mengulang tur, buka Pengaturan → Umum → Tampilkan Tur Orientasi.",
       "escTitle": "Keluar & Sembunyikan",
       "esc": "Keluar dari layar penuh, mode imersif, atau tutup panel",
       "fullscreenTitle": "Layar Penuh",
-      "fullscreen": "Alihkan mode layar penuh aplikasi"
+      "fullscreen": "Alihkan mode layar penuh aplikasi",
+      "restoreTab": "Buka kembali tab terakhir yang ditutup"
     },
     "goToStep": "Buka langkah {step}",
-    "hintLabel": "Tips"
+    "hintLabel": "Tips",
+    "stepWorkspaces": {
+      "title": "Tab dan ruang kerja",
+      "description": "Setiap tab memiliki tata letak, pilihan obrolan, dan filter saran sendiri. Coba beralih di antara tab di bawah ini.",
+      "hint": "Buat tab dengan {shortcut}. Klik dua kali namanya untuk mengganti nama atau seret tab untuk mengubah urutannya."
+    }
   },
   "webBanner": {
     "title": "Multistream berjalan lebih baik di aplikasi desktop.",
@@ -575,7 +586,8 @@
     "maintenance": "Pembaruan ini mencakup peningkatan stabilitas dan performa internal.",
     "errorTitle": "Tidak dapat memuat catatan rilis",
     "errorDescription": "Periksa koneksi Anda atau lihat rilis langsung di GitHub.",
-    "retry": "Coba lagi"
+    "retry": "Coba lagi",
+    "technicalDetails": "Detail teknis"
   },
   "immersive": {
     "tooltip": "Mode Imersif",

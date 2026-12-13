@@ -27,7 +27,10 @@
     "suggestedLabel": "Suggested Streams",
     "suggestedDescription": "Popular live streams right now",
     "noSuggestions": "No streams found",
-    "resolvingLive": "Checking YouTube live status..."
+    "resolvingLive": "Checking YouTube live status...",
+    "channelOffline": "Offline",
+    "statusUnknown": "Status unknown",
+    "checkingLive": "Checking…"
   },
   "settings": {
     "tooltip": "Settings",
@@ -472,28 +475,30 @@
       "title": "Add Streams",
       "description": "Build your grid with live streams from Twitch, Kick, YouTube, or custom embed links on a single screen with direct connections to each platform.",
       "customPlatform": "Custom",
-      "hint": "Press {key} or click '+' in the right sidebar to add channels. Once multiple streams are open, drag tiles to reorder your grid or press F while hovering a stream to expand it."
+      "hint": "Press {key} or click + in the right sidebar to add a channel. Drag players to rearrange the grid. Hover over a stream and press F to focus it."
     },
     "step2": {
       "title": "Chat Control",
       "description": "Follow live messages from all your open streams in the right sidebar without switching windows.",
       "chatActive": "Active Chat",
-      "hint": "Use the selector at the top of the chat panel to pick Unified Chat (which merges every stream in your grid into one reading feed), or press {keys} on your keyboard to jump to a single channel's chat and send messages."
+      "hint": "Select Unified Chat at the top to read all messages. To reply, choose a channel or press {keys} to open its chat."
     },
     "step3": {
-      "title": "Twitch & Kick Accounts",
+      "title": "Connections",
       "description": "Link your accounts to participate in live chat with your favorite emotes and track your favorite channels right from the sidebar.",
       "feature1": "Live chat",
       "feature3": "Followed channels",
       "badgeEmotes": "7TV & BTTV Emotes",
       "twitchSub": "Live chat, custom emotes & followed channels",
       "kickSub": "Live chat & custom emotes",
-      "hint": "Open Settings → Connections to sign in with Twitch or Kick. Connecting Twitch automatically populates the left sidebar with your followed channels that are currently live and unlocks 7TV, BTTV, and FFZ emotes in chat."
+      "hint": "Manage your accounts in {path}. Connecting Twitch also shows live channels you follow in the left sidebar.",
+      "desktopDescription": "Connect your Twitch, Kick and YouTube accounts to send messages in individual channel chats.",
+      "channelEmotes": "Channel emotes"
     },
     "step4": {
       "title": "Browse by Category",
       "description": "See who is broadcasting right now on Twitch and Kick by filtering by game or category, without opening a browser to hunt for links.",
-      "hint": "Live suggestions appear on the home screen when your grid is empty and inside the Add Stream dialog ({key} key). Pick any category and click a live card to drop it straight into your grid."
+      "hint": "Choose a category and click a stream to add it to the grid. Find suggestions on the home screen or in Add New Stream ({key})."
     },
     "step5": {
       "title": "Live Transcription",
@@ -502,14 +507,14 @@
       "captionTranslation": "English: Hello everyone.",
       "badgeWhisper": "Whisper CPU",
       "badgeLocal": "100% Local",
-      "hint": "To set it up, open Settings → Transcription and download a local model (the Base model is best for most PCs). Then click the microphone icon in the right sidebar to show captions over the video and view the log in the Transcript tab."
+      "hint": "Download the Base model under Settings → Transcription. Click the microphone in the right sidebar to turn on captions. See past captions in the Transcript tab."
     },
     "step6": {
       "title": "Local Recording",
       "description": "Record any live broadcast from Twitch, Kick, or YouTube at original source quality, saved straight as MP4 files on your computer.",
       "badgeRec": "REC",
       "badgeFormat": "MP4 Source",
-      "hint": "Enable the feature in Settings → Recording to install the recorder on first use. Then hover over any active stream and click the record button in the top player toolbar. You can also customize the output folder in Settings."
+      "hint": "Install the recorder and choose a folder under Settings → Recording. Hover over a stream and click the record button at the top of the player."
     },
     "step7": {
       "title": "Keyboard Shortcuts",
@@ -520,14 +525,20 @@
       "screenshotTitle": "Screenshot",
       "focusTitle": "Focus Stream",
       "focus": "Expand hovered stream as main view",
-      "hint": "Shortcuts work anytime outside text inputs, even when your cursor is over a video player. You can reopen this guide whenever you need it under Settings → General → Show Onboarding Tour.",
+      "hint": "Shortcuts work even over a video, except when typing in a text field. To replay the tour, go to Settings → General → Show Onboarding Tour.",
       "escTitle": "Exit & Dismiss",
       "esc": "Exit fullscreen, immersive view, or dismiss sidebars",
       "fullscreenTitle": "Fullscreen",
-      "fullscreen": "Toggle application fullscreen"
+      "fullscreen": "Toggle application fullscreen",
+      "restoreTab": "Reopen the last closed tab"
     },
     "goToStep": "Go to step {step}",
-    "hintLabel": "Tip"
+    "hintLabel": "Tip",
+    "stepWorkspaces": {
+      "title": "Tabs and workspaces",
+      "description": "Each tab has its own grid, selected chat and suggestion filters. Try switching between the tabs below.",
+      "hint": "Press {shortcut} to create a tab. Double-click its name to rename it or drag the tab to reorder it."
+    }
   },
   "webBanner": {
     "title": "Multistream runs better on the desktop app.",
@@ -575,7 +586,8 @@
     "maintenance": "This update includes internal stability and performance improvements.",
     "errorTitle": "Could not load release notes",
     "errorDescription": "Check your internet connection or view the release directly on GitHub.",
-    "retry": "Try again"
+    "retry": "Try again",
+    "technicalDetails": "Technical details"
   },
   "immersive": {
     "tooltip": "Immersive Mode",

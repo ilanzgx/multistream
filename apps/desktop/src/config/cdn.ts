@@ -14,6 +14,8 @@ export const CDN_CONFIG = {
   },
   kick: {
     emote: (id: string | number) => `https://files.kick.com/emotes/${id}/fullsize`,
+    previewThumbnail: (channelId: string | number, height: number = 360) =>
+      `https://web.kick.com/api/v1/channels/${encodeURIComponent(String(channelId))}/thumbnail.jpeg?height=${height}`,
   },
   avatarFallback: (name: string) =>
     `https://ui-avatars.com/api/?name=${encodeURIComponent(name)}&background=random`,

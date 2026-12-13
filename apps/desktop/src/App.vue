@@ -84,8 +84,17 @@ watch(
 );
 
 const { streams, mountedStreams, addStream, clearStreams } = useStreams();
-const { activeTabId, hasMultipleTabs, createTab, switchTab, cycleTab, switchTabByIndex } =
-  useTabs();
+const {
+  tabs,
+  isTabMounted,
+  activeTabId,
+  hasMultipleTabs,
+  createTab,
+  restoreClosedTab,
+  switchTab,
+  cycleTab,
+  switchTabByIndex,
+} = useTabs();
 const {
   sidebarOpen,
   setSelectedChat,
@@ -113,11 +122,22 @@ const {
   handleEscape,
 } = useImmersiveMode();
 
+const emptyTabs = computed(() =>
+  tabs.value.filter((tab) => isTabMounted(tab.id) && tab.streams.length === 0)
+);
+
 const shouldShowTabBar = computed(() => hasMultipleTabs.value || alwaysShowTabBar.value);
 
 function handleTabShortcut(key: string, shiftKey: boolean): boolean {
   const lower = key.toLowerCase();
   if (lower === "t") {
+    if (shiftKey) {
+      const result = restoreClosedTab();
+      if (result === "maxTabs") toast.warning(t("tabs.maxTabs", { max: MAX_TABS }));
+      if (result === "maxStreams") toast.warning(t("toasts.add.maxStreams"));
+      if (result === "duplicate") toast.warning(t("toasts.add.alreadyAdded"));
+      return true;
+    }
     const created = createTab({ switchTo: true });
     if (!created) {
       toast.warning(t("tabs.maxTabs", { max: MAX_TABS }));
@@ -175,7 +195,7 @@ function handleGlobalKeyDown(e: KeyboardEvent) {
     return;
   }
 
-  // Ctrl/Cmd tab shortcuts: Ctrl+T, Ctrl+W, Ctrl+Tab, Ctrl+1..9
+  // Ctrl/Cmd tab shortcuts: Ctrl+T, Ctrl+Shift+T, Ctrl+W, Ctrl+Tab, Ctrl+1..9
   if (e.ctrlKey || e.metaKey) {
     if (handleTabShortcut(e.key, e.shiftKey)) {
       e.preventDefault();
@@ -487,11 +507,18 @@ onUnmounted(() => {
         <!-- stream grid (kept mounted across visited tabs to preserve iframes / Graveyard) -->
         <StreamGrid v-if="mountedStreams.length > 0" v-show="streams.length > 0" />
 
-        <EmptyState
-          v-if="streams.length === 0"
-          @add="sidebarRef?.openAddDialog()"
-          @tour="showOnboarding = true"
-        />
+        <div
+          v-for="tab in emptyTabs"
+          v-show="tab.id === activeTabId"
+          :key="tab.id"
+          class="h-full overflow-y-auto"
+        >
+          <EmptyState
+            :data-testid="tab.id === activeTabId ? 'empty-state' : undefined"
+            @add="sidebarRef?.openAddDialog()"
+            @tour="showOnboarding = true"
+          />
+        </div>
       </main>
     </div>
 

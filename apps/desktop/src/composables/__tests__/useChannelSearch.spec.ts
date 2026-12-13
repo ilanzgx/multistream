@@ -18,6 +18,7 @@ vi.mock("@/config/api", () => ({
       gqlUrl: "https://gql.twitch.tv/gql",
     },
     kick: {
+      searchUrl: "https://kick.com/api/search?searched_word=",
       apiBaseUrl: "https://kick.com/api/v2/channels",
     },
   },
@@ -186,6 +187,65 @@ describe("useChannelSearch", () => {
     });
   });
 
+  it("searches Kick by prefix even when suggestions already match", async () => {
+    // Arrange
+    mockSuggestedStreams.value = [{ platform: "kick", channel: "gaulestv", category: "Games" }];
+    fetchSpy.mockResolvedValue(
+      Response.json({
+        channels: [
+          { slug: "gaules", isLive: true, user: { profilePic: "https://example.com/avatar" } },
+          { slug: "gaulestv", isLive: false },
+        ],
+      })
+    );
+
+    // Act
+    const { results } = sut.search("gaul", "kick");
+    await flush();
+
+    // Assert
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(fetchSpy).toHaveBeenCalledWith(
+      "https://kick.com/api/search?searched_word=gaul",
+      expect.anything()
+    );
+    expect(results.value).toHaveLength(2);
+    expect(results.value).toContainEqual(
+      expect.objectContaining({
+        channel: "gaules",
+        isLive: true,
+        avatarUrl: "https://example.com/avatar",
+      })
+    );
+    expect(results.value[0]?.isLive).toBe(false);
+  });
+
+  it("checks YouTube matches in one batch and leaves missing statuses unknown", async () => {
+    // Arrange
+    mockInvoke
+      .mockResolvedValueOnce([
+        { channel: "CazeTV", displayName: "CazéTV", category: "@CazeTV", isLive: false },
+        { channel: "CazeClips", isLive: false },
+      ])
+      .mockResolvedValueOnce([{ channel: "CazeTV", isLive: true, viewerCount: 1000 }]);
+
+    // Act
+    const { results } = sut.search("caze", "youtube");
+    await flush();
+
+    // Assert
+    expect(mockInvoke).toHaveBeenLastCalledWith("youtube_check_channels_status", {
+      channels: ["CazeTV", "CazeClips"],
+    });
+    expect(results.value[0]).toMatchObject({
+      channel: "CazéTV",
+      isLive: true,
+      viewerCount: 1000,
+      category: undefined,
+    });
+    expect(results.value[1]).toMatchObject({ checking: false, isLive: undefined });
+  });
+
   describe("Kick search (direct slug lookup)", () => {
     it("should return a live channel when slug resolves", async () => {
       // Arrange
@@ -317,26 +377,28 @@ describe("useChannelSearch", () => {
       expect(results.value[0]).toMatchObject({
         channel: "newchannel",
         platform: "youtube",
-        isLive: false,
+        isLive: undefined,
       });
     });
 
-    it("should call youtube_search_channels and map display_name + handle", async () => {
+    it("should call youtube_search_channels and map displayName + handle", async () => {
       // Arrange
-      mockInvoke.mockResolvedValueOnce([
-        {
-          channel: "batzera1",
-          display_name: "Batzera",
-          is_live: true,
-          category: "150 mil inscritos",
-        },
-        {
-          channel: "batzera2",
-          display_name: "Batzera Fan",
-          is_live: false,
-          category: "10 mil inscritos",
-        },
-      ]);
+      mockInvoke
+        .mockResolvedValueOnce([
+          {
+            channel: "batzera1",
+            displayName: "Batzera",
+            isLive: true,
+            category: "150 mil inscritos",
+          },
+          {
+            channel: "batzera2",
+            displayName: "Batzera Fan",
+            isLive: false,
+            category: "10 mil inscritos",
+          },
+        ])
+        .mockResolvedValueOnce([{ channel: "batzera2", isLive: false }]);
 
       const query = ref("batzera");
       const platform = ref<"twitch" | "kick" | "youtube">("youtube");
@@ -367,8 +429,8 @@ describe("useChannelSearch", () => {
       // Arrange
       mockFavorites.value = [{ channel: "batzera1", platform: "youtube", displayName: "Batzera" }];
       mockInvoke.mockResolvedValueOnce([
-        { channel: "batzera1", display_name: "Batzera", is_live: true, category: "Gaming" },
-        { channel: "batzera2", display_name: "Batzera Fan", is_live: false },
+        { channel: "batzera1", displayName: "Batzera", isLive: true, category: "Gaming" },
+        { channel: "batzera2", displayName: "Batzera Fan", isLive: false },
       ]);
 
       const query = ref("batzera");
@@ -419,6 +481,38 @@ describe("useChannelSearch", () => {
   });
 
   describe("clear()", () => {
+    it("keeps the dropdown closed after selecting a different handle", async () => {
+      // Arrange
+      const query = ref("caze");
+      const { clear, results } = sut.search(query, "youtube");
+
+      // Act
+      query.value = "cazetv-cortes";
+      clear();
+      await flush();
+
+      // Assert
+      expect(mockInvoke).not.toHaveBeenCalled();
+      expect(results.value).toEqual([]);
+    });
+
+    it("ignores a late search response after deleting the query", async () => {
+      // Arrange
+      const query = ref("caze");
+      mockInvoke.mockResolvedValueOnce([{ channel: "CazeTV", isLive: true }]);
+      const { results, isLoading } = sut.search(query, "youtube");
+
+      // Act
+      vi.advanceTimersByTime(300);
+      query.value = "";
+      await flush();
+
+      // Assert
+      expect(mockInvoke).toHaveBeenCalledTimes(1);
+      expect(results.value).toEqual([]);
+      expect(isLoading.value).toBe(false);
+    });
+
     it("should clear results and stop loading", async () => {
       // Arrange
       const query = ref("xarola");
