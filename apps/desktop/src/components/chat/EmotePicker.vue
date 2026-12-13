@@ -12,7 +12,7 @@ import { useVirtualList } from "@vueuse/core";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useI18n } from "vue-i18n";
-import { isPickerTabAvailable } from "@/lib/chatInput";
+import { isPickerTabAvailable, isRecentEmoteAvailable } from "@/lib/chatInput";
 
 const { t } = useI18n();
 
@@ -80,13 +80,9 @@ const parsedEmotes = computed<PickerEmote[]>(() => {
 });
 
 const validRecents = computed(() =>
-  recentEmotes.value.filter((emote) => {
-    const current = props.emotes.get(emote.name);
-    if (!props.channelEmotesOnly) return !!current;
-    return (
-      emote.provider === "channel" && current?.provider === "channel" && current.url === emote.url
-    );
-  })
+  recentEmotes.value.filter((emote) =>
+    isRecentEmoteAvailable(emote, props.emotes, props.channelEmotesOnly)
+  )
 );
 
 const filteredEmotes = computed(() => {

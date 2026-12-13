@@ -21,10 +21,16 @@ class TabElement extends EventTarget {
 }
 
 const elements = [new TabElement(0, 80), new TabElement(82, 160), new TabElement(244, 100)];
+let scrollPosition = 0;
 const bar = {
-  scrollLeft: 0,
+  get scrollLeft() {
+    return scrollPosition;
+  },
+  set scrollLeft(value: number) {
+    scrollPosition = Math.max(0, Math.min(100, value));
+  },
   querySelectorAll: () => elements,
-  getBoundingClientRect: () => ({ left: 0, right: 400 }),
+  getBoundingClientRect: () => ({ left: 0, right: 200 }),
 };
 
 const pointer = (type: string, clientX: number, index = 0) =>
@@ -41,17 +47,29 @@ describe("horizontal tab reordering", () => {
   let scope: EffectScope;
   let drag: ReturnType<typeof useTabReorder>;
   let state: ReturnType<typeof useTabs>;
+  const frames = new Map<number, FrameRequestCallback>();
+
+  function advanceFrame() {
+    const pending = [...frames.values()];
+    frames.clear();
+    pending.forEach((callback) => callback(16));
+  }
 
   beforeEach(() => {
     localStorage.clear();
     vi.clearAllMocks();
     vi.stubGlobal("window", new EventTarget());
     vi.stubGlobal("HTMLElement", TabElement);
-    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+    frames.clear();
+    let frameId = 0;
     vi.stubGlobal(
-      "requestAnimationFrame",
-      vi.fn(() => 1)
+      "cancelAnimationFrame",
+      vi.fn((id: number) => frames.delete(id))
     );
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+      frames.set(++frameId, callback);
+      return frameId;
+    });
     bar.scrollLeft = 0;
     scope = effectScope();
     scope.run(() => {
@@ -85,6 +103,25 @@ describe("horizontal tab reordering", () => {
     expect(state.tabs.value).toEqual([original[1], original[2], original[0]]);
     expect(state.activeTab.value).toBe(original[1]);
     expect(drag.allowClick({ detail: 1 } as MouseEvent)).toBe(false);
+  });
+
+  it("accounts for accumulated scrolling and cancels the next frame on release", () => {
+    // Arrange
+    bar.scrollLeft = 60;
+    drag.start(pointer("pointerdown", 150, 1), 1);
+
+    // Act
+    drag.move(pointer("pointermove", 190));
+    advanceFrame();
+    advanceFrame();
+    const offset = drag.preview.value?.offset;
+    drag.end(pointer("pointerup", 190));
+    advanceFrame();
+
+    // Assert
+    expect(offset).toBe(64);
+    expect(bar.scrollLeft).toBe(84);
+    expect(frames.size).toBe(0);
   });
 
   it("moves left and stops scrolling after release", () => {

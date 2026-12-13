@@ -346,7 +346,10 @@ onUnmounted(() => {
           :class="sidebarMode === 'chat' ? 'grid-rows-[1fr]' : 'grid-rows-[0fr] opacity-0'"
           :inert="sidebarMode !== 'chat'"
         >
-          <div class="min-h-0 overflow-clip">
+          <div
+            class="min-h-0 overflow-clip"
+            :class="{ '[overflow-clip-margin:3px]': sidebarMode === 'chat' }"
+          >
             <div class="flex items-center gap-2" :class="isTauri() && isSupported ? 'mt-2.5' : ''">
               <div class="flex-1 min-w-0">
                 <Select

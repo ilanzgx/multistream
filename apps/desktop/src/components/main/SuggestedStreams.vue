@@ -1,7 +1,7 @@
 <script lang="ts" setup>
-import { computed, watch } from "vue";
+import { computed } from "vue";
 import { useI18n } from "vue-i18n";
-import { useTabSuggestions } from "@/composables/useTabSuggestions";
+import { useSuggestionPages, useTabSuggestions } from "@/composables/useTabSuggestions";
 import { useStreams } from "@/composables/useStreams";
 import { useLiveStatus } from "@/composables/useLiveStatus";
 import type { SuggestedStream } from "@/composables/useLiveStatus";
@@ -15,8 +15,13 @@ import {
 import { ChevronLeft, ChevronRight, RotateCw, Loader2 } from "@lucide/vue";
 
 const { addStream } = useStreams();
-const { suggestedStreams, isLoadingSuggestions, fetchStreamsForCategory, refreshSuggestions } =
-  useLiveStatus();
+const {
+  suggestedStreams,
+  isLoadingSuggestions,
+  isLoadingMoreSuggestions,
+  fetchStreamsForCategory,
+  refreshSuggestions,
+} = useLiveStatus();
 const { locale } = useI18n();
 
 const PAGE_SIZE = 18;
@@ -50,25 +55,24 @@ const availableCategories = computed(() => {
 // Category-filtered views are uncapped — you always see everything fetched for that category.
 const ALL_MODE_CAP = 200;
 
-const filteredStreams = computed(() => {
+const matchingStreams = computed(() => {
   const list = !selectedCategory.value
     ? allStreams.value.slice(0, ALL_MODE_CAP)
     : allStreams.value.filter((s) => s.category === selectedCategory.value);
   return list.toSorted((a, b) => (b.viewerCount ?? 0) - (a.viewerCount ?? 0));
 });
 
-const totalPages = computed(() => Math.max(1, Math.ceil(filteredStreams.value.length / PAGE_SIZE)));
+const { filteredStreams, totalPages } = useSuggestionPages(
+  matchingStreams,
+  currentPage,
+  PAGE_SIZE,
+  isLoadingSuggestions,
+  isLoadingMoreSuggestions
+);
 
 const paginatedStreams = computed(() => {
   const start = (currentPage.value - 1) * PAGE_SIZE;
   return filteredStreams.value.slice(start, start + PAGE_SIZE);
-});
-
-// Clamp currentPage to valid range after re-interleaving or filter change
-watch([totalPages, selectedCategory], ([newTotal]) => {
-  if (currentPage.value > newTotal) {
-    currentPage.value = newTotal;
-  }
 });
 
 const formatViewers = (count?: number) => {

@@ -1,7 +1,7 @@
-import { effectScope } from "vue";
+import { effectScope, nextTick, ref } from "vue";
 import { describe, expect, it, vi } from "vitest";
 import type { SuggestedStream } from "../useLiveStatus";
-import { useTabSuggestions } from "../useTabSuggestions";
+import { useSuggestionPages, useTabSuggestions } from "../useTabSuggestions";
 
 const stream: SuggestedStream = {
   platform: "twitch",
@@ -19,6 +19,38 @@ function createTab(fetchCategory: (category: string) => Promise<SuggestedStream[
 }
 
 describe("tab suggestions", () => {
+  it.each([8, 3])("keeps page 8 until a shared refresh settles at %i pages", async (finalCount) => {
+    // Arrange
+    const scope = effectScope();
+    const list = ref(Array.from({ length: 8 }, () => stream));
+    const page = ref(8);
+    const loading = ref(false);
+    const more = ref(false);
+    const pages = scope.run(() => useSuggestionPages(list, page, 1, loading, more));
+
+    // Act
+    loading.value = true;
+    list.value = [];
+    await nextTick();
+    const initialPage = page.value;
+    list.value = [stream, stream, stream];
+    loading.value = false;
+    more.value = true;
+    await nextTick();
+    const partialPage = page.value;
+    const visibleCount = pages?.filteredStreams.value.length;
+    list.value = Array.from({ length: finalCount }, () => stream);
+    more.value = false;
+    await nextTick();
+    scope.stop();
+
+    // Assert
+    expect(initialPage).toBe(8);
+    expect(partialPage).toBe(8);
+    expect(visibleCount).toBe(8);
+    expect(page.value).toBe(finalCount);
+  });
+
   it("isolates filters, extra results and pagination across three empty tabs", async () => {
     // Arrange
     const fetchCategory = vi.fn(async () => [stream]);
