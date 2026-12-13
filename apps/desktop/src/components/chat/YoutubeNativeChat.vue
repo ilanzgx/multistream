@@ -342,6 +342,7 @@ onUnmounted(() => {
             ref="inputRef"
             v-model="newMessage"
             :emotes="channelEmotes"
+            channel-emotes-only
             :placeholder="!isOnline ? t('network.offline') : t('chat.sendPlaceholder')"
             :disabled="!canType"
             class="focus:ring-[#FF0000]"

@@ -8,6 +8,7 @@ import { calculateEmoteInsertion, generateHtmlFromText } from "@/lib/chatInput";
 const props = defineProps<{
   modelValue: string;
   emotes: Map<string, EmoteData>;
+  channelEmotesOnly?: boolean;
   placeholder?: string;
   disabled?: boolean;
 }>();
@@ -368,7 +369,11 @@ export default {
     ></div>
 
     <div class="absolute right-1 top-1/2 -translate-y-1/2">
-      <EmotePicker :emotes="emotes" @select="handleEmoteSelect" />
+      <EmotePicker
+        :emotes="emotes"
+        :channel-emotes-only="channelEmotesOnly"
+        @select="handleEmoteSelect"
+      />
     </div>
   </div>
 </template>

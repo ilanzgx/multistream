@@ -1,3 +1,9 @@
+import type { EmoteProvider } from "@/composables/useRecentEmotes";
+
+export function isPickerTabAvailable(tab: EmoteProvider | "recent", channelOnly = false): boolean {
+  return !channelOnly || tab === "recent" || tab === "channel";
+}
+
 export interface EmoteInsertionResult {
   newText: string;
   newOffset: number;
