@@ -14,10 +14,54 @@ env:
   CARGO_INCREMENTAL: 0
 
 jobs:
+  changes:
+    name: Detect Changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      desktop: ${{ steps.filter.outputs.desktop }}
+      rust: ${{ steps.filter.outputs.rust }}
+      website: ${{ steps.filter.outputs.website }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            desktop:
+              - 'apps/desktop/src/**'
+              - 'apps/desktop/e2e/**'
+              - 'apps/desktop/index.html'
+              - 'apps/desktop/package.json'
+              - 'apps/desktop/vite.config.*'
+              - 'apps/desktop/vitest.config.*'
+              - 'apps/desktop/playwright.config.*'
+              - 'apps/desktop/tsconfig.*'
+              - 'apps/desktop/lighthouserc.json'
+              - 'apps/extension/**'
+              - 'eslint.config.*'
+              - '.oxlintrc*'
+              - 'package.json'
+              - 'bun.lock'
+              - '.github/workflows/ci.yml'
+            rust:
+              - 'apps/desktop/src-tauri/**'
+              - '.github/workflows/ci.yml'
+            website:
+              - 'apps/website/**'
+              - 'eslint.config.*'
+              - '.oxlintrc*'
+              - 'package.json'
+              - 'bun.lock'
+              - '.github/workflows/ci.yml'
+
   frontend:
     name: Frontend (Vue)
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    needs: changes
+    if: needs.changes.outputs.desktop == 'true'
     steps:
       - uses: actions/checkout@v4
 
@@ -55,6 +99,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     needs: frontend
+    if: github.ref == 'refs/heads/main'
     steps:
       - uses: actions/checkout@v4
 
@@ -80,6 +125,8 @@ jobs:
     name: Run Tests
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    needs: changes
+    if: needs.changes.outputs.desktop == 'true'
     steps:
       - uses: actions/checkout@v4
 
@@ -114,6 +161,8 @@ jobs:
     name: Backend (Rust) — linux-x64
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     steps:
       - uses: actions/checkout@v4
 
@@ -147,7 +196,8 @@ jobs:
     name: Backend (Rust) — ${{ matrix.name }}
     runs-on: ${{ matrix.platform }}
     timeout-minutes: 30
-    if: github.actor != 'dependabot[bot]'
+    needs: changes
+    if: github.actor != 'dependabot[bot]' && needs.changes.outputs.rust == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -190,6 +240,8 @@ jobs:
     # Playwright 1.60 cannot install Chromium on Ubuntu 26.04.
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    needs: changes
+    if: needs.changes.outputs.desktop == 'true'
     steps:
       - uses: actions/checkout@v4
 
@@ -231,6 +283,8 @@ jobs:
     name: Landing Page (Astro)
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    needs: changes
+    if: needs.changes.outputs.website == 'true'
     steps:
       - uses: actions/checkout@v4
 
@@ -239,6 +293,9 @@ jobs:
 
       - name: Install root dependencies
         run: bun install --frozen-lockfile
+
+      - name: Lint Check
+        run: bun run lint
 
       - name: Type Check
         working-directory: ./apps/website
@@ -260,6 +317,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     needs: website
+    if: github.ref == 'refs/heads/main'
     steps:
       - uses: actions/checkout@v4
 
