@@ -32,41 +32,45 @@
   <br />
 </div>
 
-Most multistream setups are just browser tabs. Multistream is a desktop app built with [Tauri](https://v2.tauri.app/), [Rust](https://www.rust-lang.org/), and [Vue 3](https://vuejs.org/): Twitch, Kick, and YouTube side by side in one window, using less memory than a single Chrome tab, with no trackers or background processes.
+Multistream is a free, open-source desktop app for watching multiple live streams in one window. See who's live across Twitch, Kick, and YouTube. Add streams straight to your grid without copying links.
 
 ## Why Multistream?
 
-| Feature                | Multistream                            | Browser tabs / Web tools                   |
-| :--------------------- | :------------------------------------- | :----------------------------------------- |
-| **Memory usage**       | Low (Tauri + Rust)                     | High (separate Chromium processes per tab) |
-| **Chat**               | Unified Twitch & Kick feed             | Split across separate tabs                 |
-| **Privacy**            | 100% local, zero tracking              | Third-party scripts and telemetry          |
-| **Live alerts**        | Native OS alerts (Twitch & Kick)       | None or separate browser extensions        |
-| **Stream recording**   | Direct recording to MP4 via Streamlink | Requires external tools or extensions      |
-| **Live transcription** | Offline Whisper.cpp on CPU             | Not supported natively                     |
+| Feature                | Multistream                                      | Separate browser tabs                   |
+| :--------------------- | :----------------------------------------------- | :-------------------------------------- |
+| **RAM usage**          | A shared interface can save RAM across streams    | Each tab loads a separate channel page  |
+| **Find live channels** | Check one sidebar across platforms               | Visit each platform separately          |
+| **Watch several streams** | Arrange players in one grid                   | Arrange browser windows side by side    |
+| **Unified Chat**       | Twitch, Kick, and YouTube in one feed per tab    | Each stream has its own chat            |
+| **Privacy**            | Local credential storage and no app telemetry    | Depends on browser and site settings    |
+| **Live alerts**        | Desktop notifications for Twitch and Kick        | Depends on site and browser permissions |
+| **Stream recording**   | Built-in MP4 recording via Streamlink and FFmpeg | Depends on the platform or extra tools  |
+| **Live transcription** | Offline with Whisper.cpp on Windows              | Depends on browser or OS support        |
 
 ## Features
 
 - **Privacy by design**: Everything runs locally. No middleman servers, no data collection.
-- **Account Authentication & Unified Chat**: Log in to your Twitch and Kick accounts securely and read both chats together in one place, directly in the app. Free, no subscription. Supports 7TV, BTTV, and platform emotes.
+- **Lightweight**: Built with [Tauri](https://v2.tauri.app/) and [Rust](https://www.rust-lang.org/), with a shared interface designed to keep RAM usage low.
+- **Account Authentication & Unified Chat**: Read Twitch, Kick, and YouTube messages together in one feed for the active tab. Sign in to the corresponding platform to send messages from an individual chat. Free, no subscription. Supports 7TV, BTTV, and platform emotes.
+- **Channel search**: Search Twitch, Kick, and YouTube from the app and add live channels to your grid without copying links.
+- **Stream tabs**: Each tab has its own grid and chat selection. Move streams between tabs without adding them again.
 - **Desktop live notifications**: Native OS alerts when followed Twitch and Kick channels go live, without needing browser tabs open in the background.
-- **Smart YouTube live detection**: Follow YouTube channels without needing Google accounts or Cloud API keys. If a channel runs multiple streams at once (such as tournament coverage or multi-camera broadcasts), Multistream detects every active stream and lists them individually with real-time viewer counts.
-- **Direct from the source**: Streams load from the official players, so your views count and quality is exactly the same as on the platform itself.
-- **Custom streams**: Add any stream using its embed URL to watch it alongside official platforms.
+- **Smart YouTube live detection**: Follow YouTube channels without needing Google accounts or Cloud API keys. If a channel runs multiple streams at once (such as tournament coverage or multi-camera broadcasts), Multistream lists the broadcasts it finds individually with real-time viewer counts.
+- **Direct from the source**: Streams load in the official Twitch, Kick, and YouTube players by default.
+- **Custom streams**: Add a stream that supports embedding using its embed URL to watch it alongside official platforms.
 - **Browser extension**: Add active Twitch, Kick, YouTube broadcasts, and web video players into your desktop grid with one click, without clearing existing streams.
-- **Lightweight**: Built with [Tauri](https://v2.tauri.app/) and [Rust](https://www.rust-lang.org/), keeping memory usage much lower than browser setups.
-- **Local stream recording**: Record streams directly from the source using [Streamlink](https://streamlink.github.io/). Recordings are processed natively without heavy sidecars, keeping the app extremely lightweight, and are automatically remuxed to MP4 when finished.
+- **Local stream recording**: Record streams directly from the source using [Streamlink](https://streamlink.github.io/). FFmpeg automatically remuxes the recording to MP4 without re-encoding the video.
 - **Available in 10 languages**: English, Portuguese, Spanish, German, Russian, Chinese, French, Turkish, Hindi, and Indonesian. _(Note: Languages other than English and Portuguese were AI-translated. Native speakers are highly welcome to open a PR to improve them!)_
 - **Cross-platform**: Works on Windows, macOS, and Linux.
 - **Local AI transcription**: _(Windows only)_ Real-time transcription powered by [Whisper.cpp](https://github.com/ggerganov/whisper.cpp), running fully offline on your CPU. Useful for streams in languages you don't speak. No API keys, no costs, no audio ever leaves your machine.
 
 ## Security and authentication
 
-Logging into Twitch or Kick is optional. You can watch any stream without an account. If you log in to use chat, here is how authentication works:
+You can watch public streams without signing in. Kick and YouTube also support native chat and Unified Chat for public streams while signed out. Twitch uses its embedded chat until you sign in to enable native chat and Unified Chat.
 
-- **Official OAuth:** You authenticate directly on `id.twitch.tv` and `kick.com`. The app never sees or handles your password.
-- **Direct connections:** Your machine connects straight to Twitch IRC and Kick Pusher servers. There are no middleman proxies, servers, or analytics tracking your traffic.
-- **Local storage:** Session tokens stay on your machine in standard app directories:
+- **Sign-in:** Twitch and Kick use OAuth through `id.twitch.tv` and `kick.com`. For YouTube, you sign in directly with Google in a private window. The app never sees or handles your password.
+- **Direct connections:** Your machine connects straight to Twitch IRC, Kick Pusher, and YouTube servers. There are no middleman proxies, servers, or analytics tracking your traffic.
+- **Local storage:** Session tokens and YouTube cookies stay on your machine in standard app directories:
   - Windows: `%APPDATA%\multistream\`
   - macOS: `~/Library/Application Support/multistream/`
   - Linux: `~/.config/multistream/`
@@ -149,6 +153,8 @@ If you want to compile the app yourself or contribute to the project, follow the
    ```
 
 ## Legal Notice
+
+Multistream uses internal YouTube interfaces for native chat. Changes to those interfaces may affect how chat works.
 
 Multistream is an independent open-source project and is not affiliated with, endorsed by, or connected to Twitch, Kick, YouTube, Amazon, or Google.
 

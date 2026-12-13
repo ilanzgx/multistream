@@ -454,3 +454,7 @@ While channel status resolution standardizes to English for structural stability
   - `gl` (Geographic region: e.g. `BR`, `DE`, `TW`, `RU`, `IN`)
   - `accept_lang` & `PREF=hl={}&gl={}` cookie
 - This guarantees that when a user browses the Suggestions feed, they discover localized live broadcasts relevant to their culture and language.
+
+## Chat and discovery
+
+Live discovery never needs the Google session. Its semaphore, cache and offline confirmation rules are independent of chat request limits. The desktop client reads public messages directly from YouTube through InnerTube. See [Native chat](youtube-native-chat-architecture.md) for account operations and rate limits.

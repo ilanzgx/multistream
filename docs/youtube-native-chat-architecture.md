@@ -27,9 +27,12 @@ sequenceDiagram
 
     Note over FE,YT: Anonymous / Authenticated Reading
     FE->>RS: invoke("youtube_set_channels", [videoId])
-    RS->>YT: GET /watch?v=videoId (+ auth headers if logged in)
+    RS->>YT: GET /watch?v=videoId (public first)
     YT-->>RS: INNERTUBE_API_KEY, clientVersion, liveChatRenderer.continuations[0]
-    loop Cooperative Poll (timeoutMs clamped 1s–15s)
+    opt Signed in
+        RS->>YT: Fetch account permissions and emotes separately
+    end
+    loop Cooperative Poll (timeoutMs, minimum 1s, no upper clamp)
         RS->>YT: POST /youtubei/v1/live_chat/get_live_chat
         YT-->>RS: actions[] + next continuation + sendLiveChatMessageEndpoint.params
         RS-->>FE: emit("youtube-chat-message", msg)
@@ -125,3 +128,11 @@ YouTube events are deduplicated by video ID and message ID within a batch and ag
 ### Validation
 
 Use `cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml`, `bun run desktop:test:backend` with Cargo Nextest, `bun run desktop:test`, `bun run desktop:typecheck`, and `bun run i18n:check`. Check login, reconnect, and active-tab behavior on the running desktop dev app through the Tauri MCP bridge.
+
+## Request boundaries
+
+Public watch pages and continuations use their own visitor context without account cookies. Only an explicit LOGIN_REQUIRED player response permits authenticated polling. Public responses cannot rotate or revoke credentials. Signed-in clients fetch a separate account panel for restrictions, sending parameters and emotes on initialization and public permission changes. Account changes restart tasks and subscription success refreshes the affected chat.
+
+The initial continuation honors an explicit delay. Subsequent polls default to three seconds and wait at least one second including time spent delivering messages. HTTP 429 pauses the affected request group (reading, authentication or writing). Retry-After accepts seconds or an HTTP date. Missing or invalid guidance uses 30, 60, 120 and then 300 seconds. Writes are never replayed automatically.
+
+The local guard allows one send per second across the account and blocks identical trimmed text for five seconds per case-sensitive video ID. It keeps recent attempts in memory only. These safeguards are not official service limits. Internal endpoints may change or become unavailable.
