@@ -4,6 +4,57 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+## [0.21.0] - 2026-12-13
+
+### Bug Fixes
+
+- **youtube**: Pass subscribeEndpoint params to avoid kids-flagged subscriptions ([8c42ea7](https://github.com/ilanzgx/multistream/commit/8c42ea70ec032afb863f7b034a1af8f461faa44b))
+- **chat**: Refresh youtube channel metadata in unified chat ([3f44040](https://github.com/ilanzgx/multistream/commit/3f44040908ac3bfecc3ed51faa7854cc6abedb4c))
+- **chat**: Isolate unified chat by tab ([30b4695](https://github.com/ilanzgx/multistream/commit/30b4695be4a5242907bb9eaaf7cb3f7fe21b358d))
+- **youtube**: Harden native chat and confirm sends sooner ([d638eca](https://github.com/ilanzgx/multistream/commit/d638ecab095e212d72fa2310f7b7559259826d48))
+- **chat**: Deduplicate youtube messages in unified chat ([8fc947c](https://github.com/ilanzgx/multistream/commit/8fc947cfc55cd4cfec7840595c4cf2a710f6d05a))
+- **chat**: Flush mixed-platform messages without losing individual chat updates ([d7a906f](https://github.com/ilanzgx/multistream/commit/d7a906fa5c1f27020b6be463d3b67c0482fce06b))
+- **youtube**: Make session recovery and poller restarts race-safe ([2f27252](https://github.com/ilanzgx/multistream/commit/2f272529f82f060687762db4dca4e2ee4e9d7349))
+- **youtube**: Enforce chat actions and reconcile send confirmations ([ae9a26a](https://github.com/ilanzgx/multistream/commit/ae9a26a83380e518c0db44b134798bf7960c1bf0))
+- **youtube**: Coordinate session recovery, login cancellation and cookie rotation ([97a15e6](https://github.com/ilanzgx/multistream/commit/97a15e60a54a3810f395aa3e8c33eb6faa9afa43))
+- **chat**: Restore YouTube history, retry listeners and reconcile echoes and links ([b63df3e](https://github.com/ilanzgx/multistream/commit/b63df3e996e6b6741b6be21c6296066cf0fb95f5))
+- **youtube**: Respect server polling intervals and rate limits ([49dafc3](https://github.com/ilanzgx/multistream/commit/49dafc38035821929157615a1ea46a9ea2cd9efb))
+- **youtube**: Separate public chat polling from authenticated requests ([413a99a](https://github.com/ilanzgx/multistream/commit/413a99ac36e354a8db00233ce5eb42dcbfcd57e0))
+- **youtube**: Retry permission checks and sync write cooldowns across chats ([d591791](https://github.com/ilanzgx/multistream/commit/d5917910bec4fbeb701ea7b562055decb42e25a6))
+- **tabs**: Isolate suggestion navigation per empty tab ([5dbb3c0](https://github.com/ilanzgx/multistream/commit/5dbb3c0907dd9410d62d2e7613d8e58bdf3c152e))
+- **chat**: Limit youtube emote picker to recent and channel emotes ([b33cea2](https://github.com/ilanzgx/multistream/commit/b33cea2539d2d7b6320cb6363164500d3efcd20f))
+- **ui**: Preserve suggestion pages during refresh and sidebar focus rings ([68810aa](https://github.com/ilanzgx/multistream/commit/68810aab3e2d1ce4323b9682e99dddb86b9718d5))
+- **onboarding**: Align transcript tab label and hide decorative icons ([665eed7](https://github.com/ilanzgx/multistream/commit/665eed7954885a80ecd473ec33cc3898c94d30cb))
+- **sidebar**: Restore kick stream preview thumbnails on hover ([906a81c](https://github.com/ilanzgx/multistream/commit/906a81c931847b0a3ab3e37dc4093399ec90415f))
+
+
+### Features
+
+- **youtube**: Add quota-free innertube auth and live chat backend ([c11c540](https://github.com/ilanzgx/multistream/commit/c11c540592f1021bd2478132e8334e64216c3f0b))
+- **chat**: Add youtube auth, native chat, and unified chat composables ([47181cf](https://github.com/ilanzgx/multistream/commit/47181cf1f307d7c179695308ad2c8124ab7d332e))
+- **ui**: Add youtube native chat, superchat ticker, and subscribe prompt ([dd45a16](https://github.com/ilanzgx/multistream/commit/dd45a1681b0006cbb6e811f631faf313437d0cd6))
+- **auth**: Add youtube login dialog and enable connections tab card ([ba33485](https://github.com/ilanzgx/multistream/commit/ba334851d63a6ac1650f1435bf365a20eb95a086))
+- **i18n**: Add youtube auth and native chat translations across 10 locales ([943dec6](https://github.com/ilanzgx/multistream/commit/943dec66bb8a1e1db8edbf67da1231ca95c2c40a))
+- **youtube**: Add emote picker and serialize startup chat subscriptions ([2b78828](https://github.com/ilanzgx/multistream/commit/2b788284bd594c3e5448b467d75b45649db5c492))
+- **settings**: Explain local session storage and open its folder ([77d488f](https://github.com/ilanzgx/multistream/commit/77d488f5c81fb6b5be5afa41a86741be7754d5f7))
+- **youtube**: Prevent rapid and duplicate chat submissions ([b7b2976](https://github.com/ilanzgx/multistream/commit/b7b297687d931e701754364296e51a1ae57bb1a2))
+- **tabs**: Support horizontal drag reordering ([735e4ec](https://github.com/ilanzgx/multistream/commit/735e4ece74fc7a680a6ffff8dc396fc660abcdf8))
+- **tabs**: Restore recently closed tabs with ctrl+shift+t ([1be10d7](https://github.com/ilanzgx/multistream/commit/1be10d7288445725b4c47815336708e1283a85b0))
+- **onboarding**: Introduce workspaces and YouTube connections with interactive previews ([d7ba87f](https://github.com/ilanzgx/multistream/commit/d7ba87f48fb061e1a0ea4b4a6b92aea87b09b413))
+- **changelog**: Highlight release notes and group commits with contributor avatars ([7fafb2f](https://github.com/ilanzgx/multistream/commit/7fafb2fdd7bcc73d7644ca394e8bebfb5de969ba))
+- **search**: Support Kick channel search and open streams directly from results ([593d4b5](https://github.com/ilanzgx/multistream/commit/593d4b534375886df1abef32e0f622dc9a98f0c0))
+
+
+### Performance
+
+- **dialogs**: Reuse favorite status and defer inactive settings panels ([de75a18](https://github.com/ilanzgx/multistream/commit/de75a180becdedc48ee18a2f8832c2a83b5ef109))
+
+
+### Style
+
+- **sidebar**: Smooth transitions between chat and transcription ([0f20557](https://github.com/ilanzgx/multistream/commit/0f2055781c518a26f22f17870d6bace22e942258))
+- **tabs**: Increase minimum tab width to prevent accidental closures ([73e6933](https://github.com/ilanzgx/multistream/commit/73e6933a697bf134199652f0c3bb135a1b5e48cd))
+
 ## [0.20.0] - 2026-12-06
 
 ### Bug Fixes

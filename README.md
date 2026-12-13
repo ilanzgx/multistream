@@ -113,11 +113,15 @@ xattr -dr com.apple.quarantine /Applications/Multistream.app
 
 You can navigate the app quickly using these global hotkeys (they even work when you are interacting with a stream iframe):
 
-| Shortcut                    | Action                                                    |
-| :-------------------------- | :-------------------------------------------------------- |
-| <kbd>1</kbd> - <kbd>9</kbd> | Switch active chat tab to the corresponding stream number |
-| <kbd>D</kbd>                | Open the "Add Stream" dialog                              |
-| <kbd>S</kbd>                | Take a screenshot of the focused stream                   |
+| Shortcut                                                                                    | Action                                                |
+| :------------------------------------------------------------------------------------------ | :---------------------------------------------------- |
+| <kbd>D</kbd>                                                                                | Open add stream dialog                                |
+| <kbd>F</kbd>                                                                                | Expand hovered stream as main view                    |
+| <kbd>S</kbd>                                                                                | Capture screenshot of focused stream                  |
+| <kbd>1</kbd> - <kbd>9</kbd>                                                                 | Switch to stream chat 1–9                             |
+| <kbd>F11</kbd>                                                                              | Toggle application fullscreen                         |
+| <kbd>Esc</kbd>                                                                              | Exit fullscreen, immersive view, or dismiss sidebars  |
+| <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>T</kbd> (<kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>T</kbd>) | Reopen the last closed tab                            |
 
 ## Local Development
 

@@ -83,7 +83,7 @@ jobs:
         run: |
           mkdir -p apps/desktop/src-tauri/binaries
           curl -L -o whisper-temp.zip https://github.com/ggml-org/whisper.cpp/releases/download/v1.8.6/whisper-bin-x64.zip
-          unzip whisper-temp.zip -d whisper_temp_ext
+          powershell -NoProfile -Command "Expand-Archive -Path 'whisper-temp.zip' -DestinationPath 'whisper_temp_ext' -Force"
 
           # Copy only the strictly necessary binaries.
           mv whisper_temp_ext/Release/whisper-cli.exe apps/desktop/src-tauri/binaries/whisper-cli-x86_64-pc-windows-msvc.exe
