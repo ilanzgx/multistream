@@ -583,7 +583,8 @@
     "maintenance": "Bu güncelleme dahili kararlılık ve performans iyileştirmeleri içerir.",
     "errorTitle": "Sürüm notları yüklenemedi",
     "errorDescription": "Bağlantınızı kontrol edin veya sürümü doğrudan GitHub'da görüntüleyin.",
-    "retry": "Tekrar dene"
+    "retry": "Tekrar dene",
+    "technicalDetails": "Teknik ayrıntılar"
   },
   "immersive": {
     "tooltip": "Sürükleyici Mod",

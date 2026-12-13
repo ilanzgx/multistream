@@ -583,7 +583,8 @@
     "maintenance": "Esta actualización incluye mejoras internas de estabilidad y rendimiento.",
     "errorTitle": "No se pudieron cargar las notas de la versión",
     "errorDescription": "Comprueba tu conexión o consulta la versión directamente en GitHub.",
-    "retry": "Intentar de nuevo"
+    "retry": "Intentar de nuevo",
+    "technicalDetails": "Detalles técnicos"
   },
   "immersive": {
     "tooltip": "Modo Inmersivo",

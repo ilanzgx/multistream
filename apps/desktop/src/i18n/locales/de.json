@@ -583,7 +583,8 @@
     "maintenance": "Dieses Update enthält interne Stabilitäts- und Leistungsverbesserungen.",
     "errorTitle": "Versionshinweise konnten nicht geladen werden",
     "errorDescription": "Überprüfe deine Verbindung oder sieh dir das Release direkt auf GitHub an.",
-    "retry": "Erneut versuchen"
+    "retry": "Erneut versuchen",
+    "technicalDetails": "Technische Details"
   },
   "immersive": {
     "tooltip": "Immersiver Modus",

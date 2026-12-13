@@ -583,7 +583,8 @@
     "maintenance": "本次更新包含内部稳定性与性能优化。",
     "errorTitle": "无法加载更新日志",
     "errorDescription": "请检查您的网络连接，或直接在 GitHub 上查看发布内容。",
-    "retry": "重试"
+    "retry": "重试",
+    "technicalDetails": "技术详情"
   },
   "immersive": {
     "tooltip": "沉浸模式",
