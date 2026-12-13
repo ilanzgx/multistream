@@ -1,3 +1,4 @@
+import { resetSendGuard } from "./../lib/youtubeSendGuard";
 import { ref, computed, onScopeDispose } from "vue";
 import { createSharedComposable } from "@vueuse/core";
 import { invoke } from "@tauri-apps/api/core";
@@ -33,6 +34,8 @@ const _useYoutubeAuth = () => {
   let initPromise: Promise<void> | undefined;
 
   function applyState(state: YouTubeAuthState) {
+    if (!state.authenticated || (username.value && username.value !== state.username))
+      resetSendGuard();
     username.value = state.username;
     avatarUrl.value = state.avatarUrl ?? null;
     authenticated.value = state.authenticated;

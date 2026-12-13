@@ -82,6 +82,7 @@ pub async fn youtube_restore_auth(app: AppHandle) {
                 _ = state.retry_restore.notified() => {}
             }
         }
+        super::limits::AUTH.wait().await;
         if state.auth_generation() != 0 {
             return;
         }
@@ -156,6 +157,7 @@ pub async fn youtube_login(
             return Err(YouTubeError::LoginCancelled);
         }
         auth::store_auth(&info)?;
+        *state.sends.lock().await = Default::default();
         *current = Some(info);
         state.advance_auth_generation();
         emit_auth_state(&app, current.as_ref());
@@ -194,6 +196,7 @@ pub async fn youtube_logout(
     state: State<'_, YouTubeState>,
 ) -> Result<(), YouTubeError> {
     let mut current = state.auth.lock().await;
+    *state.sends.lock().await = Default::default();
     *current = None;
     state.advance_auth_generation();
     let _ = app.emit(
@@ -235,7 +238,9 @@ pub async fn youtube_send_message(
     video_id: String,
     message: String,
 ) -> Result<YouTubeSendReceipt, YouTubeError> {
-    chat::send_chat_message(&app, &video_id, &message).await
+    chat::send_chat_message(&app, &video_id, &message)
+        .await
+        .map_err(|error| super::limits::WRITE.write_error(error))
 }
 
 #[tauri::command]
@@ -243,5 +248,7 @@ pub async fn youtube_subscribe_channel(
     app: AppHandle,
     video_id: String,
 ) -> Result<(), YouTubeError> {
-    chat::subscribe_to_channel(&app, &video_id).await
+    chat::subscribe_to_channel(&app, &video_id)
+        .await
+        .map_err(|error| super::limits::WRITE.write_error(error))
 }
