@@ -229,7 +229,7 @@ onUnmounted(() => {
         :title="getTabTooltip(tab)"
         :style="tabDrag.style(index)"
         :class="[
-          'group/tab touch-pan-y relative flex items-center gap-1.5 h-6.5 px-2.5 rounded-md text-xs font-medium cursor-pointer transition-colors max-w-48 min-w-20 shrink-0 border focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/30',
+          'group/tab touch-pan-y relative flex items-center gap-1.5 h-6.5 px-2.5 rounded-md text-xs font-medium cursor-pointer transition-colors max-w-48 min-w-[120px] shrink-0 border focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/30',
           tab.id === activeTabId
             ? 'bg-[#1f2227] text-white border-[#2a2d33]'
             : 'bg-transparent text-gray-400 border-transparent hover:text-gray-200 hover:bg-[#1c1f24]',
