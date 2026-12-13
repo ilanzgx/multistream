@@ -132,10 +132,11 @@ const _useTabs = () => {
   const getTabById = (tabId: string): StreamTab | undefined =>
     tabs.value.find((tab) => tab.id === tabId);
 
-  const getTabIdForStream = (streamId: string): string | null => {
-    const owner = tabs.value.find((tab) => tab.streams.some((s) => s.id === streamId));
-    return owner ? owner.id : null;
-  };
+  const findStreamOwner = (streamId: string): StreamTab | undefined =>
+    tabs.value.find((tab) => tab.streams.some((stream) => stream.id === streamId));
+
+  const getTabIdForStream = (streamId: string): string | null =>
+    findStreamOwner(streamId)?.id ?? null;
 
   const isInActiveTab = (streamId: string): boolean =>
     activeTab.value.streams.some((s) => s.id === streamId);
@@ -263,7 +264,7 @@ const _useTabs = () => {
   };
 
   const moveStreamToTab = (streamId: string, targetTabId: string): boolean => {
-    const sourceTab = tabs.value.find((tab) => tab.streams.some((s) => s.id === streamId));
+    const sourceTab = findStreamOwner(streamId);
     const targetTab = tabs.value.find((tab) => tab.id === targetTabId);
     if (!sourceTab || !targetTab || sourceTab.id === targetTab.id) return false;
 
@@ -295,7 +296,7 @@ const _useTabs = () => {
 
   const moveStreamToNewTab = (streamId: string): StreamTab | null => {
     if (tabs.value.length >= MAX_TABS) return null;
-    const sourceTab = tabs.value.find((tab) => tab.streams.some((s) => s.id === streamId));
+    const sourceTab = findStreamOwner(streamId);
     if (!sourceTab) return null;
 
     const stream = sourceTab.streams.find((s) => s.id === streamId);
@@ -322,7 +323,7 @@ const _useTabs = () => {
   };
 
   const removeStreamFromAnyTab = (streamId: string): Stream | null => {
-    const owner = tabs.value.find((tab) => tab.streams.some((s) => s.id === streamId));
+    const owner = findStreamOwner(streamId);
     if (!owner) return null;
     const stream = owner.streams.find((s) => s.id === streamId) || null;
     if (!stream) return null;
@@ -375,28 +376,26 @@ const _useTabs = () => {
 
 type TabsComposable = ReturnType<typeof _useTabs>;
 
-let sharedSubscribers = 0;
-let sharedState: TabsComposable | undefined;
-let sharedScope: EffectScope | undefined;
+// VueUse skips sharing in Node, but tab consumers must share the same state in tests too.
+let shared: { scope: EffectScope; state: TabsComposable; subscribers: number } | undefined;
 
 const disposeSharedTabs = () => {
-  sharedSubscribers -= 1;
-  if (sharedScope && sharedSubscribers <= 0) {
-    sharedScope.stop();
-    sharedState = undefined;
-    sharedScope = undefined;
-    sharedSubscribers = 0;
-  }
+  if (!shared) return;
+  shared.subscribers -= 1;
+  if (shared.subscribers > 0) return;
+  shared.scope.stop();
+  shared = undefined;
 };
 
 export const useTabs = (): TabsComposable => {
-  sharedSubscribers += 1;
-  if (!sharedScope) {
-    sharedScope = effectScope(true);
-    sharedState = sharedScope.run(() => _useTabs());
+  if (!shared) {
+    const scope = effectScope(true);
+    const state = scope.run(_useTabs);
+    if (!state) throw new Error("Failed to initialize tab state");
+    shared = { scope, state, subscribers: 0 };
   }
-  if (getCurrentScope()) {
-    onScopeDispose(disposeSharedTabs);
-  }
-  return sharedState!;
+
+  shared.subscribers += 1;
+  if (getCurrentScope()) onScopeDispose(disposeSharedTabs);
+  return shared.state;
 };

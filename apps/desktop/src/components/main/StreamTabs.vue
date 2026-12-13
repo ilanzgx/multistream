@@ -3,6 +3,7 @@ import { ref, computed, watch, nextTick, onMounted, onUnmounted } from "vue";
 import { useI18n } from "vue-i18n";
 import { Plus, X, Layers } from "@lucide/vue";
 import { useTabs, MAX_TABS, type StreamTab } from "@/composables/useTabs";
+import { useTabReorder } from "@/composables/useTabReorder";
 import { useStreams, type Platform } from "@/composables/useStreams";
 import { usePreferences } from "@/composables/usePreferences";
 import { useImmersiveMode } from "@/composables/useImmersiveMode";
@@ -43,8 +44,8 @@ const { getStatus } = useLiveStatus();
 const editingTabId = ref<string | null>(null);
 const editingName = ref("");
 const renameInputRef = ref<HTMLInputElement[] | null>(null);
-const draggedTabIndex = ref<number | null>(null);
-const dragOverTabIndex = ref<number | null>(null);
+const tabDrag = useTabReorder(tabs, reorderTabs);
+const { preview } = tabDrag;
 const pendingCloseTabId = ref<string | null>(null);
 const showCloseConfirm = ref(false);
 const isPointerInsideBar = ref(false);
@@ -141,38 +142,6 @@ const cancelRename = () => {
   editingName.value = "";
 };
 
-const onTabDragStart = (index: number, e: DragEvent) => {
-  if (isDragging.value || editingTabId.value) {
-    e.preventDefault();
-    return;
-  }
-  draggedTabIndex.value = index;
-  if (e.dataTransfer) {
-    e.dataTransfer.effectAllowed = "move";
-    e.dataTransfer.setData("text/plain", String(index));
-  }
-};
-
-const onTabDragOver = (index: number, e: DragEvent) => {
-  if (draggedTabIndex.value === null) return;
-  e.preventDefault();
-  dragOverTabIndex.value = index;
-};
-
-const onTabDrop = (targetIndex: number, e: DragEvent) => {
-  e.preventDefault();
-  if (draggedTabIndex.value !== null && draggedTabIndex.value !== targetIndex) {
-    reorderTabs(draggedTabIndex.value, targetIndex);
-  }
-  draggedTabIndex.value = null;
-  dragOverTabIndex.value = null;
-};
-
-const onTabDragEnd = () => {
-  draggedTabIndex.value = null;
-  dragOverTabIndex.value = null;
-};
-
 const onWheelScroll = (e: WheelEvent) => {
   if (!scrollContainerRef.value) return;
   const delta = e.deltaX !== 0 ? e.deltaX : e.deltaY;
@@ -189,13 +158,24 @@ const onBarMouseEnter = () => {
 
 const onBarMouseLeave = () => {
   isPointerInsideBar.value = false;
-  if (immersiveModeEnabled.value && !editingTabId.value && !showCloseConfirm.value) {
+  if (
+    immersiveModeEnabled.value &&
+    !preview.value &&
+    !editingTabId.value &&
+    !showCloseConfirm.value
+  ) {
     scheduleHideTopBar();
   }
 };
 
-watch([editingTabId, showCloseConfirm], ([editing, confirming]) => {
-  if (!editing && !confirming && immersiveModeEnabled.value && !isPointerInsideBar.value) {
+watch([editingTabId, showCloseConfirm, preview], ([editing, confirming, dragging]) => {
+  if (
+    !dragging &&
+    !editing &&
+    !confirming &&
+    immersiveModeEnabled.value &&
+    !isPointerInsideBar.value
+  ) {
     scheduleHideTopBar();
   }
 });
@@ -247,28 +227,27 @@ onUnmounted(() => {
         :data-testid="`stream-tab-${index}`"
         :aria-selected="tab.id === activeTabId"
         :title="getTabTooltip(tab)"
-        :draggable="!isDragging && editingTabId !== tab.id"
+        :style="tabDrag.style(index)"
         :class="[
-          'group/tab relative flex items-center gap-1.5 h-6.5 px-2.5 rounded-md text-xs font-medium cursor-pointer transition-colors max-w-48 min-w-20 shrink-0 border focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/30',
+          'group/tab touch-pan-y relative flex items-center gap-1.5 h-6.5 px-2.5 rounded-md text-xs font-medium cursor-pointer transition-colors max-w-48 min-w-20 shrink-0 border focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/30',
           tab.id === activeTabId
             ? 'bg-[#1f2227] text-white border-[#2a2d33]'
             : 'bg-transparent text-gray-400 border-transparent hover:text-gray-200 hover:bg-[#1c1f24]',
           isDragging && overTabId === tab.id && tab.id !== activeTabId
             ? 'ring-1 ring-blue-500 bg-blue-500/10 text-white'
             : '',
-          dragOverTabIndex === index && draggedTabIndex !== index
-            ? 'border-l-2 border-l-white/60'
-            : '',
+          preview?.from === index ? 'z-10 !cursor-grabbing !bg-[#2a2d33] shadow-md' : '',
         ]"
-        @click="switchTab(tab.id)"
-        @dblclick.stop="startRename(tab)"
+        @click="tabDrag.allowClick($event) && switchTab(tab.id)"
+        @dblclick.stop="tabDrag.allowClick($event) && startRename(tab)"
         @auxclick.middle.prevent="requestCloseTab(tab.id)"
         @keydown.enter.self="switchTab(tab.id)"
         @keydown.space.self.prevent="switchTab(tab.id)"
-        @dragstart="onTabDragStart(index, $event)"
-        @dragover="onTabDragOver(index, $event)"
-        @drop="onTabDrop(index, $event)"
-        @dragend="onTabDragEnd"
+        @pointerdown="!isDragging && !editingTabId && tabDrag.start($event, index)"
+        @pointermove="tabDrag.move"
+        @pointerup="tabDrag.end"
+        @pointercancel="tabDrag.end"
+        @lostpointercapture="tabDrag.end"
         @mouseenter="onTabMouseEnter(tab.id)"
         @mouseleave="onTabMouseLeave"
         @mouseup="onTabMouseUp(tab.id)"
@@ -305,6 +284,7 @@ onUnmounted(() => {
           maxlength="32"
           :placeholder="t('tabs.renamePlaceholder')"
           class="w-24 bg-[#0f1115] border border-[#3a3f4b] rounded px-1 py-0 text-xs text-white focus:outline-none focus:border-white/40"
+          @pointerdown.stop
           @click.stop
           @keydown.enter.stop="handleRenameEnter"
           @keydown.escape.stop="cancelRename"
@@ -334,6 +314,7 @@ onUnmounted(() => {
               ? 'opacity-60 hover:opacity-100'
               : 'opacity-0 group-hover/tab:opacity-70 hover:opacity-100',
           ]"
+          @pointerdown.stop
           @click.stop="requestCloseTab(tab.id)"
         >
           <X class="size-3" aria-hidden="true" />

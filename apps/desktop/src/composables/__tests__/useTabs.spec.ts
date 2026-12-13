@@ -18,6 +18,24 @@ describe("useTabs composable unit tests", () => {
     scope?.stop();
   });
 
+  it("keeps tab state shared until the last consumer leaves", () => {
+    // Arrange
+    const second = effectScope();
+    const consumer = second.run(useTabs);
+
+    // Act
+    scope.stop();
+    const remaining = second.run(useTabs);
+    second.stop();
+    scope = effectScope();
+    const fresh = scope.run(useTabs);
+
+    // Assert
+    expect(consumer).toBe(sut);
+    expect(remaining).toBe(sut);
+    expect(fresh).not.toBe(sut);
+  });
+
   it("should initialize with one default tab", () => {
     // Arrange & Act
     const { tabs, activeTabId, hasMultipleTabs } = sut;
