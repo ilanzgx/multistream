@@ -340,13 +340,17 @@ async function checkKickStreams(channels: string[]): Promise<StatusMap | null> {
       const key = `kick:${channel.toLowerCase()}`;
 
       if (data?.livestream) {
+        const channelId = data.livestream.channel_id ?? data.id;
         result[key] = {
           isLive: true,
           viewerCount: data.livestream.viewer_count,
           title: data.livestream.session_title,
           category: data.livestream.categories?.[0]?.name,
           avatarUrl: data.user?.profile_pic,
-          thumbnailUrl: data.livestream.thumbnail?.url || data.livestream.thumbnail?.src,
+          thumbnailUrl:
+            data.livestream.thumbnail?.url ||
+            data.livestream.thumbnail?.src ||
+            (channelId != null ? CDN_CONFIG.kick.previewThumbnail(channelId) : undefined),
         };
       } else {
         result[key] = {

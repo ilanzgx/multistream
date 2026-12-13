@@ -76,8 +76,10 @@ const formatViewers = (count: number) => {
   }).format(count);
 };
 
-const getThumbnailUrl = (url?: string) => {
+const getThumbnailUrl = (url?: string, platform?: FollowedChannel["platform"]) => {
   if (!url) return "";
+  // Kick's web thumbnail endpoint rejects unknown query parameters (400) and already sets max-age=60.
+  if (platform === "kick") return url;
   const separator = url.includes("?") ? "&" : "?";
   const cacheBuster = Math.floor(Date.now() / 300000); // 5 min cache
   return `${url}${separator}t=${cacheBuster}`;
@@ -325,7 +327,7 @@ const handleAvatarError = (event: Event, displayName: string) => {
               <img
                 v-if="channel.thumbnailUrl"
                 loading="lazy"
-                :src="getThumbnailUrl(channel.thumbnailUrl)"
+                :src="getThumbnailUrl(channel.thumbnailUrl, channel.platform)"
                 referrerpolicy="no-referrer"
                 class="w-full aspect-video object-cover"
                 @error="(e: any) => ((e.target as HTMLImageElement).style.display = 'none')"
