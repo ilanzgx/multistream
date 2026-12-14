@@ -21,7 +21,16 @@ import { useFavorites } from "@/composables/useFavorites";
 import { useChannelSearch } from "@/composables/useChannelSearch";
 import { PLATFORMS } from "@/config/platforms";
 import { REFRESH_CONFIG } from "@/config/api";
-import { History, Heart, Flame, RotateCw, Loader2 } from "@lucide/vue";
+import { DEFAULT_LOCALE, SUPPORTED_LANGUAGES } from "@/config/i18n";
+import { History, Heart, Flame, RotateCw, Loader2, Globe, Pin } from "@lucide/vue";
+import TwitchIcon from "@/components/icons/TwitchIcon.vue";
+import KickIcon from "@/components/icons/KickIcon.vue";
+import YoutubeIcon from "@/components/icons/YoutubeIcon.vue";
+import CategorySearchPopover from "@/components/main/_components/CategorySearchPopover.vue";
+import {
+  usePinnedCategories,
+  type SuggestionPlatformFilter,
+} from "@/composables/useTabSuggestions";
 import { parseStreamUrl } from "@/lib/platformParser";
 import { createCustomStreamName } from "@/lib/parseUrlOptions";
 import { toast } from "@/composables/useToast";
@@ -44,43 +53,111 @@ const {
   suggestedStreams,
   lastSuggestionsFetch,
   isLoadingSuggestions,
+  discoveryScope,
   refreshSuggestions,
+  toggleDiscoveryScope,
   fetchStreamsForCategory,
 } = useLiveStatus();
 const { favorites, addFavorite, removeFavorite } = useFavorites();
 const { t, locale } = useI18n();
+const { pinnedCategories, isPinned, togglePin } = usePinnedCategories();
 
 const sortedFavorites = computed(() => sortFavoriteChips(favorites.value, getStatus));
 
 // Suggestions filtering & categories
 const selectedCategory = ref<string | null>(null);
+const suggestionPlatform = ref<SuggestionPlatformFilter>("all");
 const isLoadingCategory = ref(false);
 const extraCategoryStreams = ref<Map<string, SuggestedStream>>(new Map());
 
+const currentLocaleConfig = computed(
+  () => SUPPORTED_LANGUAGES[locale.value] ?? SUPPORTED_LANGUAGES[DEFAULT_LOCALE]
+);
+
+const currentLocaleLabel = computed(() => currentLocaleConfig.value?.label ?? "EN");
+const currentLocaleFlag = computed(() => currentLocaleConfig.value?.flag ?? null);
+
+const suggestionPlatformOptions: Array<{ id: SuggestionPlatformFilter; title: string }> = [
+  { id: "twitch", title: "Twitch" },
+  { id: "kick", title: "Kick" },
+  { id: "youtube", title: "YouTube" },
+];
+
+const isGenericYoutubeCategory = (stream: SuggestedStream) =>
+  stream.platform === "youtube" && stream.category?.toLowerCase() === "live";
+
 const allSuggestions = computed(() => {
-  const map = new Map<string, SuggestedStream>(
-    suggestedStreams.value.map((s) => [`${s.platform}:${s.channel}`, s])
-  );
-  for (const [key, stream] of extraCategoryStreams.value) {
+  const map = new Map<string, SuggestedStream>();
+  const activeCat = selectedCategory.value?.toLowerCase() ?? null;
+
+  if (activeCat) {
+    for (const stream of extraCategoryStreams.value.values()) {
+      if (stream.category.toLowerCase() === activeCat) {
+        map.set(`${stream.platform}:${stream.channel}`, stream);
+      }
+    }
+  }
+
+  for (const stream of suggestedStreams.value) {
+    const key = `${stream.platform}:${stream.channel}`;
     if (!map.has(key)) map.set(key, stream);
   }
+
+  if (!activeCat) {
+    for (const stream of extraCategoryStreams.value.values()) {
+      const key = `${stream.platform}:${stream.channel}`;
+      if (!map.has(key)) map.set(key, stream);
+    }
+  }
+
   return [...map.values()];
 });
 
 const availableCategories = computed(() => {
   const freq = new Map<string, number>();
   for (const stream of allSuggestions.value) {
-    if (!stream.category) continue;
+    if (!stream.category || isGenericYoutubeCategory(stream)) continue;
     freq.set(stream.category, (freq.get(stream.category) ?? 0) + 1);
   }
-  return [...freq.entries()].toSorted((a, b) => b[1] - a[1]).map(([category]) => category);
+  const dynamic = [...freq.entries()].toSorted((a, b) => b[1] - a[1]).map(([category]) => category);
+  const seen = new Set<string>();
+  const ordered: string[] = [];
+
+  for (const pinned of pinnedCategories.value) {
+    const key = pinned.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    ordered.push(pinned);
+  }
+
+  if (selectedCategory.value && !seen.has(selectedCategory.value.toLowerCase())) {
+    seen.add(selectedCategory.value.toLowerCase());
+    ordered.push(selectedCategory.value);
+  }
+
+  for (const cat of dynamic) {
+    const key = cat.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    ordered.push(cat);
+  }
+
+  return ordered;
 });
 
 const filteredSuggestions = computed(() => {
+  const byPlatform =
+    suggestionPlatform.value === "all"
+      ? allSuggestions.value
+      : allSuggestions.value.filter((s) => s.platform === suggestionPlatform.value);
   const list = !selectedCategory.value
-    ? allSuggestions.value
-    : allSuggestions.value.filter((s) => s.category === selectedCategory.value);
-  return list.toSorted((a, b) => (b.viewerCount ?? 0) - (a.viewerCount ?? 0));
+    ? byPlatform
+    : byPlatform.filter((s) => s.category.toLowerCase() === selectedCategory.value!.toLowerCase());
+  return list.toSorted((a, b) => {
+    const tierDiff = (a.localeTier ?? 0) - (b.localeTier ?? 0);
+    if (tierDiff !== 0) return tierDiff;
+    return (b.viewerCount ?? 0) - (a.viewerCount ?? 0);
+  });
 });
 
 const displayedSuggestions = computed(() => filteredSuggestions.value.slice(0, 24));
@@ -90,19 +167,35 @@ const handleThumbnailError = (key: string) => {
   failedThumbnails.value.add(key);
 };
 
+let categoryFetchVersion = 0;
 const selectCategory = async (category: string | null) => {
+  const version = ++categoryFetchVersion;
   selectedCategory.value = category;
-  if (!category) return;
+  if (!category) {
+    isLoadingCategory.value = false;
+    return;
+  }
   isLoadingCategory.value = true;
   try {
     const results = await fetchStreamsForCategory(category);
+    if (version !== categoryFetchVersion) return;
+    const catKey = category.toLowerCase();
     for (const s of results) {
-      extraCategoryStreams.value.set(`${s.platform}:${s.channel}`, s);
+      extraCategoryStreams.value.set(`${catKey}|${s.platform}:${s.channel}`, { ...s, category });
     }
   } finally {
-    isLoadingCategory.value = false;
+    if (version === categoryFetchVersion) {
+      isLoadingCategory.value = false;
+    }
   }
 };
+
+watch(discoveryScope, () => {
+  if (props.open && selectedCategory.value) {
+    extraCategoryStreams.value.clear();
+    void selectCategory(selectedCategory.value);
+  }
+});
 
 const viewerFormatter = computed(
   () => new Intl.NumberFormat(locale.value, { notation: "compact", maximumFractionDigits: 1 })
@@ -443,6 +536,7 @@ watch(
         refreshSuggestions();
       }
       selectedCategory.value = null;
+      suggestionPlatform.value = "all";
       failedThumbnails.value.clear();
     } else {
       clearSearch();
@@ -459,7 +553,7 @@ watch(
 <template>
   <Dialog :open="open" :modal="false" @update:open="emit('update:open', $event)">
     <DialogContent
-      class="bg-[#14161a] border-[#262930] w-[95vw] sm:w-[92vw] max-w-xl md:max-w-3xl lg:max-w-5xl xl:max-w-6xl max-h-[92vh] flex flex-col overflow-hidden p-4 sm:p-6"
+      class="bg-[#14161a] border-[#262930] w-[95vw] sm:w-[92vw] max-w-xl md:max-w-3xl lg:max-w-6xl xl:max-w-[78rem] max-h-[92vh] flex flex-col overflow-hidden p-4 sm:p-6"
     >
       <DialogHeader>
         <DialogTitle class="text-white">
@@ -596,10 +690,10 @@ watch(
           </div>
         </div>
 
-        <!-- 2-column layout: Left (62%) = History & Favorites, Right (38%) = Suggested Streams -->
+        <!-- 2-column layout: Left (56%) = History & Favorites, Right (44%) = Suggested Streams -->
         <div class="flex flex-col lg:flex-row gap-4">
-          <!-- Left column: History and Favorites (62% on lg+, full width on mobile/tablet) -->
-          <div class="w-full lg:w-[62%] flex flex-col gap-3 min-w-0">
+          <!-- Left column: History and Favorites (56% on lg+, full width on mobile/tablet) -->
+          <div class="w-full lg:w-[56%] flex flex-col gap-3 min-w-0">
             <!-- recent channels (4 items per row) -->
             <div v-if="recents.length" class="space-y-2">
               <div class="flex items-center gap-2 px-1">
@@ -699,9 +793,9 @@ watch(
             </div>
           </div>
 
-          <!-- Right column: Suggested Streams (38% on lg+, full width on mobile/tablet) -->
-          <div class="w-full lg:w-[38%] flex flex-col space-y-2 min-w-0">
-            <div class="flex items-center justify-between px-1">
+          <!-- Right column: Suggested Streams (44% on lg+, full width on mobile/tablet) -->
+          <div class="w-full lg:w-[44%] flex flex-col space-y-2 min-w-0">
+            <div class="flex items-center justify-between gap-2 px-1">
               <div class="flex items-center gap-2 min-w-0">
                 <Flame class="size-4 text-gray-400 shrink-0" />
                 <div class="min-w-0">
@@ -713,23 +807,88 @@ watch(
                   </p>
                 </div>
               </div>
-              <button
-                v-if="!isLoadingSuggestions"
-                type="button"
-                class="p-1 rounded-md text-gray-400 hover:text-white hover:bg-white/5 transition-colors cursor-pointer shrink-0"
-                :title="$t('empty.refresh')"
-                @click="refreshSuggestions"
-              >
-                <RotateCw class="size-3.5" />
-              </button>
-              <Loader2 v-else class="size-3.5 text-gray-400 animate-spin shrink-0" />
+              <div class="flex items-center gap-1 shrink-0">
+                <div class="flex items-center gap-0.5 mr-0.5">
+                  <button
+                    type="button"
+                    class="px-1.5 py-0.5 rounded text-[10px] font-bold tracking-wider uppercase transition-colors cursor-pointer"
+                    :class="
+                      suggestionPlatform === 'all'
+                        ? 'text-white bg-[#1f2227]'
+                        : 'text-gray-500 hover:text-gray-300'
+                    "
+                    :title="$t('sidebar.all')"
+                    @click="suggestionPlatform = 'all'"
+                  >
+                    {{ $t("sidebar.all") }}
+                  </button>
+                  <button
+                    v-for="opt in suggestionPlatformOptions"
+                    :key="opt.id"
+                    type="button"
+                    class="p-1 rounded transition-colors cursor-pointer"
+                    :class="
+                      suggestionPlatform === opt.id
+                        ? opt.id === 'twitch'
+                          ? 'text-[#9146FF] bg-[#9146ff]/10'
+                          : opt.id === 'kick'
+                            ? 'text-[#53FC18] bg-[#53fc18]/10'
+                            : 'text-[#FF0000] bg-[#FF0000]/10'
+                        : 'text-gray-500 hover:text-gray-300'
+                    "
+                    :title="opt.title"
+                    :aria-label="opt.title"
+                    @click="suggestionPlatform = opt.id"
+                  >
+                    <TwitchIcon v-if="opt.id === 'twitch'" class="size-3" />
+                    <KickIcon v-else-if="opt.id === 'kick'" class="size-3" />
+                    <YoutubeIcon v-else class="size-3" />
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium border transition-colors cursor-pointer"
+                  :class="
+                    discoveryScope === 'global'
+                      ? 'bg-white/10 text-white border-white/20'
+                      : 'text-gray-400 border-[#2a2d33] bg-[#14161a] hover:text-white hover:border-[#3a3f4b]'
+                  "
+                  :title="$t('add.scopeToggleTooltip')"
+                  @click="toggleDiscoveryScope"
+                >
+                  <Globe v-if="discoveryScope === 'global'" class="size-2.5" />
+                  <component
+                    :is="currentLocaleFlag"
+                    v-else-if="currentLocaleFlag"
+                    class="size-3 rounded-[2px] shrink-0"
+                  />
+                  <span>{{
+                    discoveryScope === "global" ? $t("add.scopeGlobal") : currentLocaleLabel
+                  }}</span>
+                </button>
+                <button
+                  v-if="!isLoadingSuggestions"
+                  type="button"
+                  class="p-1 rounded-md text-gray-400 hover:text-white hover:bg-white/5 transition-colors cursor-pointer shrink-0"
+                  :title="$t('empty.refresh')"
+                  @click="refreshSuggestions(true)"
+                >
+                  <RotateCw class="size-3.5" />
+                </button>
+                <Loader2 v-else class="size-3.5 text-gray-400 animate-spin shrink-0" />
+              </div>
             </div>
 
             <!-- Category filter chips -->
             <div
-              v-if="availableCategories.length > 1"
-              class="flex gap-1.5 overflow-x-auto w-full pb-1 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
+              class="flex items-center gap-1.5 overflow-x-auto w-full pb-1 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
             >
+              <CategorySearchPopover
+                :pinned-categories="pinnedCategories"
+                :is-pinned="isPinned"
+                @select="selectCategory"
+                @toggle-pin="togglePin"
+              />
               <button
                 type="button"
                 class="flex-none px-2.5 py-0.5 rounded-full text-[11px] font-medium border transition-colors duration-150 cursor-pointer"
@@ -743,7 +902,7 @@ watch(
                 {{ $t("add.categoryAll") }}
               </button>
               <button
-                v-for="category in availableCategories.slice(0, 10)"
+                v-for="category in availableCategories.slice(0, 12)"
                 :key="category"
                 type="button"
                 class="flex-none inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium border transition-colors duration-150 cursor-pointer"
@@ -754,6 +913,10 @@ watch(
                 "
                 @click="selectCategory(category)"
               >
+                <Pin
+                  v-if="isPinned(category)"
+                  class="size-2.5 text-gray-400 fill-current shrink-0"
+                />
                 {{ category }}
                 <Loader2
                   v-if="selectedCategory === category && isLoadingCategory"
@@ -844,7 +1007,7 @@ watch(
                       />
                     </div>
                     <p
-                      v-if="stream.category"
+                      v-if="stream.category && !isGenericYoutubeCategory(stream)"
                       class="text-[9px] text-gray-400 truncate"
                       :title="stream.category"
                     >
