@@ -12,6 +12,9 @@ export const API_CONFIG = {
     apiV2Url: (channel: string) =>
       `https://kick.com/api/v2/channels/${encodeURIComponent(channel)}`,
     emotesUrl: (channel: string) => `https://kick.com/emotes/${encodeURIComponent(channel)}`,
+    livestreamsUrl: "https://web.kick.com/api/v1/livestreams",
+    subcategoryUrl: (slug: string) =>
+      `https://kick.com/api/v1/subcategories/${encodeURIComponent(slug)}`,
     featuredUrl: "https://kick.com/stream/featured-livestreams",
   },
   sevenTv: {
