@@ -10,6 +10,11 @@ import {
   type StatusMap,
   type SuggestedStream,
 } from "./types";
+import {
+  canonicalizeCategoryName,
+  getCategorySearchCandidates,
+  type CategorySearchResult,
+} from "./categories";
 
 const KICK_STATUS_CONCURRENCY = 6;
 const KICK_LIVESTREAMS_PAGE_LIMIT = 50;
@@ -78,10 +83,7 @@ export function clearKickClientCaches(): void {
 }
 
 export function normalizeKickCategoryName(rawName: string | undefined): string {
-  // Strip trailing abbreviation suffixes added by Kick, e.g. "Grand Theft Auto V (GTA)" → "Grand Theft Auto V".
-  return (
-    (rawName ?? "Just Chatting").replace(/\s*\([A-Z0-9]{2,5}\)\s*$/, "").trim() || "Just Chatting"
-  );
+  return canonicalizeCategoryName(rawName);
 }
 
 function cacheKickCategory(id: number | undefined, name?: string, slug?: string): void {
@@ -240,8 +242,16 @@ export async function fetchKickLivestreamsPage(
 }
 
 export async function fetchKickInitialFeed(
-  kickLangCode: string
+  kickLangCode: string | null
 ): Promise<{ streams: SuggestedStream[]; nextCursor: string | null }> {
+  if (kickLangCode === null) {
+    const global = await fetchKickLivestreamsPage({ localeTier: 0 });
+    return {
+      streams: global.streams.slice(0, REFRESH_CONFIG.suggestionsLimit),
+      nextCursor: global.nextCursor,
+    };
+  }
+
   const isEnglish = kickLangCode.toLowerCase() === "en";
   const primary = await fetchKickLivestreamsPage({
     language: kickLangCode,
@@ -270,61 +280,115 @@ export async function fetchKickInitialFeed(
   };
 }
 
+export async function searchKickCategories(query: string): Promise<CategorySearchResult[]> {
+  const clean = query.trim();
+  if (!clean) return [];
+
+  try {
+    const res = await httpGet(`${API_CONFIG.kick.searchUrl}${encodeURIComponent(clean)}`);
+    if (!res.ok) return [];
+    const search = (await res.json()) as KickSearchResponse;
+    const results: CategorySearchResult[] = [];
+    for (const cat of search.categories ?? []) {
+      if (!cat.name) continue;
+      cacheKickCategory(cat.id, cat.name, cat.slug);
+      results.push({
+        name: cat.name,
+        slug: cat.slug || categoryNameToSlug(cat.name),
+        viewers: cat.viewers,
+      });
+    }
+    return results;
+  } catch {
+    return [];
+  }
+}
+
 export async function resolveKickCategoryId(categoryName: string): Promise<number | null> {
-  const cleanName = categoryName.toLowerCase().trim();
-  const slug = categoryNameToSlug(categoryName);
+  const candidates = getCategorySearchCandidates(categoryName);
 
-  const cachedByName = kickCategoryIdCache.get(cleanName);
-  if (cachedByName !== undefined) return cachedByName;
-  const cachedBySlug = kickCategoryIdCache.get(slug);
-  if (cachedBySlug !== undefined) return cachedBySlug;
+  for (const candidate of candidates) {
+    const clean = candidate.toLowerCase().trim();
+    const slug = categoryNameToSlug(candidate);
+    const cachedByName = kickCategoryIdCache.get(clean);
+    if (cachedByName != null) return cachedByName;
+    const cachedBySlug = kickCategoryIdCache.get(slug);
+    if (cachedBySlug != null) return cachedBySlug;
+  }
 
-  if (slug) {
+  for (const candidate of candidates) {
+    const slug = categoryNameToSlug(candidate);
+    if (!slug) continue;
     try {
       const res = await httpGet(API_CONFIG.kick.subcategoryUrl(slug));
       if (res.ok) {
         const sub = (await res.json()) as KickSubcategoryResponse;
         if (typeof sub.id === "number") {
           cacheKickCategory(sub.id, sub.name ?? categoryName, sub.slug ?? slug);
+          cacheKickCategory(sub.id, categoryName, categoryNameToSlug(categoryName));
           return sub.id;
         }
       }
     } catch {
-      // fall through to search endpoint
+      // try next candidate or search
     }
   }
 
-  try {
-    const res = await httpGet(`${API_CONFIG.kick.searchUrl}${encodeURIComponent(categoryName)}`);
-    if (res.ok) {
-      const search = (await res.json()) as KickSearchResponse;
-      const categories = search.categories ?? [];
-      const exact = categories.find(
-        (c) =>
-          c.slug?.toLowerCase() === slug ||
-          normalizeKickCategoryName(c.name).toLowerCase() === cleanName
-      );
-      const best = exact ?? categories.toSorted((a, b) => (b.viewers ?? 0) - (a.viewers ?? 0))[0];
-      if (typeof best?.id === "number") {
-        cacheKickCategory(best.id, best.name ?? categoryName, best.slug ?? slug);
-        return best.id;
+  for (const candidate of candidates) {
+    const clean = candidate.toLowerCase().trim();
+    const slug = categoryNameToSlug(candidate);
+    try {
+      const res = await httpGet(`${API_CONFIG.kick.searchUrl}${encodeURIComponent(candidate)}`);
+      if (res.ok) {
+        const search = (await res.json()) as KickSearchResponse;
+        const categories = search.categories ?? [];
+        const exact = categories.find(
+          (c) =>
+            c.slug?.toLowerCase() === slug ||
+            normalizeKickCategoryName(c.name).toLowerCase() === clean ||
+            normalizeKickCategoryName(c.name).toLowerCase() ===
+              canonicalizeCategoryName(categoryName).toLowerCase()
+        );
+        const best = exact ?? categories.toSorted((a, b) => (b.viewers ?? 0) - (a.viewers ?? 0))[0];
+        if (typeof best?.id === "number") {
+          cacheKickCategory(best.id, best.name ?? categoryName, best.slug ?? slug);
+          cacheKickCategory(best.id, categoryName, categoryNameToSlug(categoryName));
+          return best.id;
+        }
       }
+    } catch {
+      // try next candidate
     }
-  } catch {
-    // ignore search error
   }
 
-  kickCategoryIdCache.set(cleanName, null);
   return null;
+}
+
+export async function fetchKickCategoryStreams(
+  categoryName: string,
+  language: string | undefined,
+  localeTier: LocaleTier,
+  limit = 50,
+  after: string | null = null
+): Promise<{ streams: SuggestedStream[]; nextCursor: string | null }> {
+  const categoryId = await resolveKickCategoryId(categoryName);
+  if (categoryId === null) return { streams: [], nextCursor: null };
+  const page = await fetchKickLivestreamsPage({ categoryId, language, limit, after, localeTier });
+  return { streams: page.streams.slice(0, limit), nextCursor: page.nextCursor };
 }
 
 export async function fetchKickStreamsByCategory(
   categoryName: string,
-  kickLangCode: string,
+  kickLangCode: string | null,
   limit = 50
 ): Promise<SuggestedStream[]> {
   const categoryId = await resolveKickCategoryId(categoryName);
   if (categoryId === null) return [];
+
+  if (kickLangCode === null) {
+    const global = await fetchKickLivestreamsPage({ categoryId, limit, localeTier: 0 });
+    return global.streams.slice(0, limit);
+  }
 
   const isEnglish = kickLangCode.toLowerCase() === "en";
   const primary = await fetchKickLivestreamsPage({

@@ -30,16 +30,16 @@ import {
   TWITCH_PAGE_SIZE,
   checkTwitchStreams,
   clearTwitchClientCaches,
+  fetchTwitchCategoryStreams,
   fetchTwitchInitialFeed,
-  fetchTwitchStreamsByCategory,
   fetchTwitchSuggestionsPage,
 } from "@/lib/liveStatus/twitchClient";
 import {
   checkKickStreams,
   clearKickClientCaches,
+  fetchKickCategoryStreams,
   fetchKickInitialFeed,
   fetchKickLivestreamsPage,
-  fetchKickStreamsByCategory,
 } from "@/lib/liveStatus/kickClient";
 import {
   dispatchLiveNotifications,
@@ -51,11 +51,13 @@ export type { LiveStatus, SuggestedStream, YouTubeLiveStreamInfo };
 const KICK_BACKGROUND_MAX_PAGES = 2;
 
 function getCurrentLocale(): string {
+  const saved = localStorage.getItem("locale");
+  if (saved) return saved;
   const globalLocale = (i18n?.global as { locale?: { value?: string } } | undefined)?.locale?.value;
   if (typeof globalLocale === "string" && globalLocale) {
     return globalLocale;
   }
-  return localStorage.getItem("locale") ?? DEFAULT_LOCALE;
+  return DEFAULT_LOCALE;
 }
 
 async function fetchYoutubeSuggestions(locale?: string, limit = 30): Promise<SuggestedStream[]> {
@@ -106,6 +108,7 @@ const _useLiveStatus = () => {
   const isChecking = ref(false);
   const isLoadingSuggestions = ref(false);
   const isLoadingMoreSuggestions = ref(false);
+  const discoveryScope = ref<"locale" | "global">("locale");
 
   let intervalId: ReturnType<typeof setInterval> | null = null;
   let suggestionsIntervalId: ReturnType<typeof setInterval> | null = null;
@@ -113,6 +116,21 @@ const _useLiveStatus = () => {
   let activeCheckPromise: Promise<void> | null = null;
   let pendingRecheck = false;
   let suggestionsVersion = 0;
+
+  let feedTwitchCursor: string | null = null;
+  let feedKickCursor: string | null = null;
+  let feedTwitchLang: string | undefined;
+  let feedKickLang: string | undefined;
+  const hasMoreSuggestions = ref(false);
+
+  interface CategoryCursorState {
+    twitchCursor: string | null;
+    kickCursor: string | null;
+    twitchLang: string | undefined;
+    kickLang: string | undefined;
+    tier: 0 | 1 | 2;
+  }
+  const categoryCursors = new Map<string, CategoryCursorState>();
 
   const youtubeTracker = createYouTubeStatusTracker();
 
@@ -426,19 +444,33 @@ const _useLiveStatus = () => {
     isLoadingMoreSuggestions.value = false;
     lastSuggestionsFetch.value = Date.now();
 
+    const isGlobalScope = discoveryScope.value === "global";
     const langs = resolvePlatformLanguages(getCurrentLocale());
+    const twitchLang = isGlobalScope ? null : langs.twitch;
+    const kickLang = isGlobalScope ? null : langs.kickCode;
+    const youtubeLocale = isGlobalScope ? undefined : langs.locale;
+
+    feedTwitchCursor = null;
+    feedKickCursor = null;
+    feedTwitchLang = twitchLang ?? undefined;
+    feedKickLang = kickLang ?? undefined;
+    hasMoreSuggestions.value = false;
+    categoryCursors.clear();
 
     try {
       const [twitchInitial, kickInitial, youtubeStreams] = await Promise.all([
-        fetchTwitchInitialFeed(langs.twitch),
-        fetchKickInitialFeed(langs.kickCode),
-        fetchYoutubeSuggestions(langs.locale),
+        fetchTwitchInitialFeed(twitchLang),
+        fetchKickInitialFeed(kickLang),
+        fetchYoutubeSuggestions(youtubeLocale),
       ]);
 
       if (version !== suggestionsVersion) return;
 
       let currentTwitch = twitchInitial.streams;
       let currentKick = kickInitial.streams;
+      feedTwitchCursor = twitchInitial.nextCursor;
+      feedKickCursor = kickInitial.nextCursor;
+      hasMoreSuggestions.value = feedTwitchCursor !== null || feedKickCursor !== null;
       suggestedStreams.value = interleave(currentTwitch, currentKick, youtubeStreams);
       isLoadingSuggestions.value = false;
 
@@ -460,7 +492,7 @@ const _useLiveStatus = () => {
               allKick.length < REFRESH_CONFIG.suggestionsLimit
             ) {
               const page = await fetchKickLivestreamsPage({
-                language: langs.kickCode,
+                language: kickLang ?? undefined,
                 after: cursor,
                 localeTier: 0,
               });
@@ -472,17 +504,25 @@ const _useLiveStatus = () => {
               pagesFetched++;
               if (page.streams.length === 0) break;
             }
+            if (version === suggestionsVersion) {
+              feedKickCursor = cursor;
+            }
             return allKick.slice(0, REFRESH_CONFIG.suggestionsLimit);
           })();
 
           const twitchBackgroundPromise = (async () => {
             let cursor = twitchInitial.nextCursor;
             let allTwitch = [...currentTwitch];
+            let pagesFetched = 0;
 
-            while (allTwitch.length < REFRESH_CONFIG.suggestionsLimit && cursor) {
+            while (
+              allTwitch.length < REFRESH_CONFIG.suggestionsLimit &&
+              cursor &&
+              pagesFetched < 5
+            ) {
               const page = await fetchTwitchSuggestionsPage(
                 cursor,
-                langs.twitch,
+                twitchLang ?? undefined,
                 TWITCH_PAGE_SIZE,
                 0
               );
@@ -491,11 +531,15 @@ const _useLiveStatus = () => {
                 s.channel.toLowerCase()
               );
               cursor = page.nextCursor;
+              pagesFetched++;
 
               currentTwitch = allTwitch.slice(0, REFRESH_CONFIG.suggestionsLimit);
               suggestedStreams.value = interleave(currentTwitch, currentKick, youtubeStreams);
 
-              if (page.streams.length < TWITCH_PAGE_SIZE) break;
+              if (page.streams.length === 0) break;
+            }
+            if (version === suggestionsVersion) {
+              feedTwitchCursor = cursor;
             }
             return allTwitch.slice(0, REFRESH_CONFIG.suggestionsLimit);
           })();
@@ -509,6 +553,7 @@ const _useLiveStatus = () => {
 
           currentKick = finalKick;
           currentTwitch = finalTwitch;
+          hasMoreSuggestions.value = feedTwitchCursor !== null || feedKickCursor !== null;
           suggestedStreams.value = interleave(currentTwitch, currentKick, youtubeStreams);
         } finally {
           if (version === suggestionsVersion) {
@@ -532,25 +577,186 @@ const _useLiveStatus = () => {
     }
   });
 
-  const fetchStreamsForCategory = async (categoryName: string): Promise<SuggestedStream[]> => {
-    const langs = resolvePlatformLanguages(getCurrentLocale());
+  const loadMoreSuggestions = async (): Promise<boolean> => {
+    if (
+      !isOnline.value ||
+      isLoadingSuggestions.value ||
+      isLoadingMoreSuggestions.value ||
+      (!feedTwitchCursor && !feedKickCursor)
+    ) {
+      return false;
+    }
 
-    const [twitchStreams, kickStreams] = await Promise.all([
-      fetchTwitchStreamsByCategory(categoryName, langs.twitch),
-      fetchKickStreamsByCategory(categoryName, langs.kickCode),
+    const version = suggestionsVersion;
+    isLoadingMoreSuggestions.value = true;
+    try {
+      const [twitchPage, kickPage] = await Promise.all([
+        feedTwitchCursor
+          ? fetchTwitchSuggestionsPage(feedTwitchCursor, feedTwitchLang, TWITCH_PAGE_SIZE, 0)
+          : Promise.resolve({ streams: [], nextCursor: null }),
+        feedKickCursor
+          ? fetchKickLivestreamsPage({
+              language: feedKickLang,
+              after: feedKickCursor,
+              localeTier: 0,
+            })
+          : Promise.resolve({ streams: [], nextCursor: null }),
+      ]);
+
+      if (version !== suggestionsVersion) return false;
+
+      feedTwitchCursor = twitchPage.nextCursor;
+      feedKickCursor = kickPage.nextCursor;
+      hasMoreSuggestions.value = feedTwitchCursor !== null || feedKickCursor !== null;
+
+      const added = interleave(twitchPage.streams, kickPage.streams);
+      if (added.length > 0) {
+        suggestedStreams.value = deduplicateBy(
+          [...suggestedStreams.value, ...added],
+          (s) => `${s.platform}:${s.channel.toLowerCase()}`
+        );
+      }
+      return added.length > 0;
+    } finally {
+      if (version === suggestionsVersion) {
+        isLoadingMoreSuggestions.value = false;
+      }
+    }
+  };
+
+  const MIN_COMBINED_CATEGORY_STREAMS = 12;
+
+  const fetchStreamsForCategory = async (categoryName: string): Promise<SuggestedStream[]> => {
+    const isGlobalScope = discoveryScope.value === "global";
+    const langs = resolvePlatformLanguages(getCurrentLocale());
+    const catKey = categoryName.toLowerCase().trim();
+
+    if (isGlobalScope) {
+      const [twitchGlobal, kickGlobal] = await Promise.all([
+        fetchTwitchCategoryStreams(categoryName, undefined, 0),
+        fetchKickCategoryStreams(categoryName, undefined, 0),
+      ]);
+      categoryCursors.set(catKey, {
+        twitchCursor: twitchGlobal.nextCursor,
+        kickCursor: kickGlobal.nextCursor,
+        twitchLang: undefined,
+        kickLang: undefined,
+        tier: 0,
+      });
+      return interleave(twitchGlobal.streams, kickGlobal.streams);
+    }
+
+    const isEnglish = langs.twitch.toUpperCase() === "EN";
+    const [twitchLocal, kickLocal] = await Promise.all([
+      fetchTwitchCategoryStreams(categoryName, langs.twitch, 0),
+      fetchKickCategoryStreams(categoryName, langs.kickCode, 0),
+    ]);
+    let combined = deduplicateBy(
+      interleave(twitchLocal.streams, kickLocal.streams),
+      (s) => `${s.platform}:${s.channel.toLowerCase()}`
+    );
+    let cursorState: CategoryCursorState = {
+      twitchCursor: twitchLocal.nextCursor,
+      kickCursor: kickLocal.nextCursor,
+      twitchLang: langs.twitch,
+      kickLang: langs.kickCode,
+      tier: 0,
+    };
+
+    if (combined.length < MIN_COMBINED_CATEGORY_STREAMS && !isEnglish) {
+      const [twitchEn, kickEn] = await Promise.all([
+        fetchTwitchCategoryStreams(categoryName, "EN", 1),
+        fetchKickCategoryStreams(categoryName, "en", 1),
+      ]);
+      combined = deduplicateBy(
+        [...combined, ...interleave(twitchEn.streams, kickEn.streams)],
+        (s) => `${s.platform}:${s.channel.toLowerCase()}`
+      );
+      cursorState = {
+        twitchCursor: twitchEn.nextCursor,
+        kickCursor: kickEn.nextCursor,
+        twitchLang: "EN",
+        kickLang: "en",
+        tier: 1,
+      };
+    }
+
+    if (combined.length < MIN_COMBINED_CATEGORY_STREAMS) {
+      const [twitchGlobal, kickGlobal] = await Promise.all([
+        fetchTwitchCategoryStreams(categoryName, undefined, 2),
+        fetchKickCategoryStreams(categoryName, undefined, 2),
+      ]);
+      combined = deduplicateBy(
+        [...combined, ...interleave(twitchGlobal.streams, kickGlobal.streams)],
+        (s) => `${s.platform}:${s.channel.toLowerCase()}`
+      );
+      cursorState = {
+        twitchCursor: twitchGlobal.nextCursor,
+        kickCursor: kickGlobal.nextCursor,
+        twitchLang: undefined,
+        kickLang: undefined,
+        tier: 2,
+      };
+    }
+
+    categoryCursors.set(catKey, cursorState);
+    return combined;
+  };
+
+  const hasMoreCategoryStreams = (categoryName: string): boolean => {
+    const state = categoryCursors.get(categoryName.toLowerCase().trim());
+    return Boolean(state && (state.twitchCursor || state.kickCursor));
+  };
+
+  const loadMoreCategoryStreams = async (categoryName: string): Promise<SuggestedStream[]> => {
+    const catKey = categoryName.toLowerCase().trim();
+    const state = categoryCursors.get(catKey);
+    if (!state || (!state.twitchCursor && !state.kickCursor)) return [];
+
+    const [twitchNext, kickNext] = await Promise.all([
+      state.twitchCursor
+        ? fetchTwitchCategoryStreams(
+            categoryName,
+            state.twitchLang,
+            state.tier,
+            60,
+            state.twitchCursor
+          )
+        : Promise.resolve({ streams: [], nextCursor: null }),
+      state.kickCursor
+        ? fetchKickCategoryStreams(categoryName, state.kickLang, state.tier, 50, state.kickCursor)
+        : Promise.resolve({ streams: [], nextCursor: null }),
     ]);
 
-    return interleave(twitchStreams, kickStreams);
+    categoryCursors.set(catKey, {
+      ...state,
+      twitchCursor: twitchNext.nextCursor,
+      kickCursor: kickNext.nextCursor,
+    });
+
+    return interleave(twitchNext.streams, kickNext.streams);
+  };
+
+  const toggleDiscoveryScope = () => {
+    discoveryScope.value = discoveryScope.value === "locale" ? "global" : "locale";
+    if (isOnline.value) {
+      void refreshSuggestions(true);
+    }
   };
 
   const __test_resetState = () => {
     statuses.value = {};
     previousStatuses.value = {};
     hasCompletedFirstCheck.value = false;
+    discoveryScope.value = "locale";
     offlineCounters.clear();
     youtubeTracker.clear();
     clearTwitchClientCaches();
     clearKickClientCaches();
+    feedTwitchCursor = null;
+    feedKickCursor = null;
+    hasMoreSuggestions.value = false;
+    categoryCursors.clear();
     pendingRecheck = false;
     suggestionsVersion++;
   };
@@ -562,13 +768,19 @@ const _useLiveStatus = () => {
     isChecking,
     isLoadingSuggestions,
     isLoadingMoreSuggestions,
+    hasMoreSuggestions,
+    discoveryScope,
     getStatus,
     refreshYouTubeChannels,
     startPolling,
     stopPolling,
     checkAll,
     refreshSuggestions,
+    loadMoreSuggestions,
+    toggleDiscoveryScope,
     fetchStreamsForCategory,
+    hasMoreCategoryStreams,
+    loadMoreCategoryStreams,
     __test_resetState,
   };
 };

@@ -42,6 +42,9 @@
         },
         {
           "url": "https://kick.com/stream/**"
+        },
+        {
+          "url": "https://web.kick.com/api/**"
         }
       ]
     },

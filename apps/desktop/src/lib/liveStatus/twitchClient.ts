@@ -11,6 +11,11 @@ import {
   type StatusMap,
   type SuggestedStream,
 } from "./types";
+import {
+  canonicalizeCategoryName,
+  getCategorySearchCandidates,
+  type CategorySearchResult,
+} from "./categories";
 
 export const TWITCH_GQL_CHUNK_SIZE = 12;
 export const TWITCH_PAGE_SIZE = 30;
@@ -52,7 +57,7 @@ interface TwitchGameStreamsData {
 }
 
 interface TwitchSearchCategoriesData {
-  searchCategories?: { edges?: Array<{ node?: { slug?: string } | null }> };
+  searchCategories?: { edges?: Array<{ node?: { name?: string; slug?: string } | null }> };
 }
 
 const categorySlugCache = new Map<string, string | null>();
@@ -209,7 +214,7 @@ function mapTwitchEdge(
     channel: login,
     platform: "twitch",
     title: edge.node?.title ?? "",
-    category: edge.node?.game?.displayName || fallbackCategory,
+    category: canonicalizeCategoryName(edge.node?.game?.displayName || fallbackCategory),
     viewerCount: edge.node?.viewersCount ?? 0,
     thumbnail: edge.node?.previewImageURL,
     localeTier,
@@ -250,13 +255,21 @@ export async function fetchTwitchSuggestionsPage(
     .map((edge) => mapTwitchEdge(edge, localeTier))
     .filter((s): s is SuggestedStream => s !== null);
 
-  const nextCursor = edges.length < clampedSize ? null : (edges[edges.length - 1]?.cursor ?? null);
+  const nextCursor = edges.length === 0 ? null : (edges[edges.length - 1]?.cursor ?? null);
   return { streams, nextCursor };
 }
 
 export async function fetchTwitchInitialFeed(
-  twitchLanguage: string
+  twitchLanguage: string | null
 ): Promise<{ streams: SuggestedStream[]; nextCursor: string | null }> {
+  if (twitchLanguage === null) {
+    const global = await fetchTwitchSuggestionsPage(null, undefined, TWITCH_PAGE_SIZE, 0);
+    return {
+      streams: global.streams.slice(0, REFRESH_CONFIG.suggestionsLimit),
+      nextCursor: global.nextCursor,
+    };
+  }
+
   const isEnglish = twitchLanguage.toUpperCase() === "EN";
   const primary = await fetchTwitchSuggestionsPage(null, twitchLanguage, TWITCH_PAGE_SIZE, 0);
   let combined = primary.streams;
@@ -277,6 +290,33 @@ export async function fetchTwitchInitialFeed(
   };
 }
 
+export async function searchTwitchCategories(query: string): Promise<CategorySearchResult[]> {
+  const clean = query.trim();
+  if (!clean) return [];
+
+  const searchQuery = `
+    query {
+      searchCategories(query: ${JSON.stringify(clean)}) {
+        edges { node { name slug } }
+      }
+    }
+  `;
+  const data = await postTwitchGql<TwitchSearchCategoriesData>(searchQuery);
+  const edges = data?.searchCategories?.edges ?? [];
+  const results: CategorySearchResult[] = [];
+
+  for (const edge of edges) {
+    const name = edge.node?.name;
+    const slug = edge.node?.slug;
+    if (!name || !slug) continue;
+    categorySlugCache.set(name.toLowerCase().trim(), slug);
+    categorySlugCache.set(canonicalizeCategoryName(name).toLowerCase(), slug);
+    results.push({ name, slug });
+  }
+
+  return results;
+}
+
 async function resolveTwitchCategorySlug(categoryName: string): Promise<string> {
   const cacheKey = categoryName.toLowerCase().trim();
   const cached = categorySlugCache.get(cacheKey);
@@ -284,17 +324,23 @@ async function resolveTwitchCategorySlug(categoryName: string): Promise<string> 
     return cached ?? categoryNameToSlug(categoryName);
   }
 
-  const searchQuery = `
-    query {
-      searchCategories(query: ${JSON.stringify(categoryName)}) {
-        edges { node { slug } }
+  for (const candidate of getCategorySearchCandidates(categoryName)) {
+    const searchQuery = `
+      query {
+        searchCategories(query: ${JSON.stringify(candidate)}) {
+          edges { node { slug } }
+        }
       }
+    `;
+    const searchData = await postTwitchGql<TwitchSearchCategoriesData>(searchQuery);
+    const resolved = searchData?.searchCategories?.edges?.[0]?.node?.slug ?? null;
+    if (resolved) {
+      categorySlugCache.set(cacheKey, resolved);
+      return resolved;
     }
-  `;
-  const searchData = await postTwitchGql<TwitchSearchCategoriesData>(searchQuery);
-  const resolved = searchData?.searchCategories?.edges?.[0]?.node?.slug ?? null;
-  categorySlugCache.set(cacheKey, resolved);
-  return resolved ?? categoryNameToSlug(categoryName);
+  }
+
+  return categoryNameToSlug(categoryName);
 }
 
 async function fetchTwitchGameStreams(
@@ -302,14 +348,18 @@ async function fetchTwitchGameStreams(
   categoryName: string,
   language: string | undefined,
   localeTier: LocaleTier,
-  limit: number
-): Promise<SuggestedStream[]> {
-  const langClause = language ? `, languages: [${language.toUpperCase()}]` : "";
+  limit: number,
+  cursor: string | null = null
+): Promise<{ streams: SuggestedStream[]; nextCursor: string | null }> {
+  // Twitch GQL `game.streams` expects `languages` as `[String!]` (quoted), unlike root `streams` (enum).
+  const afterClause = cursor ? `, after: ${JSON.stringify(cursor)}` : "";
+  const langClause = language ? `, languages: [${JSON.stringify(language.toLowerCase())}]` : "";
   const query = `
     query {
       game(slug: ${JSON.stringify(slug)}) {
-        streams(first: ${limit}, options: { sort: VIEWER_COUNT${langClause} }) {
+        streams(first: ${limit}${afterClause}, options: { sort: VIEWER_COUNT${langClause} }) {
           edges {
+            cursor
             node {
               broadcaster { login broadcastSettings { language } }
               title
@@ -325,28 +375,47 @@ async function fetchTwitchGameStreams(
 
   const data = await postTwitchGql<TwitchGameStreamsData>(query);
   const edges = data?.game?.streams?.edges ?? [];
-  return edges
+  const streams = edges
     .map((edge) => mapTwitchEdge(edge, localeTier, categoryName))
     .filter((s): s is SuggestedStream => s !== null);
+  // Twitch GQL rejects `after` cursor pagination on `game.streams` with "failed integrity check".
+  return { streams, nextCursor: null };
+}
+
+export async function fetchTwitchCategoryStreams(
+  categoryName: string,
+  language: string | undefined,
+  localeTier: LocaleTier,
+  limit = 100,
+  cursor: string | null = null
+): Promise<{ streams: SuggestedStream[]; nextCursor: string | null }> {
+  const slug = await resolveTwitchCategorySlug(categoryName);
+  return fetchTwitchGameStreams(slug, categoryName, language, localeTier, limit, cursor);
 }
 
 export async function fetchTwitchStreamsByCategory(
   categoryName: string,
-  twitchLanguage: string,
-  limit = 60
+  twitchLanguage: string | null,
+  limit = 100
 ): Promise<SuggestedStream[]> {
   const slug = await resolveTwitchCategorySlug(categoryName);
+  if (twitchLanguage === null) {
+    const global = await fetchTwitchGameStreams(slug, categoryName, undefined, 0, limit);
+    return global.streams.slice(0, limit);
+  }
+
   const isEnglish = twitchLanguage.toUpperCase() === "EN";
 
-  let combined = await fetchTwitchGameStreams(slug, categoryName, twitchLanguage, 0, limit);
+  let combined = (await fetchTwitchGameStreams(slug, categoryName, twitchLanguage, 0, limit))
+    .streams;
 
   if (combined.length < MIN_CATEGORY_STREAMS_PER_PLATFORM && !isEnglish) {
-    const english = await fetchTwitchGameStreams(slug, categoryName, "EN", 1, limit);
+    const english = (await fetchTwitchGameStreams(slug, categoryName, "EN", 1, limit)).streams;
     combined = deduplicateBy([...combined, ...english], (s) => s.channel.toLowerCase());
   }
 
   if (combined.length < MIN_CATEGORY_STREAMS_PER_PLATFORM) {
-    const global = await fetchTwitchGameStreams(slug, categoryName, undefined, 2, limit);
+    const global = (await fetchTwitchGameStreams(slug, categoryName, undefined, 2, limit)).streams;
     combined = deduplicateBy([...combined, ...global], (s) => s.channel.toLowerCase());
   }
 
