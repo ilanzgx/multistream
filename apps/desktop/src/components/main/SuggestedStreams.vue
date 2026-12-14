@@ -59,7 +59,11 @@ const matchingStreams = computed(() => {
   const list = !selectedCategory.value
     ? allStreams.value.slice(0, ALL_MODE_CAP)
     : allStreams.value.filter((s) => s.category === selectedCategory.value);
-  return list.toSorted((a, b) => (b.viewerCount ?? 0) - (a.viewerCount ?? 0));
+  return list.toSorted((a, b) => {
+    const tierDiff = (a.localeTier ?? 0) - (b.localeTier ?? 0);
+    if (tierDiff !== 0) return tierDiff;
+    return (b.viewerCount ?? 0) - (a.viewerCount ?? 0);
+  });
 });
 
 const { filteredStreams, totalPages } = useSuggestionPages(
@@ -85,7 +89,7 @@ const formatViewers = (count?: number) => {
 
 const handleManualRefresh = () => {
   void selectCategory(null);
-  refreshSuggestions();
+  refreshSuggestions(true);
 };
 </script>
 
