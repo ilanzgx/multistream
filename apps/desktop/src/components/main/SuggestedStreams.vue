@@ -15,6 +15,7 @@ import { DEFAULT_LOCALE, SUPPORTED_LANGUAGES } from "@/config/i18n";
 import {
   Pagination,
   PaginationContent,
+  PaginationEllipsis,
   PaginationNext,
   PaginationPrevious,
 } from "@/components/ui/pagination";
@@ -59,9 +60,9 @@ const currentLocaleConfig = computed(
 const currentLocaleLabel = computed(() => currentLocaleConfig.value?.label ?? "EN");
 const currentLocaleFlag = computed(() => currentLocaleConfig.value?.flag ?? null);
 
-watch(discoveryScope, () => {
+watch([discoveryScope, locale], () => {
+  extraStreams.value.clear();
   if (selectedCategory.value) {
-    extraStreams.value.clear();
     void selectCategory(selectedCategory.value);
   }
 });
@@ -86,28 +87,22 @@ const allStreams = computed(() => {
     if (!map.has(key)) map.set(key, stream);
   }
 
-  if (!activeCat) {
-    for (const stream of extraStreams.value.values()) {
-      const key = `${stream.platform}:${stream.channel}`;
-      if (!map.has(key)) map.set(key, stream);
-    }
-  }
-
   return [...map.values()];
 });
 
 const isGenericYoutubeCategory = (stream: SuggestedStream) =>
   stream.platform === "youtube" && stream.category?.toLowerCase() === "live";
 
-// Pinned categories first, followed by active searched category (if unpinned),
-// then dynamic categories sorted by frequency.
+// Pinned categories first, followed by an externally searched category (if not already
+// in the base feed), then dynamic categories from the base feed sorted by frequency.
 const availableCategories = computed(() => {
   const freq = new Map<string, number>();
-  for (const stream of allStreams.value) {
+  for (const stream of suggestedStreams.value) {
     if (!stream.category || isGenericYoutubeCategory(stream)) continue;
     freq.set(stream.category, (freq.get(stream.category) ?? 0) + 1);
   }
   const dynamic = [...freq.entries()].toSorted((a, b) => b[1] - a[1]).map(([category]) => category);
+  const dynamicKeys = new Set(dynamic.map((cat) => cat.toLowerCase()));
   const seen = new Set<string>();
   const ordered: string[] = [];
 
@@ -118,7 +113,11 @@ const availableCategories = computed(() => {
     ordered.push(pinned);
   }
 
-  if (selectedCategory.value && !seen.has(selectedCategory.value.toLowerCase())) {
+  if (
+    selectedCategory.value &&
+    !seen.has(selectedCategory.value.toLowerCase()) &&
+    !dynamicKeys.has(selectedCategory.value.toLowerCase())
+  ) {
     seen.add(selectedCategory.value.toLowerCase());
     ordered.push(selectedCategory.value);
   }
@@ -234,6 +233,7 @@ const handleManualRefresh = () => {
               : 'text-gray-500 hover:text-gray-300'
           "
           :title="$t('sidebar.all')"
+          :aria-pressed="selectedPlatform === 'all'"
           @click="selectPlatform('all')"
         >
           {{ $t("sidebar.all") }}
@@ -254,6 +254,7 @@ const handleManualRefresh = () => {
           "
           :title="opt.title"
           :aria-label="opt.title"
+          :aria-pressed="selectedPlatform === opt.id"
           @click="selectPlatform(opt.id)"
         >
           <TwitchIcon v-if="opt.id === 'twitch'" class="size-3.5" />
@@ -282,6 +283,7 @@ const handleManualRefresh = () => {
               : 'text-gray-400 border-[#2a2d33] bg-[#14161a] hover:text-white hover:border-[#3a3f4b]'
           "
           :title="$t('add.scopeToggleTooltip')"
+          :aria-pressed="discoveryScope === 'global'"
           data-testid="discovery-scope-toggle"
           @click="toggleDiscoveryScope"
         >
@@ -300,9 +302,10 @@ const handleManualRefresh = () => {
           type="button"
           class="p-1.5 rounded-md text-gray-400 hover:text-white hover:bg-white/5 transition-colors cursor-pointer"
           :title="$t('empty.refresh')"
+          :aria-label="$t('empty.refresh')"
           @click="handleManualRefresh"
         >
-          <RotateCw class="size-3.5" />
+          <RotateCw aria-hidden="true" class="size-3.5" />
         </button>
         <Loader2 v-else class="size-3.5 text-gray-400 animate-spin mx-1.5" />
       </div>
@@ -505,28 +508,39 @@ const handleManualRefresh = () => {
       :total="filteredStreams.length"
       :items-per-page="PAGE_SIZE"
       :sibling-count="1"
+      show-edges
       class="mt-2"
     >
-      <PaginationContent class="flex flex-wrap items-center justify-center gap-1">
+      <PaginationContent v-slot="{ items }" class="flex items-center justify-center gap-1">
         <PaginationPrevious
           class="size-8 p-0 flex items-center justify-center text-gray-400 hover:text-white bg-[#14161a] border border-[#2a2d33] hover:bg-[#1a1d21] hover:border-[#3a3f4b] rounded-lg transition-colors cursor-pointer"
         >
           <ChevronLeft class="size-4" />
         </PaginationPrevious>
 
-        <button
-          v-for="page in totalPages"
-          :key="page"
-          class="size-8 flex items-center justify-center rounded-lg text-xs font-medium transition-colors border cursor-pointer"
-          :class="[
-            page === currentPage
-              ? 'bg-white/10 text-white border-white/20'
-              : 'text-gray-400 hover:text-white bg-[#14161a] border-[#2a2d33] hover:bg-[#1a1d21] hover:border-[#3a3f4b]',
-          ]"
-          @click="currentPage = page"
+        <template
+          v-for="(item, index) in items"
+          :key="item.type === 'page' ? `page-${item.value}` : `ellipsis-${index}`"
         >
-          {{ page }}
-        </button>
+          <button
+            v-if="item.type === 'page'"
+            type="button"
+            class="size-8 flex items-center justify-center rounded-lg text-xs font-medium transition-colors border cursor-pointer"
+            :class="[
+              item.value === currentPage
+                ? 'bg-white/10 text-white border-white/20'
+                : 'text-gray-400 hover:text-white bg-[#14161a] border-[#2a2d33] hover:bg-[#1a1d21] hover:border-[#3a3f4b]',
+            ]"
+            @click="currentPage = item.value"
+          >
+            {{ item.value }}
+          </button>
+          <PaginationEllipsis
+            v-else
+            :index="index"
+            class="size-8 flex items-center justify-center text-gray-500"
+          />
+        </template>
 
         <PaginationNext
           class="size-8 p-0 flex items-center justify-center text-gray-400 hover:text-white bg-[#14161a] border border-[#2a2d33] hover:bg-[#1a1d21] hover:border-[#3a3f4b] rounded-lg transition-colors cursor-pointer"

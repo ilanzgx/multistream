@@ -110,7 +110,7 @@ const { refreshSuggestions, startPolling, suggestedStreams, lastSuggestionsFetch
   useLiveStatus();
 const { checkVideoCodecs } = useMediaCodecs();
 const { checkDependencies } = useRecording();
-const { locale, t } = useI18n();
+const { t } = useI18n();
 const { isOnline, onReconnect } = useNetworkStatus();
 const {
   immersiveModeEnabled,
@@ -308,12 +308,6 @@ watch(streams, (newStreams) => {
       Date.now() - lastSuggestionsFetch.value >= REFRESH_CONFIG.suggestionsInterval)
   ) {
     refreshSuggestions();
-  }
-});
-
-watch(locale, () => {
-  if (streams.value.length === 0) {
-    refreshSuggestions(true);
   }
 });
 

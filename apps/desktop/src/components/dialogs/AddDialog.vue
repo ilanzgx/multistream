@@ -103,23 +103,17 @@ const allSuggestions = computed(() => {
     if (!map.has(key)) map.set(key, stream);
   }
 
-  if (!activeCat) {
-    for (const stream of extraCategoryStreams.value.values()) {
-      const key = `${stream.platform}:${stream.channel}`;
-      if (!map.has(key)) map.set(key, stream);
-    }
-  }
-
   return [...map.values()];
 });
 
 const availableCategories = computed(() => {
   const freq = new Map<string, number>();
-  for (const stream of allSuggestions.value) {
+  for (const stream of suggestedStreams.value) {
     if (!stream.category || isGenericYoutubeCategory(stream)) continue;
     freq.set(stream.category, (freq.get(stream.category) ?? 0) + 1);
   }
   const dynamic = [...freq.entries()].toSorted((a, b) => b[1] - a[1]).map(([category]) => category);
+  const dynamicKeys = new Set(dynamic.map((cat) => cat.toLowerCase()));
   const seen = new Set<string>();
   const ordered: string[] = [];
 
@@ -130,7 +124,11 @@ const availableCategories = computed(() => {
     ordered.push(pinned);
   }
 
-  if (selectedCategory.value && !seen.has(selectedCategory.value.toLowerCase())) {
+  if (
+    selectedCategory.value &&
+    !seen.has(selectedCategory.value.toLowerCase()) &&
+    !dynamicKeys.has(selectedCategory.value.toLowerCase())
+  ) {
     seen.add(selectedCategory.value.toLowerCase());
     ordered.push(selectedCategory.value);
   }
@@ -190,9 +188,9 @@ const selectCategory = async (category: string | null) => {
   }
 };
 
-watch(discoveryScope, () => {
+watch([discoveryScope, locale], () => {
+  extraCategoryStreams.value.clear();
   if (props.open && selectedCategory.value) {
-    extraCategoryStreams.value.clear();
     void selectCategory(selectedCategory.value);
   }
 });
@@ -818,6 +816,7 @@ watch(
                         : 'text-gray-500 hover:text-gray-300'
                     "
                     :title="$t('sidebar.all')"
+                    :aria-pressed="suggestionPlatform === 'all'"
                     @click="suggestionPlatform = 'all'"
                   >
                     {{ $t("sidebar.all") }}
@@ -826,7 +825,7 @@ watch(
                     v-for="opt in suggestionPlatformOptions"
                     :key="opt.id"
                     type="button"
-                    class="p-1 rounded transition-colors cursor-pointer"
+                    class="inline-flex items-center justify-center min-w-6 min-h-6 rounded transition-colors cursor-pointer"
                     :class="
                       suggestionPlatform === opt.id
                         ? opt.id === 'twitch'
@@ -838,6 +837,7 @@ watch(
                     "
                     :title="opt.title"
                     :aria-label="opt.title"
+                    :aria-pressed="suggestionPlatform === opt.id"
                     @click="suggestionPlatform = opt.id"
                   >
                     <TwitchIcon v-if="opt.id === 'twitch'" class="size-3" />
@@ -854,6 +854,7 @@ watch(
                       : 'text-gray-400 border-[#2a2d33] bg-[#14161a] hover:text-white hover:border-[#3a3f4b]'
                   "
                   :title="$t('add.scopeToggleTooltip')"
+                  :aria-pressed="discoveryScope === 'global'"
                   @click="toggleDiscoveryScope"
                 >
                   <Globe v-if="discoveryScope === 'global'" class="size-2.5" />
@@ -869,11 +870,12 @@ watch(
                 <button
                   v-if="!isLoadingSuggestions"
                   type="button"
-                  class="p-1 rounded-md text-gray-400 hover:text-white hover:bg-white/5 transition-colors cursor-pointer shrink-0"
+                  class="inline-flex items-center justify-center min-w-6 min-h-6 rounded-md text-gray-400 hover:text-white hover:bg-white/5 transition-colors cursor-pointer shrink-0"
                   :title="$t('empty.refresh')"
+                  :aria-label="$t('empty.refresh')"
                   @click="refreshSuggestions(true)"
                 >
-                  <RotateCw class="size-3.5" />
+                  <RotateCw aria-hidden="true" class="size-3.5" />
                 </button>
                 <Loader2 v-else class="size-3.5 text-gray-400 animate-spin shrink-0" />
               </div>

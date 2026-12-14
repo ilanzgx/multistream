@@ -29,9 +29,9 @@ let searchVersion = 0;
 
 watch(query, (value) => {
   if (debounceTimer) clearTimeout(debounceTimer);
+  const version = ++searchVersion;
   const clean = value.trim();
   if (!clean) {
-    searchVersion++;
     results.value = [];
     isSearching.value = false;
     return;
@@ -39,7 +39,6 @@ watch(query, (value) => {
 
   isSearching.value = true;
   debounceTimer = setTimeout(async () => {
-    const version = ++searchVersion;
     try {
       const found = await searchCategoriesAcrossPlatforms(
         clean,
@@ -100,23 +99,30 @@ const handleSelect = (category: string) => {
         <div
           class="flex items-center gap-1.5 px-2 py-1.5 rounded-lg bg-[#0f1115] border border-[#2a2d33] focus-within:border-[#3a3f4b]"
         >
-          <Search class="size-3.5 text-gray-500 shrink-0" />
+          <Search aria-hidden="true" class="size-3.5 text-gray-500 shrink-0" />
           <input
             v-model="query"
             type="text"
             class="w-full bg-transparent text-xs text-white placeholder:text-gray-500 outline-none"
             :placeholder="$t('add.searchCategoryPlaceholder')"
+            :aria-label="$t('add.searchCategoryPlaceholder')"
             autofocus
             data-testid="category-search-input"
           />
-          <Loader2 v-if="isSearching" class="size-3.5 text-gray-400 animate-spin shrink-0" />
+          <Loader2
+            v-if="isSearching"
+            aria-hidden="true"
+            class="size-3.5 text-gray-400 animate-spin shrink-0"
+          />
           <button
             v-else-if="query"
             type="button"
-            class="text-gray-500 hover:text-gray-300 cursor-pointer"
+            class="inline-flex items-center justify-center min-w-6 min-h-6 -mr-1 text-gray-500 hover:text-gray-300 cursor-pointer"
+            :title="$t('chat.transcript.clear')"
+            :aria-label="$t('chat.transcript.clear')"
             @click="query = ''"
           >
-            <X class="size-3" />
+            <X aria-hidden="true" class="size-3" />
           </button>
         </div>
 

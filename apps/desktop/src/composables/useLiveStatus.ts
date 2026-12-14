@@ -115,7 +115,10 @@ const _useLiveStatus = () => {
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
   let activeCheckPromise: Promise<void> | null = null;
   let pendingRecheck = false;
+  let pendingScopeRefresh = false;
+  let isDisposed = false;
   let suggestionsVersion = 0;
+  let categoryContextVersion = 0;
 
   let feedTwitchCursor: string | null = null;
   let feedKickCursor: string | null = null;
@@ -129,8 +132,16 @@ const _useLiveStatus = () => {
     twitchLang: string | undefined;
     kickLang: string | undefined;
     tier: 0 | 1 | 2;
+    contextVersion: number;
   }
   const categoryCursors = new Map<string, CategoryCursorState>();
+  const categoryRequestVersions = new Map<string, number>();
+
+  const invalidateCategoryContext = () => {
+    categoryContextVersion++;
+    categoryCursors.clear();
+    categoryRequestVersions.clear();
+  };
 
   const youtubeTracker = createYouTubeStatusTracker();
 
@@ -313,9 +324,11 @@ const _useLiveStatus = () => {
       }
     })().finally(() => {
       activeCheckPromise = null;
-      if (pendingRecheck) {
+      if (pendingRecheck && !isDisposed) {
         pendingRecheck = false;
         void checkAll();
+      } else {
+        pendingRecheck = false;
       }
     });
 
@@ -417,8 +430,13 @@ const _useLiveStatus = () => {
     watch(
       () => globalLocaleRef.value,
       () => {
-        if (lastSuggestionsFetch.value > 0 && isOnline.value) {
-          void refreshSuggestions(true);
+        invalidateCategoryContext();
+        if (lastSuggestionsFetch.value > 0 || streams.value.length === 0) {
+          if (isOnline.value) {
+            void refreshSuggestions(true);
+          } else {
+            pendingScopeRefresh = true;
+          }
         }
       }
     );
@@ -426,6 +444,11 @@ const _useLiveStatus = () => {
 
   onReconnect(() => {
     void checkAll();
+    if (pendingScopeRefresh) {
+      pendingScopeRefresh = false;
+      void refreshSuggestions(true);
+      return;
+    }
     if (
       streams.value.length === 0 &&
       Date.now() - lastSuggestionsFetch.value >= REFRESH_CONFIG.suggestionsInterval
@@ -455,7 +478,7 @@ const _useLiveStatus = () => {
     feedTwitchLang = twitchLang ?? undefined;
     feedKickLang = kickLang ?? undefined;
     hasMoreSuggestions.value = false;
-    categoryCursors.clear();
+    pendingScopeRefresh = false;
 
     try {
       const [twitchInitial, kickInitial, youtubeStreams] = await Promise.all([
@@ -570,8 +593,11 @@ const _useLiveStatus = () => {
   };
 
   onScopeDispose(() => {
+    isDisposed = true;
+    pendingRecheck = false;
     stopPolling();
     suggestionsVersion++;
+    invalidateCategoryContext();
     if (debounceTimer) {
       clearTimeout(debounceTimer);
     }
@@ -630,18 +656,28 @@ const _useLiveStatus = () => {
     const isGlobalScope = discoveryScope.value === "global";
     const langs = resolvePlatformLanguages(getCurrentLocale());
     const catKey = categoryName.toLowerCase().trim();
+    const ctxVersion = categoryContextVersion;
+    const reqVersion = (categoryRequestVersions.get(catKey) ?? 0) + 1;
+    categoryRequestVersions.set(catKey, reqVersion);
+
+    const isStale = () =>
+      isDisposed ||
+      ctxVersion !== categoryContextVersion ||
+      categoryRequestVersions.get(catKey) !== reqVersion;
 
     if (isGlobalScope) {
       const [twitchGlobal, kickGlobal] = await Promise.all([
         fetchTwitchCategoryStreams(categoryName, undefined, 0),
         fetchKickCategoryStreams(categoryName, undefined, 0),
       ]);
+      if (isStale()) return [];
       categoryCursors.set(catKey, {
         twitchCursor: twitchGlobal.nextCursor,
         kickCursor: kickGlobal.nextCursor,
         twitchLang: undefined,
         kickLang: undefined,
         tier: 0,
+        contextVersion: ctxVersion,
       });
       return interleave(twitchGlobal.streams, kickGlobal.streams);
     }
@@ -651,6 +687,8 @@ const _useLiveStatus = () => {
       fetchTwitchCategoryStreams(categoryName, langs.twitch, 0),
       fetchKickCategoryStreams(categoryName, langs.kickCode, 0),
     ]);
+    if (isStale()) return [];
+
     let combined = deduplicateBy(
       interleave(twitchLocal.streams, kickLocal.streams),
       (s) => `${s.platform}:${s.channel.toLowerCase()}`
@@ -661,6 +699,7 @@ const _useLiveStatus = () => {
       twitchLang: langs.twitch,
       kickLang: langs.kickCode,
       tier: 0,
+      contextVersion: ctxVersion,
     };
 
     if (combined.length < MIN_COMBINED_CATEGORY_STREAMS && !isEnglish) {
@@ -668,6 +707,7 @@ const _useLiveStatus = () => {
         fetchTwitchCategoryStreams(categoryName, "EN", 1),
         fetchKickCategoryStreams(categoryName, "en", 1),
       ]);
+      if (isStale()) return [];
       combined = deduplicateBy(
         [...combined, ...interleave(twitchEn.streams, kickEn.streams)],
         (s) => `${s.platform}:${s.channel.toLowerCase()}`
@@ -678,6 +718,7 @@ const _useLiveStatus = () => {
         twitchLang: "EN",
         kickLang: "en",
         tier: 1,
+        contextVersion: ctxVersion,
       };
     }
 
@@ -686,6 +727,7 @@ const _useLiveStatus = () => {
         fetchTwitchCategoryStreams(categoryName, undefined, 2),
         fetchKickCategoryStreams(categoryName, undefined, 2),
       ]);
+      if (isStale()) return [];
       combined = deduplicateBy(
         [...combined, ...interleave(twitchGlobal.streams, kickGlobal.streams)],
         (s) => `${s.platform}:${s.channel.toLowerCase()}`
@@ -696,6 +738,7 @@ const _useLiveStatus = () => {
         twitchLang: undefined,
         kickLang: undefined,
         tier: 2,
+        contextVersion: ctxVersion,
       };
     }
 
@@ -705,13 +748,26 @@ const _useLiveStatus = () => {
 
   const hasMoreCategoryStreams = (categoryName: string): boolean => {
     const state = categoryCursors.get(categoryName.toLowerCase().trim());
-    return Boolean(state && (state.twitchCursor || state.kickCursor));
+    return Boolean(
+      state &&
+      state.contextVersion === categoryContextVersion &&
+      (state.twitchCursor || state.kickCursor)
+    );
   };
 
   const loadMoreCategoryStreams = async (categoryName: string): Promise<SuggestedStream[]> => {
     const catKey = categoryName.toLowerCase().trim();
     const state = categoryCursors.get(catKey);
-    if (!state || (!state.twitchCursor && !state.kickCursor)) return [];
+    if (
+      !state ||
+      state.contextVersion !== categoryContextVersion ||
+      (!state.twitchCursor && !state.kickCursor)
+    ) {
+      return [];
+    }
+
+    const ctxVersion = state.contextVersion;
+    const reqVersion = categoryRequestVersions.get(catKey);
 
     const [twitchNext, kickNext] = await Promise.all([
       state.twitchCursor
@@ -728,6 +784,14 @@ const _useLiveStatus = () => {
         : Promise.resolve({ streams: [], nextCursor: null }),
     ]);
 
+    if (
+      isDisposed ||
+      ctxVersion !== categoryContextVersion ||
+      categoryRequestVersions.get(catKey) !== reqVersion
+    ) {
+      return [];
+    }
+
     categoryCursors.set(catKey, {
       ...state,
       twitchCursor: twitchNext.nextCursor,
@@ -739,8 +803,11 @@ const _useLiveStatus = () => {
 
   const toggleDiscoveryScope = () => {
     discoveryScope.value = discoveryScope.value === "locale" ? "global" : "locale";
+    invalidateCategoryContext();
     if (isOnline.value) {
       void refreshSuggestions(true);
+    } else {
+      pendingScopeRefresh = true;
     }
   };
 
@@ -756,8 +823,10 @@ const _useLiveStatus = () => {
     feedTwitchCursor = null;
     feedKickCursor = null;
     hasMoreSuggestions.value = false;
-    categoryCursors.clear();
+    invalidateCategoryContext();
     pendingRecheck = false;
+    pendingScopeRefresh = false;
+    isDisposed = false;
     suggestionsVersion++;
   };
 

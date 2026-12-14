@@ -349,11 +349,10 @@ export async function resolveKickCategoryId(categoryName: string): Promise<numbe
             normalizeKickCategoryName(c.name).toLowerCase() ===
               canonicalizeCategoryName(categoryName).toLowerCase()
         );
-        const best = exact ?? categories.toSorted((a, b) => (b.viewers ?? 0) - (a.viewers ?? 0))[0];
-        if (typeof best?.id === "number") {
-          cacheKickCategory(best.id, best.name ?? categoryName, best.slug ?? slug);
-          cacheKickCategory(best.id, categoryName, categoryNameToSlug(categoryName));
-          return best.id;
+        if (typeof exact?.id === "number") {
+          cacheKickCategory(exact.id, exact.name ?? categoryName, exact.slug ?? slug);
+          cacheKickCategory(exact.id, categoryName, categoryNameToSlug(categoryName));
+          return exact.id;
         }
       }
     } catch {
