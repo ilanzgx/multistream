@@ -15,10 +15,10 @@ const platforms = Object.values(PLATFORMS).filter((p) => p.id !== "custom");
 </script>
 
 <template>
-  <div class="flex items-center justify-center min-h-full py-12 px-4">
+  <div class="flex items-center justify-center min-h-full py-6 px-4">
     <div class="flex flex-col items-center w-full">
       <!-- title & description -->
-      <div class="flex flex-col items-center gap-2 text-center max-w-sm lg:max-w-md">
+      <div class="flex flex-col items-center gap-2 text-center max-w-lg lg:max-w-2xl">
         <h1 class="text-2xl lg:text-3xl font-bold text-white wrap-break-word">
           {{ $t("empty.title") }}
         </h1>

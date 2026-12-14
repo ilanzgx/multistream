@@ -32,6 +32,7 @@ import { useI18n } from "vue-i18n";
 import { parseUrlOptions } from "./lib/parseUrlOptions";
 import { resolveStream } from "./lib/streamResolver";
 import { APP_LINKS } from "./config/links";
+import { REFRESH_CONFIG } from "./config/api";
 
 const sidebarRef = ref<InstanceType<typeof SidebarPanel> | null>(null);
 const showOnboarding = ref(false);
@@ -105,10 +106,11 @@ const {
   alwaysShowTabBar,
 } = usePreferences();
 const { checkForUpdates } = useUpdater();
-const { refreshSuggestions, startPolling } = useLiveStatus();
+const { refreshSuggestions, startPolling, suggestedStreams, lastSuggestionsFetch } =
+  useLiveStatus();
 const { checkVideoCodecs } = useMediaCodecs();
 const { checkDependencies } = useRecording();
-const { locale, t } = useI18n();
+const { t } = useI18n();
 const { isOnline, onReconnect } = useNetworkStatus();
 const {
   immersiveModeEnabled,
@@ -300,13 +302,11 @@ watch(immersiveModeEnabled, (enabled) => {
 });
 
 watch(streams, (newStreams) => {
-  if (newStreams.length === 0) {
-    refreshSuggestions();
-  }
-});
-
-watch(locale, () => {
-  if (streams.value.length === 0) {
+  if (
+    newStreams.length === 0 &&
+    (suggestedStreams.value.length === 0 ||
+      Date.now() - lastSuggestionsFetch.value >= REFRESH_CONFIG.suggestionsInterval)
+  ) {
     refreshSuggestions();
   }
 });

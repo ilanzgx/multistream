@@ -30,7 +30,15 @@
     "resolvingLive": "Verificando transmissão ao vivo...",
     "channelOffline": "Offline",
     "statusUnknown": "Status incerto",
-    "checkingLive": "Verificando…"
+    "checkingLive": "Verificando…",
+    "searchCategoryPlaceholder": "Buscar categorias...",
+    "searchCategoryEmpty": "Nenhuma categoria encontrada",
+    "searchCategoryHint": "Digite o nome de um jogo ou categoria",
+    "pinCategory": "Fixar categoria",
+    "unpinCategory": "Desafixar categoria",
+    "scopeGlobal": "Global",
+    "scopeToggleTooltip": "Alternar entre seu idioma e lives globais",
+    "noMatchingStreams": "Nenhuma live corresponde a este filtro."
   },
   "settings": {
     "tooltip": "Configurações",
@@ -551,7 +559,8 @@
     "loginTitle": "Conecte sua conta",
     "loginSubtitle": "Veja os canais que você segue",
     "noChannels": "Nenhum canal online",
-    "noChannelsSubtitle": "Favorite canais ou conecte sua conta da Twitch."
+    "noChannelsSubtitle": "Favorite canais ou conecte sua conta da Twitch.",
+    "collapse": "Recolher barra lateral"
   },
   "nativePlayer": {
     "live": "AO VIVO",

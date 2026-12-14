@@ -30,7 +30,15 @@
     "resolvingLive": "Comprobando estado de la transmisión en YouTube...",
     "channelOffline": "Sin conexión",
     "statusUnknown": "Estado desconocido",
-    "checkingLive": "Comprobando…"
+    "checkingLive": "Comprobando…",
+    "searchCategoryPlaceholder": "Buscar categorías...",
+    "searchCategoryEmpty": "No se encontraron categorías",
+    "searchCategoryHint": "Escribe el nombre de un juego o categoría",
+    "pinCategory": "Fijar categoría",
+    "unpinCategory": "Desfijar categoría",
+    "scopeGlobal": "Global",
+    "scopeToggleTooltip": "Cambiar entre tu idioma y directos globales",
+    "noMatchingStreams": "No hay directos que coincidan con este filtro."
   },
   "settings": {
     "tooltip": "Configuraciones",
@@ -551,7 +559,8 @@
     "loginTitle": "Conecta tu cuenta",
     "loginSubtitle": "Ver los canales que sigues",
     "noChannels": "No hay canales en directo",
-    "noChannelsSubtitle": "Añade canales a favoritos o conecta tu cuenta de Twitch."
+    "noChannelsSubtitle": "Añade canales a favoritos o conecta tu cuenta de Twitch.",
+    "collapse": "Contraer barra lateral"
   },
   "nativePlayer": {
     "live": "EN VIVO",

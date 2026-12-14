@@ -30,7 +30,15 @@
     "resolvingLive": "正在检查 YouTube 直播状态...",
     "channelOffline": "未开播",
     "statusUnknown": "状态未知",
-    "checkingLive": "检查中…"
+    "checkingLive": "检查中…",
+    "searchCategoryPlaceholder": "搜索分类...",
+    "searchCategoryEmpty": "未找到分类",
+    "searchCategoryHint": "输入游戏或分类名称",
+    "pinCategory": "固定分类",
+    "unpinCategory": "取消固定",
+    "scopeGlobal": "全球",
+    "scopeToggleTooltip": "在你的语言和全球直播之间切换",
+    "noMatchingStreams": "没有符合此筛选条件的直播。"
   },
   "settings": {
     "tooltip": "设置",
@@ -551,7 +559,8 @@
     "loginTitle": "连接您的账户",
     "loginSubtitle": "查看您关注的频道",
     "noChannels": "没有正在直播的频道",
-    "noChannelsSubtitle": "收藏频道或连接您的 Twitch 账户。"
+    "noChannelsSubtitle": "收藏频道或连接您的 Twitch 账户。",
+    "collapse": "收起侧边栏"
   },
   "nativePlayer": {
     "live": "直播中",

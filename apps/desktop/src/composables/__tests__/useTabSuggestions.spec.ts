@@ -1,7 +1,7 @@
 import { effectScope, nextTick, ref } from "vue";
 import { describe, expect, it, vi } from "vitest";
 import type { SuggestedStream } from "../useLiveStatus";
-import { useSuggestionPages, useTabSuggestions } from "../useTabSuggestions";
+import { usePinnedCategories, useSuggestionPages, useTabSuggestions } from "../useTabSuggestions";
 
 const stream: SuggestedStream = {
   platform: "twitch",
@@ -67,8 +67,8 @@ describe("tab suggestions", () => {
     // Assert
     expect(a.selectedCategory.value).toBe("Games");
     expect(a.currentPage.value).toBe(3);
-    expect(a.extraStreams.value.get("twitch:one")?.category).toBe("Games");
-    expect(b.extraStreams.value.get("twitch:one")?.category).toBe("Music");
+    expect(a.extraStreams.value.get("games|twitch:one")?.category).toBe("Games");
+    expect(b.extraStreams.value.get("music|twitch:one")?.category).toBe("Music");
     expect(b.selectedCategory.value).toBeNull();
     expect(c.extraStreams.value.size).toBe(0);
     expect(c.currentPage.value).toBe(1);
@@ -97,5 +97,44 @@ describe("tab suggestions", () => {
     if (action === "reset") expect(tab.isLoadingCategoryStreams.value).toBe(false);
     tab.close();
     other.close();
+  });
+
+  it("isolates selectedPlatform per tab and resets currentPage on switch", () => {
+    // Arrange
+    const tabA = createTab(async () => []);
+    const tabB = createTab(async () => []);
+    tabA.currentPage.value = 3;
+
+    // Act
+    tabA.selectPlatform("kick");
+    tabB.selectPlatform("twitch");
+
+    // Assert
+    expect(tabA.selectedPlatform.value).toBe("kick");
+    expect(tabA.currentPage.value).toBe(1);
+    expect(tabB.selectedPlatform.value).toBe("twitch");
+    tabA.close();
+    tabB.close();
+  });
+
+  it("pins, deduplicates case-insensitively, and unpins categories", () => {
+    // Arrange
+    localStorage.removeItem("multistream-pinned-categories");
+    const { pinnedCategories, isPinned, togglePin } = usePinnedCategories();
+
+    // Act
+    togglePin("Counter-Strike 2");
+    togglePin("VALORANT");
+
+    // Assert
+    expect(pinnedCategories.value).toEqual(["Counter-Strike 2", "VALORANT"]);
+    expect(isPinned("counter-strike 2")).toBe(true);
+
+    // Act - unpin case-insensitively
+    togglePin("counter-strike 2");
+
+    // Assert
+    expect(pinnedCategories.value).toEqual(["VALORANT"]);
+    expect(isPinned("Counter-Strike 2")).toBe(false);
   });
 });

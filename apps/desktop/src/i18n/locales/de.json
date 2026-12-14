@@ -30,7 +30,15 @@
     "resolvingLive": "YouTube-Livestatus wird überprüft...",
     "channelOffline": "Offline",
     "statusUnknown": "Status unbekannt",
-    "checkingLive": "Prüfe…"
+    "checkingLive": "Prüfe…",
+    "searchCategoryPlaceholder": "Kategorien suchen...",
+    "searchCategoryEmpty": "Keine Kategorien gefunden",
+    "searchCategoryHint": "Spiel- oder Kategorienamen eingeben",
+    "pinCategory": "Kategorie anheften",
+    "unpinCategory": "Kategorie lösen",
+    "scopeGlobal": "Global",
+    "scopeToggleTooltip": "Zwischen deiner Sprache und globalen Streams wechseln",
+    "noMatchingStreams": "Keine Livestreams passen zu diesem Filter."
   },
   "settings": {
     "tooltip": "Einstellungen",
@@ -551,7 +559,8 @@
     "loginTitle": "Konto verbinden",
     "loginSubtitle": "Sehen Sie die Kanäle, denen Sie folgen",
     "noChannels": "Keine Kanäle online",
-    "noChannelsSubtitle": "Favorisiere Kanäle oder verbinde dein Twitch-Konto."
+    "noChannelsSubtitle": "Favorisiere Kanäle oder verbinde dein Twitch-Konto.",
+    "collapse": "Seitenleiste einklappen"
   },
   "nativePlayer": {
     "live": "LIVE",

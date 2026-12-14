@@ -30,7 +30,15 @@
     "resolvingLive": "YouTube लाइव स्थिति जांची जा रही है...",
     "channelOffline": "ऑफ़लाइन",
     "statusUnknown": "स्थिति अज्ञात",
-    "checkingLive": "जाँच जारी है…"
+    "checkingLive": "जाँच जारी है…",
+    "searchCategoryPlaceholder": "श्रेणियाँ खोजें...",
+    "searchCategoryEmpty": "कोई श्रेणी नहीं मिली",
+    "searchCategoryHint": "गेम या श्रेणी का नाम टाइप करें",
+    "pinCategory": "श्रेणी पिन करें",
+    "unpinCategory": "पिन हटाएँ",
+    "scopeGlobal": "ग्लोबल",
+    "scopeToggleTooltip": "अपनी भाषा और ग्लोबल स्ट्रीम के बीच स्विच करें",
+    "noMatchingStreams": "इस फ़िल्टर से कोई लाइव स्ट्रीम मेल नहीं खाती।"
   },
   "settings": {
     "tooltip": "सेटिंग्स",
@@ -551,7 +559,8 @@
     "loginTitle": "अपना खाता कनेक्ट करें",
     "loginSubtitle": "उन चैनलों को देखें जिनका आप अनुसरण करते हैं",
     "noChannels": "कोई चैनल ऑनलाइन नहीं है",
-    "noChannelsSubtitle": "चैनलों को पसंदीदा बनाएं या अपना Twitch खाता कनेक्ट करें।"
+    "noChannelsSubtitle": "चैनलों को पसंदीदा बनाएं या अपना Twitch खाता कनेक्ट करें।",
+    "collapse": "साइडबार समेटें"
   },
   "nativePlayer": {
     "live": "लाइव",
