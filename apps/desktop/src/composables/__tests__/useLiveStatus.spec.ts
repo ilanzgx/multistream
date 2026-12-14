@@ -1089,19 +1089,22 @@ describe("useLiveStatus composable unit tests (Critical Paths)", () => {
             }),
           } as Response;
         }
-        if (urlStr.includes("featured-livestreams")) {
+        if (urlStr.includes("web.kick.com/api/v1/livestreams")) {
           return {
             ok: true,
             json: async () => ({
-              data: [
-                {
-                  slug: "xqc",
-                  session_title: "Reacts",
-                  viewers: 15000,
-                  language: "Portuguese",
-                  categories: [{ name: "Just Chatting" }],
-                },
-              ],
+              data: {
+                livestreams: [
+                  {
+                    title: "Reacts",
+                    viewer_count: 15000,
+                    language: "pt",
+                    channel: { slug: "xqc", username: "xQc" },
+                    category: { id: 15, name: "Just Chatting", slug: "just-chatting" },
+                  },
+                ],
+                pagination: { next_cursor: null },
+              },
             }),
           } as Response;
         }
@@ -1161,19 +1164,22 @@ describe("useLiveStatus composable unit tests (Critical Paths)", () => {
             }),
           } as Response;
         }
-        if (urlStr.includes("featured-livestreams")) {
+        if (urlStr.includes("web.kick.com/api/v1/livestreams")) {
           return {
             ok: true,
             json: async () => ({
-              data: [
-                {
-                  slug: "coringa",
-                  session_title: "RP",
-                  viewers: 15000,
-                  language: "Portuguese",
-                  categories: [{ name: "Grand Theft Auto V (GTA)" }],
-                },
-              ],
+              data: {
+                livestreams: [
+                  {
+                    title: "RP",
+                    viewer_count: 15000,
+                    language: "pt",
+                    channel: { slug: "coringa", username: "Coringa" },
+                    category: { id: 1, name: "Grand Theft Auto V (GTA)", slug: "gta-v" },
+                  },
+                ],
+                pagination: { next_cursor: null },
+              },
             }),
           } as Response;
         }
@@ -1246,19 +1252,28 @@ describe("useLiveStatus composable unit tests (Critical Paths)", () => {
             } as Response;
           }
         }
-        if (urlStr.includes("featured-livestreams")) {
+        if (urlStr.includes("/api/v1/subcategories/valorant")) {
+          return {
+            ok: true,
+            json: async () => ({ id: 99, name: "Valorant", slug: "valorant" }),
+          } as Response;
+        }
+        if (urlStr.includes("web.kick.com/api/v1/livestreams")) {
           return {
             ok: true,
             json: async () => ({
-              data: [
-                {
-                  slug: "xqc",
-                  session_title: "Reacts",
-                  viewers: 15000,
-                  language: "Portuguese",
-                  categories: [{ name: "Valorant" }],
-                },
-              ],
+              data: {
+                livestreams: [
+                  {
+                    title: "Reacts",
+                    viewer_count: 15000,
+                    language: "pt",
+                    channel: { slug: "xqc", username: "xQc" },
+                    category: { id: 99, name: "Valorant", slug: "valorant" },
+                  },
+                ],
+                pagination: { next_cursor: null },
+              },
             }),
           } as Response;
         }
@@ -1396,19 +1411,28 @@ describe("useLiveStatus composable unit tests (Critical Paths)", () => {
         if (urlStr.includes("twitch.tv/gql")) {
           throw new Error("Twitch category failure");
         }
-        if (urlStr.includes("featured-livestreams")) {
+        if (urlStr.includes("/api/v1/subcategories/valorant")) {
+          return {
+            ok: true,
+            json: async () => ({ id: 99, name: "Valorant", slug: "valorant" }),
+          } as Response;
+        }
+        if (urlStr.includes("web.kick.com/api/v1/livestreams")) {
           return {
             ok: true,
             json: async () => ({
-              data: [
-                {
-                  slug: "kick_streamer",
-                  session_title: "Playing",
-                  viewers: 1000,
-                  language: "Portuguese",
-                  categories: [{ name: "Valorant" }],
-                },
-              ],
+              data: {
+                livestreams: [
+                  {
+                    title: "Playing",
+                    viewer_count: 1000,
+                    language: "pt",
+                    channel: { slug: "kick_streamer", username: "KickStreamer" },
+                    category: { id: 99, name: "Valorant", slug: "valorant" },
+                  },
+                ],
+                pagination: { next_cursor: null },
+              },
             }),
           } as Response;
         }
@@ -2037,6 +2061,85 @@ describe("useLiveStatus composable unit tests (Critical Paths)", () => {
       // Assert
       expect(checkedChannels).toContain("CazeTV");
       expect(checkedChannels).not.toContain("dQw4w9WgXcQ");
+    });
+
+    it("should queue a follow-up check when checkAll is called while a previous check is in-flight (EC-2)", async () => {
+      // Arrange
+      mockFavorites.value = [{ channel: "first_chan", platform: "kick" }];
+      let resolveFirst!: (value: Response) => void;
+      let calls = 0;
+
+      const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((url) => {
+        calls++;
+        const urlStr = url.toString();
+        if (urlStr.includes("first_chan") && calls === 1) {
+          return new Promise<Response>((resolve) => {
+            resolveFirst = resolve;
+          });
+        }
+        if (urlStr.includes("first_chan")) {
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            json: async () => ({ id: 1, livestream: null }),
+          } as Response);
+        }
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            id: 2,
+            livestream: { channel_id: 2, viewer_count: 500, session_title: "Live" },
+          }),
+        } as Response);
+      });
+
+      // Act
+      const firstRun = sut.checkAll();
+      mockFavorites.value = [
+        { channel: "first_chan", platform: "kick" },
+        { channel: "second_chan", platform: "kick" },
+      ];
+      void sut.checkAll(); // queued while firstRun is still pending
+      resolveFirst({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: 1, livestream: null }),
+      } as Response);
+      await firstRun;
+      await vi.waitFor(() => {
+        expect(sut.getStatus("second_chan", "kick")?.isLive).toBe(true);
+      });
+
+      // Assert
+      expect(sut.getStatus("first_chan", "kick")?.isLive).toBe(false);
+      expect(sut.getStatus("second_chan", "kick")?.isLive).toBe(true);
+      fetchSpy.mockRestore();
+    });
+
+    it("should prune removed Twitch/Kick channels from statuses on next checkAll (EC-5)", async () => {
+      // Arrange
+      mockFavorites.value = [
+        { channel: "keep_chan", platform: "kick" },
+        { channel: "drop_chan", platform: "kick" },
+      ];
+      const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: 10, livestream: { channel_id: 10, viewer_count: 100 } }),
+      } as Response);
+
+      // Act
+      await sut.checkAll();
+      expect(sut.getStatus("drop_chan", "kick")?.isLive).toBe(true);
+
+      mockFavorites.value = [{ channel: "keep_chan", platform: "kick" }];
+      await sut.checkAll();
+
+      // Assert
+      expect(sut.getStatus("keep_chan", "kick")?.isLive).toBe(true);
+      expect(sut.getStatus("drop_chan", "kick")).toBeNull();
+      fetchSpy.mockRestore();
     });
   });
 });
