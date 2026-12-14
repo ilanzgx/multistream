@@ -559,7 +559,8 @@
     "loginTitle": "连接您的账户",
     "loginSubtitle": "查看您关注的频道",
     "noChannels": "没有正在直播的频道",
-    "noChannelsSubtitle": "收藏频道或连接您的 Twitch 账户。"
+    "noChannelsSubtitle": "收藏频道或连接您的 Twitch 账户。",
+    "collapse": "收起侧边栏"
   },
   "nativePlayer": {
     "live": "直播中",

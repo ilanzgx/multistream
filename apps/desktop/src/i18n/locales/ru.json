@@ -559,7 +559,8 @@
     "loginTitle": "Подключите аккаунт",
     "loginSubtitle": "Смотрите каналы, на которые вы подписаны",
     "noChannels": "Нет каналов онлайн",
-    "noChannelsSubtitle": "Добавьте каналы в избранное или подключите Twitch."
+    "noChannelsSubtitle": "Добавьте каналы в избранное или подключите Twitch.",
+    "collapse": "Свернуть боковую панель"
   },
   "nativePlayer": {
     "live": "LIVE",

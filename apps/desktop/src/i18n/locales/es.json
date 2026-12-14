@@ -559,7 +559,8 @@
     "loginTitle": "Conecta tu cuenta",
     "loginSubtitle": "Ver los canales que sigues",
     "noChannels": "No hay canales en directo",
-    "noChannelsSubtitle": "Añade canales a favoritos o conecta tu cuenta de Twitch."
+    "noChannelsSubtitle": "Añade canales a favoritos o conecta tu cuenta de Twitch.",
+    "collapse": "Contraer barra lateral"
   },
   "nativePlayer": {
     "live": "EN VIVO",

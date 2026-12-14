@@ -559,7 +559,8 @@
     "loginTitle": "Hesabınızı bağlayın",
     "loginSubtitle": "Takip ettiğiniz kanalları görün",
     "noChannels": "Çevrimiçi kanal yok",
-    "noChannelsSubtitle": "Kanalları favorilere ekleyin veya Twitch hesabınızı bağlayın."
+    "noChannelsSubtitle": "Kanalları favorilere ekleyin veya Twitch hesabınızı bağlayın.",
+    "collapse": "Kenar çubuğunu daralt"
   },
   "nativePlayer": {
     "live": "CANLI",

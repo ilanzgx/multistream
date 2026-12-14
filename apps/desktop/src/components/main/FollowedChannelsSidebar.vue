@@ -20,10 +20,11 @@ import { usePreferences } from "../../composables/usePreferences";
 import { useNetworkStatus } from "../../composables/useNetworkStatus";
 import { useImmersiveMode } from "@/composables/useImmersiveMode";
 import { CDN_CONFIG } from "@/config/cdn";
+import { isWatching, channelSubtitle } from "@/lib/followedChannelRow";
 
 const { channels, isLoading, isInitialLoading, platformFilter, refresh } = useFollowedChannels();
 const { isOnline } = useNetworkStatus();
-const { addStream } = useStreams();
+const { addStream, streams } = useStreams();
 const { t, locale } = useI18n();
 const { authenticated: isTwitchAuth, isReady: isTwitchAuthReady } = useTwitchAuth();
 const { followedSidebarOpen: isOpen, toggleFollowedSidebar } = usePreferences();
@@ -95,32 +96,33 @@ const handleAvatarError = (event: Event, displayName: string) => {
 
 <template>
   <div
+    class="followed-sidebar overflow-hidden"
+    :data-open="isOpen"
     :inert="immersiveModeEnabled && !isLeftPanelRevealed"
     :class="[
       immersiveModeEnabled
         ? [
-            'fixed inset-y-0 left-0 z-50 flex flex-col bg-[#14161a] border-r border-[#2a2d33] shadow-2xl shadow-black/80 transition-transform duration-250 ease-out',
-            isOpen ? 'w-56' : 'w-14',
+            'fixed inset-y-0 left-0 z-50 flex flex-col bg-[#14161a] border-r border-[#2a2d33] shadow-2xl shadow-black/80',
+            isOpen ? 'w-56' : 'w-[60px]',
             isLeftPanelRevealed ? 'translate-x-0' : '-translate-x-full pointer-events-none',
           ]
         : [
-            'shrink-0 ease-in-out border-r border-[#2a2d33] bg-[#14161a] h-full flex flex-col z-20 relative transition-all duration-300',
-            isOpen ? 'w-56' : 'w-14',
+            'shrink-0 border-r border-[#2a2d33] bg-[#14161a] h-full flex flex-col z-20 relative',
+            isOpen ? 'w-56' : 'w-[60px]',
           ],
     ]"
     @mouseenter="onPanelMouseEnter"
     @mouseleave="onPanelMouseLeave"
   >
     <div
-      class="h-12 flex items-center px-2 border-b border-[#1f2227] shrink-0"
-      :class="isOpen ? 'justify-between' : 'justify-center'"
+      class="relative h-12 flex items-center justify-end px-2 border-b border-[#1f2227] shrink-0"
     >
-      <div v-if="isOpen" class="flex items-center gap-2 min-w-0">
+      <div class="sidebar-detail absolute left-2 max-w-44 flex items-center gap-2" :inert="!isOpen">
         <Radio class="w-3.5 h-3.5 text-gray-400 shrink-0" />
         <span class="text-[10px] font-semibold tracking-widest uppercase text-gray-400 truncate">{{
           t("sidebar.followedChannels")
         }}</span>
-        <TooltipProvider v-if="!isOnline" :delay-duration="0">
+        <TooltipProvider v-if="isOpen && !isOnline" :delay-duration="0">
           <Tooltip>
             <TooltipTrigger as-child>
               <span
@@ -161,7 +163,9 @@ const handleAvatarError = (event: Event, displayName: string) => {
       </TooltipProvider>
 
       <button
-        class="p-1.5 rounded-md text-gray-400 hover:text-white hover:bg-[#1f2227] transition-colors"
+        class="sidebar-toggle p-1.5 rounded-md text-gray-400 hover:text-white hover:bg-[#1f2227] transition-colors"
+        :aria-label="t(isOpen ? 'sidebar.collapse' : 'sidebar.openSidebar')"
+        :aria-expanded="isOpen"
         @click="toggleSidebar"
       >
         <ChevronLeft v-if="isOpen" class="w-4 h-4" />
@@ -169,79 +173,87 @@ const handleAvatarError = (event: Event, displayName: string) => {
       </button>
     </div>
 
-    <div
-      v-if="isOpen"
-      class="px-2 py-1.5 border-b border-[#1f2227] flex items-center justify-between"
-    >
-      <div class="flex items-center gap-1">
+    <div class="sidebar-filters shrink-0 overflow-hidden" :inert="!isOpen">
+      <div
+        class="w-[calc(14rem-1px)] px-2 py-1.5 border-b border-[#1f2227] flex items-center justify-between"
+      >
+        <div class="flex items-center gap-1">
+          <button
+            class="px-1.5 py-1 rounded text-[10px] font-bold tracking-wider uppercase transition-colors"
+            :aria-pressed="platformFilter === 'all'"
+            :class="
+              platformFilter === 'all'
+                ? 'text-white bg-[#1f2227]'
+                : 'text-gray-500 hover:text-gray-300'
+            "
+            :title="t('sidebar.all')"
+            @click="platformFilter = 'all'"
+          >
+            {{ t("sidebar.all") }}
+          </button>
+          <button
+            class="p-1 rounded transition-colors"
+            :aria-pressed="platformFilter === 'twitch'"
+            :class="
+              platformFilter === 'twitch'
+                ? 'text-[#9146FF] bg-[#9146ff]/10'
+                : 'text-gray-500 hover:text-gray-300'
+            "
+            title="Twitch"
+            @click="platformFilter = 'twitch'"
+          >
+            <TwitchIcon class="w-3.5 h-3.5" />
+          </button>
+          <button
+            class="p-1 rounded transition-colors"
+            :aria-pressed="platformFilter === 'kick'"
+            :class="
+              platformFilter === 'kick'
+                ? 'text-[#53FC18] bg-[#53fc18]/10'
+                : 'text-gray-500 hover:text-gray-300'
+            "
+            title="Kick"
+            @click="platformFilter = 'kick'"
+          >
+            <KickIcon class="w-3.5 h-3.5" />
+          </button>
+          <button
+            class="p-1 rounded transition-colors"
+            :aria-pressed="platformFilter === 'youtube'"
+            :class="
+              platformFilter === 'youtube'
+                ? 'text-[#FF0000] bg-[#FF0000]/10'
+                : 'text-gray-500 hover:text-gray-300'
+            "
+            title="YouTube"
+            @click="platformFilter = 'youtube'"
+          >
+            <YoutubeIcon class="w-3.5 h-3.5" />
+          </button>
+        </div>
         <button
-          class="px-1.5 py-1 rounded text-[10px] font-bold tracking-wider uppercase transition-colors"
-          :class="
-            platformFilter === 'all'
-              ? 'text-white bg-[#1f2227]'
-              : 'text-gray-500 hover:text-gray-300'
-          "
-          :title="t('sidebar.all')"
-          @click="platformFilter = 'all'"
+          class="text-gray-500 hover:text-gray-300 transition-colors p-1 -mr-1 rounded-md"
+          :class="{ 'pointer-events-none opacity-40': isLoading || !isOnline }"
+          :aria-label="t('empty.refresh')"
+          data-testid="refresh-followed-channels"
+          :disabled="isLoading || !isOnline"
+          :title="!isOnline ? t('network.offlineTooltip') : t('empty.refresh')"
+          @click="refresh"
         >
-          {{ t("sidebar.all") }}
-        </button>
-        <button
-          class="p-1 rounded transition-colors"
-          :class="
-            platformFilter === 'twitch'
-              ? 'text-[#9146FF] bg-[#9146ff]/10'
-              : 'text-gray-500 hover:text-gray-300'
-          "
-          title="Twitch"
-          @click="platformFilter = 'twitch'"
-        >
-          <TwitchIcon class="w-3.5 h-3.5" />
-        </button>
-        <button
-          class="p-1 rounded transition-colors"
-          :class="
-            platformFilter === 'kick'
-              ? 'text-[#53FC18] bg-[#53fc18]/10'
-              : 'text-gray-500 hover:text-gray-300'
-          "
-          title="Kick"
-          @click="platformFilter = 'kick'"
-        >
-          <KickIcon class="w-3.5 h-3.5" />
-        </button>
-        <button
-          class="p-1 rounded transition-colors"
-          :class="
-            platformFilter === 'youtube'
-              ? 'text-[#FF0000] bg-[#FF0000]/10'
-              : 'text-gray-500 hover:text-gray-300'
-          "
-          title="YouTube"
-          @click="platformFilter = 'youtube'"
-        >
-          <YoutubeIcon class="w-3.5 h-3.5" />
+          <RefreshCw class="w-3.5 h-3.5" :class="{ 'animate-spin text-gray-400': isLoading }" />
         </button>
       </div>
-      <button
-        class="text-gray-500 hover:text-gray-300 transition-colors p-1 -mr-1 rounded-md"
-        :class="{ 'pointer-events-none opacity-40': isLoading || !isOnline }"
-        data-testid="refresh-followed-channels"
-        :disabled="isLoading || !isOnline"
-        :title="!isOnline ? t('network.offlineTooltip') : undefined"
-        @click="refresh"
-      >
-        <RefreshCw class="w-3.5 h-3.5" :class="{ 'animate-spin text-gray-400': isLoading }" />
-      </button>
     </div>
 
     <TooltipProvider :delay-duration="0" :disable-hoverable-content="true">
-      <div class="flex-1 overflow-y-auto py-1 flex flex-col gap-0.5 px-1.5 custom-scrollbar">
+      <div
+        class="flex-1 overflow-y-auto overflow-x-hidden py-1 flex flex-col gap-0.5 custom-scrollbar px-1.5"
+      >
         <template v-if="isInitialLoading">
           <div class="px-2 py-2">
             <div v-for="i in 15" :key="i" class="flex items-center gap-2 mb-3">
               <div class="relative shrink-0">
-                <Skeleton class="w-7 h-7 rounded-full border border-[#2a2d33] bg-[#1f2227]" />
+                <Skeleton class="size-7 rounded-full border border-[#2a2d33] bg-[#1f2227]" />
                 <div
                   class="absolute -bottom-1 -right-1 w-4 h-4 rounded-full border border-[#14161a] flex items-center justify-center bg-[#0f1115]"
                 >
@@ -265,8 +277,12 @@ const handleAvatarError = (event: Event, displayName: string) => {
         <template v-else-if="liveChannels.length > 0">
           <Tooltip v-for="channel in liveChannels" :key="channel.platform + '-' + channel.id">
             <TooltipTrigger as-child>
-              <div
-                class="flex items-center gap-2 p-1 rounded-md cursor-pointer group transition-colors"
+              <button
+                type="button"
+                class="group/channel flex w-full h-11 shrink-0 items-center gap-2.5 px-1 py-1 rounded-lg overflow-clip text-left transition-colors"
+                :class="{ 'hover:bg-white/5 active:bg-white/10': isOpen }"
+                :aria-label="isOpen ? undefined : channel.displayName"
+                :aria-current="isWatching(channel, streams)"
                 :data-testid="`followed-${channel.platform}-${channel.id}`"
                 @click.stop="onAddClick(channel)"
               >
@@ -274,8 +290,9 @@ const handleAvatarError = (event: Event, displayName: string) => {
                   <div class="avatar-border rounded-full" :class="{ followed: channel.isFollowed }">
                     <img
                       loading="lazy"
+                      alt=""
                       :src="channel.avatarUrl || CDN_CONFIG.avatarFallback(channel.displayName)"
-                      class="w-7 h-7 rounded-full block object-cover"
+                      class="size-7 rounded-full block object-cover"
                       @error="handleAvatarError($event, channel.displayName)"
                     />
                   </div>
@@ -297,25 +314,29 @@ const handleAvatarError = (event: Event, displayName: string) => {
                   </div>
                 </div>
 
-                <div v-if="isOpen" class="flex-1 min-w-0 flex flex-col justify-center">
+                <div class="sidebar-detail flex-1 min-w-[9.5rem] flex flex-col justify-center">
                   <div class="flex items-center justify-between gap-2">
                     <span class="text-sm font-medium text-gray-200 truncate">{{
                       channel.displayName
                     }}</span>
-                    <div class="flex items-center gap-1 text-rose-400 shrink-0">
+                    <div
+                      class="flex items-center gap-1 text-[#E58A96] group-hover/channel:text-rose-400 transition-colors duration-150 shrink-0"
+                    >
                       <div class="w-1.5 h-1.5 rounded-full bg-rose-500"></div>
-                      <span class="text-xs font-semibold">{{
-                        formatViewers(channel.viewerCount || 0)
-                      }}</span>
+                      <span
+                        v-if="channel.viewerCount != null"
+                        class="text-[11px] font-medium tabular-nums"
+                        >{{ formatViewers(channel.viewerCount) }}</span
+                      >
                     </div>
                   </div>
                   <span
                     v-if="channel.game || channel.title"
                     class="text-xs text-gray-400 truncate"
-                    >{{ channel.game || channel.title }}</span
+                    >{{ channelSubtitle(channel) }}</span
                   >
                 </div>
-              </div>
+              </button>
             </TooltipTrigger>
 
             <TooltipContent
@@ -326,11 +347,12 @@ const handleAvatarError = (event: Event, displayName: string) => {
             >
               <img
                 v-if="channel.thumbnailUrl"
+                alt=""
                 loading="lazy"
                 :src="getThumbnailUrl(channel.thumbnailUrl, channel.platform)"
                 referrerpolicy="no-referrer"
                 class="w-full aspect-video object-cover"
-                @error="(e: any) => ((e.target as HTMLImageElement).style.display = 'none')"
+                @error="(e) => ((e.target as HTMLImageElement).style.display = 'none')"
               />
               <div v-else class="w-full aspect-video bg-[#14161a] border-b border-[#2a2d33]"></div>
               <div class="p-2">
@@ -383,6 +405,46 @@ const handleAvatarError = (event: Event, displayName: string) => {
 </template>
 
 <style scoped>
+.followed-sidebar {
+  --slide: 240ms cubic-bezier(0.4, 0, 0.2, 1);
+  transition:
+    width var(--slide),
+    transform 250ms ease-out;
+}
+.sidebar-toggle {
+  transition:
+    transform var(--slide),
+    background-color 150ms,
+    color 150ms;
+}
+.sidebar-filters {
+  height: 2.25rem;
+  transition:
+    height var(--slide),
+    opacity 100ms 120ms;
+}
+.sidebar-detail {
+  transition: opacity 100ms 120ms;
+}
+[data-open="false"] .sidebar-toggle {
+  transform: translateX(-0.5rem);
+}
+[data-open="false"] .sidebar-filters {
+  height: 0;
+}
+[data-open="false"] :is(.sidebar-detail, .sidebar-filters) {
+  opacity: 0;
+  transition-delay: 0s;
+  pointer-events: none;
+}
+
+button {
+  cursor: pointer;
+}
+button:focus-visible {
+  outline: 1px solid #9ca3af;
+  outline-offset: -1px;
+}
 .custom-scrollbar::-webkit-scrollbar {
   width: 4px;
 }

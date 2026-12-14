@@ -559,7 +559,8 @@
     "loginTitle": "Konto verbinden",
     "loginSubtitle": "Sehen Sie die Kanäle, denen Sie folgen",
     "noChannels": "Keine Kanäle online",
-    "noChannelsSubtitle": "Favorisiere Kanäle oder verbinde dein Twitch-Konto."
+    "noChannelsSubtitle": "Favorisiere Kanäle oder verbinde dein Twitch-Konto.",
+    "collapse": "Seitenleiste einklappen"
   },
   "nativePlayer": {
     "live": "LIVE",

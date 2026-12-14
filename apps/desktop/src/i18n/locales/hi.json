@@ -559,7 +559,8 @@
     "loginTitle": "अपना खाता कनेक्ट करें",
     "loginSubtitle": "उन चैनलों को देखें जिनका आप अनुसरण करते हैं",
     "noChannels": "कोई चैनल ऑनलाइन नहीं है",
-    "noChannelsSubtitle": "चैनलों को पसंदीदा बनाएं या अपना Twitch खाता कनेक्ट करें।"
+    "noChannelsSubtitle": "चैनलों को पसंदीदा बनाएं या अपना Twitch खाता कनेक्ट करें।",
+    "collapse": "साइडबार समेटें"
   },
   "nativePlayer": {
     "live": "लाइव",

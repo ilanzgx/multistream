@@ -559,7 +559,8 @@
     "loginTitle": "Conecte sua conta",
     "loginSubtitle": "Veja os canais que você segue",
     "noChannels": "Nenhum canal online",
-    "noChannelsSubtitle": "Favorite canais ou conecte sua conta da Twitch."
+    "noChannelsSubtitle": "Favorite canais ou conecte sua conta da Twitch.",
+    "collapse": "Recolher barra lateral"
   },
   "nativePlayer": {
     "live": "AO VIVO",
