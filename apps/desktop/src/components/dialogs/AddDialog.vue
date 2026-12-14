@@ -113,7 +113,6 @@ const availableCategories = computed(() => {
     freq.set(stream.category, (freq.get(stream.category) ?? 0) + 1);
   }
   const dynamic = [...freq.entries()].toSorted((a, b) => b[1] - a[1]).map(([category]) => category);
-  const dynamicKeys = new Set(dynamic.map((cat) => cat.toLowerCase()));
   const seen = new Set<string>();
   const ordered: string[] = [];
 
@@ -124,10 +123,17 @@ const availableCategories = computed(() => {
     ordered.push(pinned);
   }
 
+  const visibleDynamicKeys = new Set(
+    dynamic
+      .filter((cat) => !seen.has(cat.toLowerCase()))
+      .slice(0, Math.max(0, 12 - ordered.length))
+      .map((cat) => cat.toLowerCase())
+  );
+
   if (
     selectedCategory.value &&
     !seen.has(selectedCategory.value.toLowerCase()) &&
-    !dynamicKeys.has(selectedCategory.value.toLowerCase())
+    !visibleDynamicKeys.has(selectedCategory.value.toLowerCase())
   ) {
     seen.add(selectedCategory.value.toLowerCase());
     ordered.push(selectedCategory.value);

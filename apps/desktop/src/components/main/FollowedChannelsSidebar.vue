@@ -103,12 +103,12 @@ const handleAvatarError = (event: Event, displayName: string) => {
       immersiveModeEnabled
         ? [
             'fixed inset-y-0 left-0 z-50 flex flex-col bg-[#14161a] border-r border-[#2a2d33] shadow-2xl shadow-black/80',
-            isOpen ? 'w-56' : 'w-[60px]',
+            isOpen ? 'w-56' : 'w-[58px]',
             isLeftPanelRevealed ? 'translate-x-0' : '-translate-x-full pointer-events-none',
           ]
         : [
             'shrink-0 border-r border-[#2a2d33] bg-[#14161a] h-full flex flex-col z-20 relative',
-            isOpen ? 'w-56' : 'w-[60px]',
+            isOpen ? 'w-56' : 'w-[58px]',
           ],
     ]"
     @mouseenter="onPanelMouseEnter"
@@ -427,7 +427,13 @@ const handleAvatarError = (event: Event, displayName: string) => {
   transition: opacity 100ms 120ms;
 }
 [data-open="false"] .sidebar-toggle {
-  transform: translateX(-0.5rem);
+  transform: translateX(-7px);
+}
+.custom-scrollbar {
+  transition: padding-left var(--slide);
+}
+[data-open="false"] .custom-scrollbar {
+  padding-left: 0.25rem;
 }
 [data-open="false"] .sidebar-filters {
   height: 0;
