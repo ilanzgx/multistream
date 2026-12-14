@@ -30,7 +30,15 @@
     "resolvingLive": "Проверка статуса прямой трансляции YouTube...",
     "channelOffline": "Не в эфире",
     "statusUnknown": "Статус неизвестен",
-    "checkingLive": "Проверка…"
+    "checkingLive": "Проверка…",
+    "searchCategoryPlaceholder": "Поиск категорий...",
+    "searchCategoryEmpty": "Категории не найдены",
+    "searchCategoryHint": "Введите название игры или категории",
+    "pinCategory": "Закрепить категорию",
+    "unpinCategory": "Открепить категорию",
+    "scopeGlobal": "Глобально",
+    "scopeToggleTooltip": "Переключить между вашим языком и глобальными стримами",
+    "noMatchingStreams": "Нет стримов, соответствующих этому фильтру."
   },
   "settings": {
     "tooltip": "Настройки",

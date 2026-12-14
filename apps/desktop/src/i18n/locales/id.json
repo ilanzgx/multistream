@@ -30,7 +30,15 @@
     "resolvingLive": "Memeriksa status siaran langsung YouTube...",
     "channelOffline": "Offline",
     "statusUnknown": "Status belum diketahui",
-    "checkingLive": "Memeriksa…"
+    "checkingLive": "Memeriksa…",
+    "searchCategoryPlaceholder": "Cari kategori...",
+    "searchCategoryEmpty": "Kategori tidak ditemukan",
+    "searchCategoryHint": "Ketik nama game atau kategori",
+    "pinCategory": "Sematkan kategori",
+    "unpinCategory": "Lepas sematan kategori",
+    "scopeGlobal": "Global",
+    "scopeToggleTooltip": "Beralih antara bahasa Anda dan siaran global",
+    "noMatchingStreams": "Tidak ada siaran langsung yang cocok dengan filter ini."
   },
   "settings": {
     "tooltip": "Pengaturan",

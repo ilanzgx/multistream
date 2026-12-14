@@ -30,7 +30,15 @@
     "resolvingLive": "YouTube canlı yayın durumu kontrol ediliyor...",
     "channelOffline": "Çevrimdışı",
     "statusUnknown": "Durum bilinmiyor",
-    "checkingLive": "Kontrol ediliyor…"
+    "checkingLive": "Kontrol ediliyor…",
+    "searchCategoryPlaceholder": "Kategori ara...",
+    "searchCategoryEmpty": "Kategori bulunamadı",
+    "searchCategoryHint": "Bir oyun veya kategori adı yazın",
+    "pinCategory": "Kategoriyi sabitle",
+    "unpinCategory": "Sabitlemeyi kaldır",
+    "scopeGlobal": "Global",
+    "scopeToggleTooltip": "Diliniz ile global yayınlar arasında geçiş yapın",
+    "noMatchingStreams": "Bu filtreyle eşleşen canlı yayın yok."
   },
   "settings": {
     "tooltip": "Ayarlar",

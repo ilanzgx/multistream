@@ -30,7 +30,15 @@
     "resolvingLive": "Vérification du direct YouTube...",
     "channelOffline": "Hors ligne",
     "statusUnknown": "Statut inconnu",
-    "checkingLive": "Vérification…"
+    "checkingLive": "Vérification…",
+    "searchCategoryPlaceholder": "Rechercher des catégories...",
+    "searchCategoryEmpty": "Aucune catégorie trouvée",
+    "searchCategoryHint": "Saisissez un jeu ou une catégorie",
+    "pinCategory": "Épingler la catégorie",
+    "unpinCategory": "Désépingler la catégorie",
+    "scopeGlobal": "Global",
+    "scopeToggleTooltip": "Basculer entre votre langue et les streams mondiaux",
+    "noMatchingStreams": "Aucun stream en direct ne correspond à ce filtre."
   },
   "settings": {
     "tooltip": "Paramètres",
