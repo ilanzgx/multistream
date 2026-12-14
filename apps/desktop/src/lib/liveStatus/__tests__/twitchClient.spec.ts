@@ -80,8 +80,8 @@ describe("twitchClient unit tests", () => {
     // Arrange
     let searchCount = 0;
     fetchSpy.mockImplementation(async (_url: string | Request | URL, init?: RequestInit) => {
-      const body = typeof init?.body === "string" ? init.body : "";
-      if (body.includes("searchCategories")) {
+      const query = typeof init?.body === "string" ? (JSON.parse(init.body).query as string) : "";
+      if (query.includes("searchCategories")) {
         searchCount++;
         return {
           ok: true,
@@ -90,7 +90,7 @@ describe("twitchClient unit tests", () => {
           }),
         } as Response;
       }
-      if (body.includes("languages: [PT]")) {
+      if (query.includes('languages: ["pt"]')) {
         return {
           ok: true,
           json: async () => ({
@@ -98,7 +98,7 @@ describe("twitchClient unit tests", () => {
           }),
         } as Response;
       }
-      if (body.includes("languages: [EN]")) {
+      if (query.includes('languages: ["en"]')) {
         return {
           ok: true,
           json: async () => ({
