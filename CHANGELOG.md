@@ -4,6 +4,28 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+## [0.21.1] - 2026-12-15
+
+### Bug Fixes
+
+- **desktop**: Harden discovery state, pagination and accessibility ([8e9a6ca](https://github.com/ilanzgx/multistream/commit/8e9a6cadf2eb62279c9778508ec72c2a0dce0d85))
+- **desktop**: Smooth followed channels sidebar transitions and improve readability ([c289c65](https://github.com/ilanzgx/multistream/commit/c289c65b0555ab7be2343795fc77075783ee6839))
+- **desktop**: Keep selected category visible in add dialog and refine sidebar ([ddabee8](https://github.com/ilanzgx/multistream/commit/ddabee8709e2f2e6f4ba6f5e2bf182a1df964e81))
+
+
+### Features
+
+- **live-status**: Normalize cross-platform categories and add cursor pagination ([9b8878d](https://github.com/ilanzgx/multistream/commit/9b8878d0a90ae0ff56a10534aaa439fcf87294de))
+- **suggestions**: Add platform filter, category search, pinned chips and auto-load ([5f3d19a](https://github.com/ilanzgx/multistream/commit/5f3d19a442414968e006747392893a74e6d5bfe8))
+- **dialogs**: Mirror compact discovery controls in AddDialog and polish layout ([05f6946](https://github.com/ilanzgx/multistream/commit/05f6946c2f9cb9e1e6e2b47bcb3d69f904e088b2))
+- **i18n**: Add discovery filter and category search translations across 10 locales ([d254b08](https://github.com/ilanzgx/multistream/commit/d254b0832491c13120f949d6bc491b70ecd2bf63))
+
+
+### Refactoring
+
+- **live-status**: Extract modular twitch, kick and notification clients ([e2ff990](https://github.com/ilanzgx/multistream/commit/e2ff990356cfe0aad2585fd12a3424e0f25f42a8))
+- **live-status**: Simplify useLiveStatus and prioritize user locale in suggestions ([2340e07](https://github.com/ilanzgx/multistream/commit/2340e0752c197050ea458bddb87f1000c70b3e9d))
+
 ## [0.21.0] - 2026-12-13
 
 ### Bug Fixes
