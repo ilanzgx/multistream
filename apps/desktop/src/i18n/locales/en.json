@@ -248,6 +248,10 @@
       "revertButton": "Revert & Restart",
       "confirmedToast": "Hardware acceleration confirmed and saved",
       "autoRevertedToast": "Hardware acceleration was automatically disabled to keep Multistream stable."
+    },
+    "kickNativePlayer": {
+      "title": "Built-in Player for Kick (Experimental)",
+      "description": "Use the built-in stream engine instead of embedded players. May improve performance and compatibility."
     }
   },
   "share": {
@@ -394,6 +398,18 @@
       "subscribedWaitHint": "Subscribed! Some channels require waiting a few minutes (e.g. 10 min) after subscribing before unlocking chat.",
       "authStorageWarning": "Signed out of YouTube, but the saved session could not be removed from this device.",
       "restrictedHint": "This live chat currently limits who can send messages."
+    },
+    "kick": {
+      "roomModes": {
+        "slowMode": "Slow {seconds}s",
+        "subscribersOnly": "Sub-only",
+        "followersOnly": "Followers-only",
+        "emotesOnly": "Emote-only",
+        "followersOnlyTitle": "Followers-only mode",
+        "followersOnlyHint": "Follow this channel on Kick to send messages in chat.",
+        "subscribersOnlyTitle": "Subscribers-only mode",
+        "subscribersOnlyHint": "Subscribe to this channel on Kick to send messages in chat."
+      }
     }
   },
   "confirm": {

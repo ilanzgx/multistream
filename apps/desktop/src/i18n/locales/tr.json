@@ -248,6 +248,10 @@
       "revertButton": "Geri Al ve Yeniden Başlat",
       "confirmedToast": "Donanım hızlandırma onaylandı ve kaydedildi",
       "autoRevertedToast": "Multistream'in kararlı kalması için donanım hızlandırma otomatik olarak devre dışı bırakıldı."
+    },
+    "kickNativePlayer": {
+      "title": "Kick İçin Dahili Oynatıcı (Deneysel)",
+      "description": "Gömülü oynatıcılar yerine yerleşik yayın motorunu kullanın. Performansı ve uyumluluğu artırabilir."
     }
   },
   "share": {
@@ -394,6 +398,18 @@
       "subscribedWaitHint": "Abone olundu! Bazı kanallar sohbeti açmak için abone olduktan sonra birkaç dakika (ör. 10 dk) beklemenizi ister.",
       "authStorageWarning": "YouTube oturumunuz kapatıldı ancak kayıtlı oturum bu cihazdan kaldırılamadı.",
       "restrictedHint": "Bu canlı sohbette şu anda yalnızca belirli kişiler mesaj gönderebilir."
+    },
+    "kick": {
+      "roomModes": {
+        "slowMode": "Yavaş {seconds}sn",
+        "subscribersOnly": "Yalnızca aboneler",
+        "followersOnly": "Yalnızca takipçiler",
+        "emotesOnly": "Yalnızca ifadeler",
+        "followersOnlyTitle": "Yalnızca takipçiler modu",
+        "followersOnlyHint": "Sohbette mesaj göndermek için Kick'te bu kanalı takip edin.",
+        "subscribersOnlyTitle": "Yalnızca aboneler modu",
+        "subscribersOnlyHint": "Sohbette mesaj göndermek için Kick'te bu kanala abone olun."
+      }
     }
   },
   "confirm": {

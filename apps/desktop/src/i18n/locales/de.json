@@ -248,6 +248,10 @@
       "revertButton": "Zurücksetzen & neu starten",
       "confirmedToast": "Hardwarebeschleunigung bestätigt und gespeichert",
       "autoRevertedToast": "Die Hardwarebeschleunigung wurde automatisch deaktiviert, um Multistream stabil zu halten."
+    },
+    "kickNativePlayer": {
+      "title": "Integrierter Player für Kick (Experimentell)",
+      "description": "Die integrierte Stream-Engine anstelle eingebetteter Player verwenden. Kann Leistung und Kompatibilität verbessern."
     }
   },
   "share": {
@@ -394,6 +398,18 @@
       "subscribedWaitHint": "Abonniert! Manche Kanäle erfordern nach dem Abonnieren einige Minuten Wartezeit (z. B. 10 Min.), bis der Chat freigeschaltet wird.",
       "authStorageWarning": "Du wurdest von YouTube abgemeldet, aber die gespeicherte Sitzung konnte auf diesem Gerät nicht gelöscht werden.",
       "restrictedHint": "In diesem Livechat können derzeit nur bestimmte Personen Nachrichten senden."
+    },
+    "kick": {
+      "roomModes": {
+        "slowMode": "Langsam {seconds}s",
+        "subscribersOnly": "Nur Abonnenten",
+        "followersOnly": "Nur Follower",
+        "emotesOnly": "Nur Emotes",
+        "followersOnlyTitle": "Nur-Follower-Modus",
+        "followersOnlyHint": "Folge diesem Kanal auf Kick, um Nachrichten im Chat zu senden.",
+        "subscribersOnlyTitle": "Nur-Abonnenten-Modus",
+        "subscribersOnlyHint": "Abonniere diesen Kanal auf Kick, um Nachrichten im Chat zu senden."
+      }
     }
   },
   "confirm": {

@@ -248,6 +248,10 @@
       "revertButton": "Annuler et redémarrer",
       "confirmedToast": "Accélération matérielle confirmée et enregistrée",
       "autoRevertedToast": "L'accélération matérielle a été désactivée automatiquement pour préserver la stabilité de Multistream."
+    },
+    "kickNativePlayer": {
+      "title": "Lecteur intégré pour Kick (Expérimental)",
+      "description": "Utilisez le moteur de flux intégré au lieu des lecteurs intégrés. Peut améliorer les performances et la compatibilité."
     }
   },
   "share": {
@@ -394,6 +398,18 @@
       "subscribedWaitHint": "Abonné ! Certaines chaînes demandent d'attendre quelques minutes (ex. 10 min) après l'abonnement pour débloquer le chat.",
       "authStorageWarning": "Vous êtes déconnecté de YouTube, mais la session enregistrée n’a pas pu être supprimée de cet appareil.",
       "restrictedHint": "Ce chat en direct limite actuellement les personnes autorisées à envoyer des messages."
+    },
+    "kick": {
+      "roomModes": {
+        "slowMode": "Lent {seconds}s",
+        "subscribersOnly": "Abonnés uniquement",
+        "followersOnly": "Followers uniquement",
+        "emotesOnly": "Emotes uniquement",
+        "followersOnlyTitle": "Mode followers uniquement",
+        "followersOnlyHint": "Suivez cette chaîne sur Kick pour envoyer des messages dans le chat.",
+        "subscribersOnlyTitle": "Mode abonnés uniquement",
+        "subscribersOnlyHint": "Abonnez-vous à cette chaîne sur Kick pour envoyer des messages dans le chat."
+      }
     }
   },
   "confirm": {
