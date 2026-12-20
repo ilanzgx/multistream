@@ -101,6 +101,12 @@ watch(effectiveMuted, (muted) => {
     videoRef.value.muted = muted;
   }
 });
+
+watch(storedVolume, (v) => {
+  if (videoRef.value) {
+    videoRef.value.volume = Math.max(0, Math.min(100, v)) / 100;
+  }
+});
 const isFullscreen = ref(false);
 const showControls = ref(true);
 const qualityMenuOpen = ref(false);
@@ -218,6 +224,7 @@ function adjustVolume(delta: number) {
 
 function onWheelVolume(e: WheelEvent) {
   if (qualityMenuOpen.value || isLoading.value || hasError.value || isOffline.value) return;
+  e.preventDefault();
   adjustVolume(e.deltaY < 0 ? 5 : -5);
 }
 
@@ -225,7 +232,10 @@ function onKeydown(e: KeyboardEvent) {
   const target = e.target as HTMLElement | null;
   if (
     target &&
-    (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)
+    (target.tagName === "INPUT" ||
+      target.tagName === "TEXTAREA" ||
+      target.isContentEditable ||
+      target.closest('button, [role="slider"]'))
   ) {
     return;
   }
@@ -765,7 +775,7 @@ onBeforeUnmount(() => {
     class="relative w-full h-full bg-black group select-none focus:outline-none"
     @mousemove="onMouseMove"
     @mouseleave="onMouseLeave"
-    @wheel.prevent="onWheelVolume"
+    @wheel="onWheelVolume"
     @keydown="onKeydown"
     @click.self="togglePlay"
   >

@@ -100,6 +100,10 @@ export function flushPendingKickMessages() {
         existing.splice(pendingIdx, 1);
       }
 
+      if (existing.some((m) => m.id === msg.id)) {
+        continue;
+      }
+
       existing.unshift(msg);
     }
 
@@ -298,6 +302,10 @@ async function hydrateKickChannelExtras(
                 [slug]: pinned,
               };
             }
+          } else if (slug in pinnedMessagesMap.value) {
+            const next = { ...pinnedMessagesMap.value };
+            delete next[slug];
+            pinnedMessagesMap.value = next;
           }
         })
         .catch(() => {

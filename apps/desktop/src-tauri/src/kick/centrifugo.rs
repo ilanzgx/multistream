@@ -129,7 +129,7 @@ pub async fn connect_centrifugo(
                                 .get("ttl")
                                 .and_then(|v| v.as_u64())
                                 .unwrap_or(DEFAULT_TTL_SECS)
-                                .clamp(180, 86_400);
+                                .clamp(10, 86_400);
                             return Ok((ping, ttl));
                         }
                     }
@@ -156,7 +156,9 @@ pub async fn connect_centrifugo(
         channels.len()
     );
 
+    let mut sub_cmd_ids = std::collections::HashSet::new();
     for (_, chatroom_id) in channels {
+        sub_cmd_ids.insert(next_id);
         write
             .send(Message::Text(build_subscribe_frame(next_id, *chatroom_id)))
             .await
@@ -167,8 +169,12 @@ pub async fn connect_centrifugo(
 
     let silence_limit = Duration::from_secs(ping_secs.saturating_mul(2).saturating_add(20));
     let mut silence_check = tokio::time::interval(Duration::from_secs(15));
-    let mut refresh_interval =
-        tokio::time::interval(Duration::from_secs(ttl_secs.saturating_sub(120).max(60)));
+    let refresh_secs = if ttl_secs > 180 {
+        ttl_secs - 120
+    } else {
+        (ttl_secs / 2).max(5)
+    };
+    let mut refresh_interval = tokio::time::interval(Duration::from_secs(refresh_secs));
     refresh_interval.tick().await; // consume immediate first tick
     let mut last_received = tokio::time::Instant::now();
 
@@ -215,6 +221,21 @@ pub async fn connect_centrifugo(
                             let Ok(val) = serde_json::from_str::<Value>(trimmed) else {
                                 continue;
                             };
+                            if let Some(err) = val.get("error") {
+                                let reply_id = val.get("id").and_then(|v| v.as_u64());
+                                if reply_id.map_or(true, |id| sub_cmd_ids.contains(&id)) {
+                                    return Err(KickError::WebSocket(format!(
+                                        "Centrifugo subscribe error: {err}"
+                                    )));
+                                }
+                                log::warn!("[kick-centrifugo] command error: {err}");
+                                continue;
+                            }
+                            if val.get("push").and_then(|p| p.get("unsubscribe")).is_some() {
+                                return Err(KickError::WebSocket(
+                                    "Centrifugo server unsubscribed channel".to_owned(),
+                                ));
+                            }
                             if let Some(event) = parse_centrifugo_publication(&val, channels) {
                                 dispatch_kick_event(app, event).await;
                             }
