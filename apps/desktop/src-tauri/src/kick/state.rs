@@ -1,7 +1,74 @@
+use std::collections::VecDeque;
+use std::io::Write;
+use std::path::Path;
+
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 
+use super::error::KickError;
+
 pub use crate::models::ReplyInfo;
+
+pub const MAX_MESSAGES: usize = 1_000;
+
+#[derive(Debug, Serialize, Clone)]
+pub struct KickConnectionStateEvent {
+    pub state: &'static str,
+}
+
+#[derive(Debug, Serialize, Clone, PartialEq, Eq)]
+pub struct KickChatMessage {
+    pub id: String,
+    pub channel: String,
+    pub username: String,
+    pub display_name: String,
+    pub message: String,
+    pub timestamp_ms: u64,
+    pub color: Option<String>,
+    pub badges: Vec<String>,
+    pub emotes: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reply: Option<ReplyInfo>,
+}
+
+#[derive(Debug, Serialize, Clone, PartialEq, Eq)]
+pub struct KickMessageDeletedEvent {
+    pub channel: String,
+    pub message_id: String,
+}
+
+#[derive(Debug, Serialize, Clone, PartialEq, Eq)]
+pub struct KickChatClearedEvent {
+    pub channel: String,
+}
+
+#[derive(Debug, Serialize, Clone, PartialEq, Eq)]
+pub struct KickPinnedMessageEvent {
+    pub channel: String,
+    pub message: KickChatMessage,
+}
+
+#[derive(Debug, Serialize, Clone, PartialEq, Eq)]
+pub struct KickUnpinnedMessageEvent {
+    pub channel: String,
+}
+
+pub fn write_atomic(path: &Path, contents: &[u8]) -> Result<(), KickError> {
+    let dir = path
+        .parent()
+        .ok_or_else(|| KickError::Storage("Missing config directory".into()))?;
+    std::fs::create_dir_all(dir).map_err(|e| KickError::Storage(e.to_string()))?;
+    let mut tmp =
+        tempfile::NamedTempFile::new_in(dir).map_err(|e| KickError::Storage(e.to_string()))?;
+    tmp.write_all(contents)
+        .map_err(|e| KickError::Storage(e.to_string()))?;
+    tmp.as_file()
+        .sync_all()
+        .map_err(|e| KickError::Storage(e.to_string()))?;
+    tmp.persist(path)
+        .map_err(|e| KickError::Storage(e.error.to_string()))?;
+    Ok(())
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct KickAuthInfo {
@@ -89,6 +156,8 @@ pub struct KickState {
     pub pusher_heal_lock: Mutex<()>,
     pub pusher_heal_backoff: Mutex<PusherHealBackoff>,
     pub oauth_callback_tx: Mutex<Option<OAuthCallbackSender>>,
+    pub messages: Mutex<VecDeque<KickChatMessage>>,
+    pub connection_state: Mutex<&'static str>,
 }
 
 impl KickState {
@@ -101,6 +170,8 @@ impl KickState {
             pusher_heal_lock: Mutex::new(()),
             pusher_heal_backoff: Mutex::new(PusherHealBackoff::default()),
             oauth_callback_tx: Mutex::new(None),
+            messages: Mutex::new(VecDeque::with_capacity(MAX_MESSAGES)),
+            connection_state: Mutex::new("disconnected"),
         }
     }
 }

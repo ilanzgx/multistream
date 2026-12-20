@@ -232,6 +232,34 @@ pub async fn kick_set_channels(
     Ok(())
 }
 
+#[tauri::command]
+pub async fn kick_get_messages(
+    state: State<'_, KickState>,
+) -> Result<Vec<super::state::KickChatMessage>, KickError> {
+    let buffer = state.messages.lock().await;
+    Ok(buffer.iter().cloned().collect())
+}
+
+#[tauri::command]
+pub async fn kick_get_connection_state(
+    state: State<'_, KickState>,
+) -> Result<super::state::KickConnectionStateEvent, KickError> {
+    let conn_state = *state.connection_state.lock().await;
+    Ok(super::state::KickConnectionStateEvent { state: conn_state })
+}
+
+#[tauri::command]
+pub async fn kick_get_hls_url(channel: String) -> Result<String, KickError> {
+    let http = reqwest::Client::builder()
+        .use_rustls_tls()
+        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+        .timeout(std::time::Duration::from_secs(10))
+        .build()
+        .map_err(KickError::Http)?;
+
+    super::api::fetch_hls_data_uri(&http, &channel).await
+}
+
 pub(crate) fn is_auth_valid(auth: &super::state::KickAuthInfo) -> bool {
     auth.has_chat_write
 }
