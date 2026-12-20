@@ -20,18 +20,28 @@ import {
   Loader2,
   RotateCw,
 } from "@lucide/vue";
-import { TwitchIcon } from "@/components/icons";
+import { KickIcon, TwitchIcon } from "@/components/icons";
 import { useNetworkStatus } from "@/composables/useNetworkStatus";
 
-const props = defineProps<{
-  channel: string;
-  channelid?: string;
-  title?: string;
-  viewerCount?: number;
-  avatarUrl?: string | null;
-  isFocused?: boolean;
-  backgroundMuted?: boolean;
-}>();
+const props = withDefaults(
+  defineProps<{
+    platform?: "twitch" | "kick";
+    channel: string;
+    channelid?: string;
+    title?: string;
+    viewerCount?: number;
+    avatarUrl?: string | null;
+    isFocused?: boolean;
+    backgroundMuted?: boolean;
+  }>(),
+  {
+    platform: "twitch",
+  }
+);
+
+const hlsCommand = computed(() =>
+  props.platform === "kick" ? "kick_get_hls_url" : "twitch_get_hls_url"
+);
 
 const { t } = useI18n();
 const { isOnline } = useNetworkStatus();
@@ -226,7 +236,7 @@ async function loadStream() {
   errorDetails.value = "";
 
   try {
-    const url = await invoke<string>("twitch_get_hls_url", { channel: props.channel });
+    const url = await invoke<string>(hlsCommand.value, { channel: props.channel });
     if (isDisposed || currentLoadId !== loadId) return;
 
     await nextTick();
@@ -377,7 +387,7 @@ async function loadStream() {
     }
   } catch (err) {
     if (isDisposed || currentLoadId !== loadId) return;
-    console.error("[TwitchNativePlayer] Failed to load stream:", err);
+    console.error(`[NativeHlsPlayer:${props.platform}] Failed to load stream:`, err);
 
     if (!isOnline.value) {
       isLoading.value = false;
@@ -444,7 +454,7 @@ function startOfflinePolling() {
   offlinePollingTimer = setInterval(async () => {
     if (isDisposed) return;
     try {
-      const url = await invoke<string>("twitch_get_hls_url", { channel: props.channel });
+      const url = await invoke<string>(hlsCommand.value, { channel: props.channel });
       if (url && !isDisposed) {
         stopOfflinePolling();
         loadStream();
@@ -605,11 +615,13 @@ onBeforeUnmount(() => {
           <VideoOff class="size-8 text-gray-500" />
         </div>
 
-        <!-- Twitch badge -->
+        <!-- Platform badge -->
         <div
-          class="absolute -bottom-1 -right-1 bg-[#9146FF] rounded-full p-1 border-[2.5px] border-[#0f1115] flex items-center justify-center shadow-md"
+          class="absolute -bottom-1 -right-1 rounded-full p-1 border-[2.5px] border-[#0f1115] flex items-center justify-center shadow-md"
+          :class="props.platform === 'kick' ? 'bg-[#53FC18]' : 'bg-[#9146FF]'"
         >
-          <TwitchIcon class="size-3 text-white" />
+          <KickIcon v-if="props.platform === 'kick'" class="size-3 text-[#0f1115]" />
+          <TwitchIcon v-else class="size-3 text-white" />
         </div>
       </div>
       <p class="text-white font-semibold text-lg tracking-wide mb-1">

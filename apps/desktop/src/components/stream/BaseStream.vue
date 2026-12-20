@@ -33,7 +33,8 @@ const { addFavorite, removeFavorite, favorites } = useFavorites();
 const { toggleFocus, isFocused, clearFocus, focusedStreamId } = useFocusedStream();
 const { captureStream, isCapturing } = useScreenshot();
 const { t } = useI18n();
-const { recordingQuality, nativePlayerEnabled, adblockEnabled } = usePreferences();
+const { recordingQuality, nativePlayerEnabled, kickNativePlayerEnabled, adblockEnabled } =
+  usePreferences();
 const { startRecording, stopRecording, isRecording, getState, isDependenciesInstalled } =
   useRecording();
 const { isOnline, onReconnect } = useNetworkStatus();
@@ -207,7 +208,12 @@ const viewerCountDisplay = computed(() => {
 
 const embedDomain = computed(() => {
   if (props.platform === "custom") return "custom_frame";
-  if (props.platform === "twitch" && nativePlayerEnabled.value) return "native";
+  if (
+    (props.platform === "twitch" && nativePlayerEnabled.value) ||
+    (props.platform === "kick" && kickNativePlayerEnabled.value)
+  ) {
+    return "native";
+  }
   try {
     const url = platformConfig.value?.embedUrl;
     if (!url) return "unknown";
@@ -367,6 +373,12 @@ const unsubscribeReconnect = onReconnect(() => {
 
 watch(nativePlayerEnabled, () => {
   if (props.platform === "twitch") {
+    triggerReloadTransition();
+  }
+});
+
+watch(kickNativePlayerEnabled, () => {
+  if (props.platform === "kick") {
     triggerReloadTransition();
   }
 });

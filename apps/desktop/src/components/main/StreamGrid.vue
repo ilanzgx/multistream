@@ -26,11 +26,17 @@ const {
   onMouseUp,
   onGlobalMouseUp,
 } = useDragAndDrop();
-const { setSelectedChat, nativePlayerEnabled, backgroundTabAudioEnabled } = usePreferences();
+const { setSelectedChat, nativePlayerEnabled, kickNativePlayerEnabled, backgroundTabAudioEnabled } =
+  usePreferences();
 
 watch(nativePlayerEnabled, () => {
   // Immediately purge dead Twitch streams from the graveyard when Twitch player mode changes
   domStreams.value = domStreams.value.filter((ds) => !(ds._isDead && ds.platform === "twitch"));
+});
+
+watch(kickNativePlayerEnabled, () => {
+  // Immediately purge dead Kick streams from the graveyard when Kick player mode changes
+  domStreams.value = domStreams.value.filter((ds) => !(ds._isDead && ds.platform === "kick"));
 });
 
 useEventListener(window, "mouseup", onGlobalMouseUp);
@@ -136,6 +142,9 @@ watch(
 
       // Twitch streams bypass the graveyard when Native HLS player is enabled
       if (ds.platform === "twitch" && nativePlayerEnabled.value) return false;
+
+      // Kick streams bypass the graveyard when Kick Native HLS player is enabled
+      if (ds.platform === "kick" && kickNativePlayerEnabled.value) return false;
 
       // Otherwise keep in graveyard as long as there are active streams of that platform
       return activePlatforms.has(ds.platform);
@@ -333,6 +342,7 @@ const getStreamClass = (streamId: string) => {
         v-if="stream.platform === 'kick'"
         :channel="stream.channel"
         :channelid="stream.id"
+        :background-muted="isStreamBackgroundMuted(stream.id)"
       />
       <TwitchStream
         v-else-if="stream.platform === 'twitch'"
