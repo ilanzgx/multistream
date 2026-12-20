@@ -1,5 +1,5 @@
 import { ref, computed } from "vue";
-import { createSharedComposable } from "@vueuse/core";
+import { createSharedComposable, useEventListener } from "@vueuse/core";
 import { useStreams, type Stream } from "./useStreams";
 import { useFocusedStream } from "./useFocusedStream";
 import { useTabs } from "./useTabs";
@@ -91,6 +91,10 @@ const _useDragAndDrop = () => {
   const onGlobalMouseUp = () => {
     resetDrag();
   };
+
+  if (typeof window !== "undefined") {
+    useEventListener(window, "blur", resetDrag);
+  }
 
   return {
     draggingId,

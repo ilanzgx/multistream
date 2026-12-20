@@ -72,7 +72,11 @@ export function useTabReorder(
     const bounds = bar.getBoundingClientRect();
     const startScroll = bar.scrollLeft;
     const startX = event.clientX;
-    tab.setPointerCapture(event.pointerId);
+    try {
+      tab.setPointerCapture(event.pointerId);
+    } catch {
+      // Ignore WebView2 pointer capture desync so the drag gesture still proceeds.
+    }
 
     const updatePreview = (x: number) => {
       if (!preview.value && Math.abs(x - startX) < DRAG_THRESHOLD_PX) return;
