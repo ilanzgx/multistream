@@ -246,7 +246,10 @@ pub(crate) fn extract_kick_playback_url(channel_json: &str) -> Result<String, Ki
     let parsed: serde_json::Value = serde_json::from_str(channel_json)
         .map_err(|e| KickError::Validation(format!("Invalid Kick channel JSON: {e}")))?;
 
-    if parsed.get("livestream").is_none_or(|v| v.is_null()) {
+    if matches!(
+        parsed.get("livestream"),
+        None | Some(serde_json::Value::Null)
+    ) {
         return Err(KickError::Validation("Stream is offline".to_owned()));
     }
 

@@ -593,7 +593,17 @@
       "hlsError": "Erreur HLS ({type}: {details})",
       "playbackError": "Erreur de lecture native"
     },
-    "retry": "Réessayer"
+    "retry": "Réessayer",
+    "catchUpLive": "Revenir au direct",
+    "stats": {
+      "title": "Statistiques de lecture",
+      "resolution": "Résolution",
+      "latency": "Latence",
+      "buffer": "Tampon",
+      "droppedFrames": "Perdues",
+      "close": "Fermer les statistiques",
+      "bitrate": "Débit"
+    }
   },
   "network": {
     "offline": "Pas de connexion Internet",

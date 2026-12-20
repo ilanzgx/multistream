@@ -593,7 +593,17 @@
       "hlsError": "HLS त्रुटि ({type}: {details})",
       "playbackError": "मूल प्लेबैक त्रुटि"
     },
-    "retry": "पुनः प्रयास करें"
+    "retry": "पुनः प्रयास करें",
+    "catchUpLive": "लाइव पर लौटें",
+    "stats": {
+      "title": "प्लेबैक आँकड़े",
+      "resolution": "रिज़ॉल्यूशन",
+      "latency": "विलंबता",
+      "buffer": "बफ़र",
+      "droppedFrames": "छूटे फ़्रेम",
+      "close": "आँकड़े बंद करें",
+      "bitrate": "बिटरेट"
+    }
   },
   "network": {
     "offline": "कोई इंटरनेट कनेक्शन नहीं",

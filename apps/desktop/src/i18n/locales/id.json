@@ -593,7 +593,17 @@
       "hlsError": "Kesalahan HLS ({type}: {details})",
       "playbackError": "Kesalahan pemutaran native"
     },
-    "retry": "Coba lagi"
+    "retry": "Coba lagi",
+    "catchUpLive": "Kembali ke siaran langsung",
+    "stats": {
+      "title": "Statistik pemutaran",
+      "resolution": "Resolusi",
+      "latency": "Latensi",
+      "buffer": "Buffer",
+      "droppedFrames": "Terlewat",
+      "close": "Tutup statistik",
+      "bitrate": "Bitrate"
+    }
   },
   "network": {
     "offline": "Tidak ada koneksi internet",

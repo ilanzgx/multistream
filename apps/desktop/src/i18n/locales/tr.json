@@ -593,7 +593,17 @@
       "hlsError": "HLS Hatası ({type}: {details})",
       "playbackError": "Yerel oynatma hatası"
     },
-    "retry": "Yeniden dene"
+    "retry": "Yeniden dene",
+    "catchUpLive": "Canlı yayına dön",
+    "stats": {
+      "title": "Oynatma istatistikleri",
+      "resolution": "Çözünürlük",
+      "latency": "Gecikme",
+      "buffer": "Arabellek",
+      "droppedFrames": "Atlanan",
+      "close": "İstatistikleri kapat",
+      "bitrate": "Bit hızı"
+    }
   },
   "network": {
     "offline": "İnternet bağlantısı yok",

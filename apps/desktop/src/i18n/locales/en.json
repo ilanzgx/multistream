@@ -593,7 +593,17 @@
       "hlsError": "HLS Error ({type}: {details})",
       "playbackError": "Native playback error"
     },
-    "retry": "Retry"
+    "retry": "Retry",
+    "catchUpLive": "Catch up to live",
+    "stats": {
+      "title": "Playback stats",
+      "resolution": "Resolution",
+      "latency": "Latency",
+      "buffer": "Buffer",
+      "droppedFrames": "Dropped",
+      "close": "Close stats",
+      "bitrate": "Bitrate"
+    }
   },
   "network": {
     "offline": "No internet connection",

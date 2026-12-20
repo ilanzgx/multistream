@@ -593,7 +593,17 @@
       "hlsError": "Ошибка HLS ({type}: {details})",
       "playbackError": "Ошибка воспроизведения"
     },
-    "retry": "Повторить"
+    "retry": "Повторить",
+    "catchUpLive": "Вернуться к эфиру",
+    "stats": {
+      "title": "Статистика воспроизведения",
+      "resolution": "Разрешение",
+      "latency": "Задержка",
+      "buffer": "Буфер",
+      "droppedFrames": "Пропущено",
+      "close": "Закрыть статистику",
+      "bitrate": "Битрейт"
+    }
   },
   "network": {
     "offline": "Нет подключения к интернету",

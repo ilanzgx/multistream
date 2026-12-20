@@ -593,7 +593,17 @@
       "hlsError": "HLS-Fehler ({type}: {details})",
       "playbackError": "Nativer Wiedergabefehler"
     },
-    "retry": "Wiederholen"
+    "retry": "Wiederholen",
+    "catchUpLive": "Zum Live-Stream springen",
+    "stats": {
+      "title": "Wiedergabestatistiken",
+      "resolution": "Auflösung",
+      "latency": "Latenz",
+      "buffer": "Puffer",
+      "droppedFrames": "Verworfen",
+      "close": "Statistiken schließen",
+      "bitrate": "Bitrate"
+    }
   },
   "network": {
     "offline": "Keine Internetverbindung",

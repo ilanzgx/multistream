@@ -593,7 +593,17 @@
       "hlsError": "Erro de HLS ({type}: {details})",
       "playbackError": "Erro de reprodução nativa"
     },
-    "retry": "Tentar novamente"
+    "retry": "Tentar novamente",
+    "catchUpLive": "Voltar ao vivo",
+    "stats": {
+      "title": "Estatísticas técnicas",
+      "resolution": "Resolução",
+      "latency": "Latência",
+      "buffer": "Buffer",
+      "droppedFrames": "Perdidos",
+      "close": "Fechar estatísticas",
+      "bitrate": "Bitrate"
+    }
   },
   "network": {
     "offline": "Sem conexão à internet",

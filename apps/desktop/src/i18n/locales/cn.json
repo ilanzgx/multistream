@@ -593,7 +593,17 @@
       "hlsError": "HLS 错误 ({type}: {details})",
       "playbackError": "原生播放错误"
     },
-    "retry": "重试"
+    "retry": "重试",
+    "catchUpLive": "回到直播进度",
+    "stats": {
+      "title": "播放统计",
+      "resolution": "分辨率",
+      "latency": "延迟",
+      "buffer": "缓冲",
+      "droppedFrames": "丢帧",
+      "close": "关闭统计",
+      "bitrate": "码率"
+    }
   },
   "network": {
     "offline": "无网络连接",

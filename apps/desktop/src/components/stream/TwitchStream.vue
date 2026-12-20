@@ -31,6 +31,8 @@ const embedUrl = computed(() => {
       :key="channel"
       platform="twitch"
       :channel="channel"
+      :display-name="liveStatus?.displayName"
+      :game-name="liveStatus?.category"
       :channelid="channelid"
       :title="liveStatus?.title"
       :viewer-count="liveStatus?.viewerCount"

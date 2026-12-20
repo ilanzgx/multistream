@@ -27,6 +27,8 @@ const isStreamFocused = computed(() => isFocused(props.channelid));
       :key="channel"
       platform="kick"
       :channel="channel"
+      :display-name="liveStatus?.displayName"
+      :game-name="liveStatus?.category"
       :channelid="channelid"
       :title="liveStatus?.title"
       :viewer-count="liveStatus?.viewerCount"
