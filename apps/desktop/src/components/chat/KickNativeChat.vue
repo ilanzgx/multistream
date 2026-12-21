@@ -36,6 +36,7 @@ const {
   getBroadcasterUserId,
   dismissPinnedMessage,
   fetchUserChannelStatus,
+  refreshRoomSettings,
 } = useKickChat(props.channel);
 const { username, authenticated, loading: authLoading } = useKickAuth();
 const { encodeKickMessage, getEmoteDictionary, loadChannelEmotes } = useEmotes();
@@ -50,6 +51,21 @@ const channelMessages = computed(() => channelMessagesMap.value[props.channel.to
 const pinnedMessage = computed(() => pinnedMessagesMap.value[props.channel.toLowerCase()] || null);
 const roomSettings = computed(() => roomSettingsMap.value[props.channel.toLowerCase()] || null);
 const userChannelStatus = ref<KickUserChannelStatus | null>(null);
+const isRefreshingRestriction = ref(false);
+
+async function refreshRestriction() {
+  const user = username.value;
+  if (!authenticated.value || !user || isRefreshingRestriction.value) return;
+  isRefreshingRestriction.value = true;
+  try {
+    const [, status] = await Promise.all([refreshRoomSettings(), fetchUserChannelStatus(user)]);
+    if (username.value === user) {
+      userChannelStatus.value = status;
+    }
+  } finally {
+    isRefreshingRestriction.value = false;
+  }
+}
 
 watch(
   [authenticated, username],
@@ -58,7 +74,10 @@ watch(
       userChannelStatus.value = null;
       return;
     }
-    userChannelStatus.value = await fetchUserChannelStatus(user);
+    const status = await fetchUserChannelStatus(user);
+    if (username.value === user) {
+      userChannelStatus.value = status;
+    }
   },
   { immediate: true }
 );
@@ -358,6 +377,16 @@ onUnmounted(() => {
           </span>
         </div>
       </div>
+      <button
+        type="button"
+        :disabled="isRefreshingRestriction"
+        :aria-label="t('common.refresh')"
+        :title="t('common.refresh')"
+        class="w-7 h-7 rounded-md bg-[#1e2127] hover:bg-[#2a2d33] border border-[#2a2d33] text-gray-400 hover:text-white flex items-center justify-center shrink-0 transition-colors cursor-pointer disabled:opacity-50"
+        @click="refreshRestriction"
+      >
+        <RefreshCw class="w-3.5 h-3.5" :class="{ 'animate-spin': isRefreshingRestriction }" />
+      </button>
     </div>
 
     <div v-else class="p-3 border-t border-[#2a2d33] bg-[#0f1115] shrink-0">

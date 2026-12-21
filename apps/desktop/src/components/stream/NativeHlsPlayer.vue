@@ -77,12 +77,7 @@ const isPlaying = ref(true);
 const isMuted = ref(true);
 const effectiveMuted = computed(() => isMuted.value || Boolean(props.backgroundMuted));
 const storedVolume = useStorage<number>("nativePlayer.volume", 50);
-const volume = computed({
-  get: () => [storedVolume.value],
-  set: (val: number[]) => {
-    storedVolume.value = val[0] ?? 50;
-  },
-});
+const volume = ref<number[]>([storedVolume.value]);
 
 const volumeFeedback = ref<string | null>(null);
 let volumeFeedbackTimer: ReturnType<typeof setTimeout> | null = null;
@@ -99,12 +94,6 @@ function showVolumeFeedback(text: string) {
 watch(effectiveMuted, (muted) => {
   if (videoRef.value) {
     videoRef.value.muted = muted;
-  }
-});
-
-watch(storedVolume, (v) => {
-  if (videoRef.value) {
-    videoRef.value.volume = Math.max(0, Math.min(100, v)) / 100;
   }
 });
 const isFullscreen = ref(false);
@@ -193,7 +182,7 @@ function toggleMute(withFeedback = false) {
   isMuted.value = !isMuted.value;
   videoRef.value.muted = effectiveMuted.value;
   if (withFeedback) {
-    showVolumeFeedback(isMuted.value ? "0%" : `${storedVolume.value}%`);
+    showVolumeFeedback(isMuted.value ? "0%" : `${volume.value[0] ?? 50}%`);
   }
 }
 
@@ -201,6 +190,7 @@ function onVolumeChange(val: number[] | undefined, withFeedback = false) {
   if (!val) return;
   const v = Math.max(0, Math.min(100, Math.round(val[0] ?? 0)));
   volume.value = [v];
+  storedVolume.value = v;
   if (!videoRef.value) return;
   videoRef.value.volume = v / 100;
   if (v > 0 && isMuted.value) {
@@ -217,7 +207,7 @@ function onVolumeChange(val: number[] | undefined, withFeedback = false) {
 }
 
 function adjustVolume(delta: number) {
-  const current = isMuted.value ? 0 : storedVolume.value;
+  const current = isMuted.value ? 0 : (volume.value[0] ?? 50);
   const next = Math.max(0, Math.min(100, current + delta));
   onVolumeChange([next], true);
 }

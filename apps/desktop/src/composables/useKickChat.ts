@@ -130,6 +130,9 @@ export function __test_resetKickChatState() {
   activeBroadcasters.clear();
   pendingJoinControllers.forEach((controller) => controller.abort());
   pendingJoinControllers.clear();
+  chatClearedEpochs.clear();
+  pinMutationEpochs.clear();
+  deletedMessageIdsByChannel.clear();
   channelMessagesMap.value = {};
   pinnedMessagesMap.value = {};
   roomSettingsMap.value = {};
@@ -273,11 +276,17 @@ function parseRoomSettings(raw: any): KickRoomSettings {
   };
 }
 
+const chatClearedEpochs = new Map<string, number>();
+const pinMutationEpochs = new Map<string, number>();
+const deletedMessageIdsByChannel = new Map<string, Set<string>>();
+
 async function hydrateKickChannelExtras(
   slug: string,
   channelId: number | null,
   signal: AbortSignal
 ) {
+  const startClearEpoch = chatClearedEpochs.get(slug) ?? 0;
+  const startPinEpoch = pinMutationEpochs.get(slug) ?? 0;
   const tasks: Promise<void>[] = [];
 
   if (channelId) {
@@ -287,25 +296,34 @@ async function hydrateKickChannelExtras(
           if (!res.ok || signal.aborted) return;
           const json = await res.json();
           if (signal.aborted) return;
-          const rawMessages = Array.isArray(json?.data?.messages) ? json.data.messages : [];
-          const parsed = rawMessages
-            .map((m: any) => parseKickHistoryMessage(m, slug))
-            .filter((m: KickChatMessage | null): m is KickChatMessage => m !== null);
-          mergeChannelMessages(slug, parsed);
 
-          const rawPinned = json?.data?.pinned_message?.message;
-          if (rawPinned) {
-            const pinned = parseKickHistoryMessage(rawPinned, slug);
-            if (pinned) {
-              pinnedMessagesMap.value = {
-                ...pinnedMessagesMap.value,
-                [slug]: pinned,
-              };
+          if ((chatClearedEpochs.get(slug) ?? 0) === startClearEpoch) {
+            const deletedIds = deletedMessageIdsByChannel.get(slug);
+            const rawMessages = Array.isArray(json?.data?.messages) ? json.data.messages : [];
+            const parsed = rawMessages
+              .map((m: any) => parseKickHistoryMessage(m, slug))
+              .filter(
+                (m: KickChatMessage | null): m is KickChatMessage =>
+                  m !== null && !deletedIds?.has(m.id)
+              );
+            mergeChannelMessages(slug, parsed);
+          }
+
+          if ((pinMutationEpochs.get(slug) ?? 0) === startPinEpoch) {
+            const rawPinned = json?.data?.pinned_message?.message;
+            if (rawPinned) {
+              const pinned = parseKickHistoryMessage(rawPinned, slug);
+              if (pinned) {
+                pinnedMessagesMap.value = {
+                  ...pinnedMessagesMap.value,
+                  [slug]: pinned,
+                };
+              }
+            } else if (slug in pinnedMessagesMap.value) {
+              const next = { ...pinnedMessagesMap.value };
+              delete next[slug];
+              pinnedMessagesMap.value = next;
             }
-          } else if (slug in pinnedMessagesMap.value) {
-            const next = { ...pinnedMessagesMap.value };
-            delete next[slug];
-            pinnedMessagesMap.value = next;
           }
         })
         .catch(() => {
@@ -339,6 +357,12 @@ async function registerAuxiliaryListeners() {
       listen<{ channel: string; message_id: string }>("kick-chat-message-deleted", (event) => {
         flushPendingKickMessages();
         const chan = event.payload.channel.toLowerCase();
+        let deleted = deletedMessageIdsByChannel.get(chan);
+        if (!deleted) {
+          deleted = new Set();
+          deletedMessageIdsByChannel.set(chan, deleted);
+        }
+        deleted.add(event.payload.message_id);
         const existing = channelMessagesMap.value[chan];
         if (!existing) return;
         const filtered = existing.filter((m) => m.id !== event.payload.message_id);
@@ -352,6 +376,8 @@ async function registerAuxiliaryListeners() {
       listen<{ channel: string }>("kick-chat-cleared", (event) => {
         flushPendingKickMessages();
         const chan = event.payload.channel.toLowerCase();
+        chatClearedEpochs.set(chan, (chatClearedEpochs.get(chan) ?? 0) + 1);
+        deletedMessageIdsByChannel.delete(chan);
         if (channelMessagesMap.value[chan]?.length) {
           channelMessagesMap.value = {
             ...channelMessagesMap.value,
@@ -361,6 +387,7 @@ async function registerAuxiliaryListeners() {
       }),
       listen<{ channel: string; message: KickChatMessage }>("kick-chat-pinned-message", (event) => {
         const chan = event.payload.channel.toLowerCase();
+        pinMutationEpochs.set(chan, (pinMutationEpochs.get(chan) ?? 0) + 1);
         pinnedMessagesMap.value = {
           ...pinnedMessagesMap.value,
           [chan]: { ...event.payload.message, platform: "kick" },
@@ -368,6 +395,7 @@ async function registerAuxiliaryListeners() {
       }),
       listen<{ channel: string }>("kick-chat-unpinned-message", (event) => {
         const chan = event.payload.channel.toLowerCase();
+        pinMutationEpochs.set(chan, (pinMutationEpochs.get(chan) ?? 0) + 1);
         if (pinnedMessagesMap.value[chan]) {
           pinnedMessagesMap.value = {
             ...pinnedMessagesMap.value,
@@ -615,6 +643,22 @@ export function useKickChat(channelSlug: string) {
     }
   }
 
+  async function refreshRoomSettings(): Promise<void> {
+    const slug = channelSlug.trim().toLowerCase();
+    if (!slug) return;
+    try {
+      const res = await httpGet(API_CONFIG.kick.chatroomUrl(slug));
+      if (!res.ok) return;
+      const json = await res.json();
+      roomSettingsMap.value = {
+        ...roomSettingsMap.value,
+        [slug]: parseRoomSettings(json),
+      };
+    } catch {
+      // Optional refresh; fail silently.
+    }
+  }
+
   return {
     channelMessagesMap,
     pinnedMessagesMap,
@@ -628,5 +672,6 @@ export function useKickChat(channelSlug: string) {
     getBroadcasterUserId,
     dismissPinnedMessage,
     fetchUserChannelStatus,
+    refreshRoomSettings,
   };
 }
