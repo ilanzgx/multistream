@@ -248,6 +248,10 @@
       "revertButton": "回退并重启",
       "confirmedToast": "硬件加速已确认并保存",
       "autoRevertedToast": "已自动禁用硬件加速以保持 Multistream 稳定运行。"
+    },
+    "kickNativePlayer": {
+      "title": "Kick 内置播放器（实验性）",
+      "description": "使用内置流媒体引擎代替嵌入式播放器。可能会提升性能和兼容性。"
     }
   },
   "share": {
@@ -394,6 +398,18 @@
       "subscribedWaitHint": "已订阅！部分频道在订阅后需要等待几分钟（例如 10 分钟）才能解锁聊天。",
       "authStorageWarning": "你已退出 YouTube，但无法从此设备移除已保存的登录会话。",
       "restrictedHint": "此直播聊天目前限制可以发送消息的用户。"
+    },
+    "kick": {
+      "roomModes": {
+        "slowMode": "慢速 {seconds}秒",
+        "subscribersOnly": "仅限订阅者",
+        "followersOnly": "仅限关注者",
+        "emotesOnly": "仅限表情",
+        "followersOnlyTitle": "仅限关注者模式",
+        "followersOnlyHint": "在 Kick 上关注此频道即可在聊天室发言。",
+        "subscribersOnlyTitle": "仅限订阅者模式",
+        "subscribersOnlyHint": "在 Kick 上订阅此频道即可在聊天室发言。"
+      }
     }
   },
   "confirm": {
@@ -577,7 +593,17 @@
       "hlsError": "HLS 错误 ({type}: {details})",
       "playbackError": "原生播放错误"
     },
-    "retry": "重试"
+    "retry": "重试",
+    "catchUpLive": "回到直播进度",
+    "stats": {
+      "title": "播放统计",
+      "resolution": "分辨率",
+      "latency": "延迟",
+      "buffer": "缓冲",
+      "droppedFrames": "丢帧",
+      "close": "关闭统计",
+      "bitrate": "码率"
+    }
   },
   "network": {
     "offline": "无网络连接",

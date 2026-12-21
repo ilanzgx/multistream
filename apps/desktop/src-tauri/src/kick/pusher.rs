@@ -2,19 +2,26 @@ use std::collections::HashSet;
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::Value;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Manager};
 use tokio::sync::oneshot;
 use tokio_tungstenite::{connect_async, tungstenite::Message};
 
 use super::error::KickError;
-use super::state::{KickPusherConfig, KickState, ReplyInfo};
+#[cfg(test)]
+use super::realtime::parse_kick_reply;
+use super::realtime::{dispatch_kick_event, emit_connection_state, parse_kick_event};
+#[cfg(test)]
+use super::state::KickChatMessage;
+use super::state::{KickPusherConfig, KickState};
 
-pub const DEFAULT_PUSHER_APP_KEY: &str = "32cbd69e4b950bf97679";
+pub const DEFAULT_PUSHER_APP_KEY: &str = "34bf7a0ff419a2a775b9";
 pub const DEFAULT_PUSHER_CLUSTER: &str = "us2";
 const PUSHER_CONFIG_KEY: &str = "kick_pusher_config";
 const JOIN_DELAY_MS: u64 = 150;
+const HEARTBEAT_CHECK_SECS: u64 = 60;
+const HEARTBEAT_TIMEOUT_SECS: u64 = 360;
 
 pub fn build_pusher_url(config: &KickPusherConfig) -> String {
     format!(
@@ -48,32 +55,11 @@ pub fn load_pusher_config() -> KickPusherConfig {
 
 pub fn store_pusher_config(config: &KickPusherConfig) -> Result<(), KickError> {
     let json = serde_json::to_string(config).map_err(|e| KickError::Storage(e.to_string()))?;
-    std::fs::write(pusher_config_file_path(), json.as_bytes())
-        .map_err(|e| KickError::Storage(e.to_string()))
+    super::state::write_atomic(&pusher_config_file_path(), json.as_bytes())
 }
 
 pub fn clear_pusher_config() {
     let _ = std::fs::remove_file(pusher_config_file_path());
-}
-
-#[derive(Debug, Serialize, Clone)]
-pub struct KickConnectionStateEvent {
-    pub state: &'static str,
-}
-
-#[derive(Debug, Serialize, Clone)]
-pub struct KickChatMessage {
-    pub id: String,
-    pub channel: String,
-    pub username: String,
-    pub display_name: String,
-    pub message: String,
-    pub timestamp_ms: u64,
-    pub color: Option<String>,
-    pub badges: Vec<String>,
-    pub emotes: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reply: Option<ReplyInfo>,
 }
 
 #[derive(Deserialize)]
@@ -81,10 +67,6 @@ pub(crate) struct PusherEvent {
     event: String,
     data: Option<Value>,
     channel: Option<String>,
-}
-
-async fn emit_connection_state(app: &AppHandle, state: &'static str) {
-    let _ = app.emit("kick-connection-state", KickConnectionStateEvent { state });
 }
 
 pub async fn update_kick_subscriptions(
@@ -254,6 +236,7 @@ pub async fn run_pusher_loop(
 
         let start_time = tokio::time::Instant::now();
         let mut healed = false;
+        let mut try_centrifugo_fallback = false;
 
         tokio::select! {
             res = connect_pusher(&app, &channels, &current_config) => {
@@ -263,6 +246,9 @@ pub async fn run_pusher_loop(
                         tokio::select! {
                             h = heal_pusher_config(&app, &current_config) => {
                                 healed = h;
+                                if !healed {
+                                    try_centrifugo_fallback = true;
+                                }
                             }
                             _ = &mut shutdown_rx => {
                                 log::info!("[kick-pusher] shutdown requested during healing, exiting loop");
@@ -275,6 +261,21 @@ pub async fn run_pusher_loop(
             _ = &mut shutdown_rx => {
                 log::info!("[kick-pusher] shutdown requested, exiting loop");
                 break;
+            }
+        }
+
+        if try_centrifugo_fallback {
+            log::info!("[kick-pusher] Pusher key healing unavailable, falling back to Centrifugo");
+            tokio::select! {
+                res = super::centrifugo::connect_centrifugo(&app, &channels) => {
+                    if let Err(e) = res {
+                        log::warn!("[kick-centrifugo] fallback connection error: {}", e);
+                    }
+                }
+                _ = &mut shutdown_rx => {
+                    log::info!("[kick-centrifugo] shutdown requested, exiting loop");
+                    break;
+                }
             }
         }
 
@@ -404,6 +405,8 @@ async fn connect_pusher(
     }
 
     let mut ping_interval = tokio::time::interval(Duration::from_secs(120));
+    let mut heartbeat_check = tokio::time::interval(Duration::from_secs(HEARTBEAT_CHECK_SECS));
+    let mut last_received = tokio::time::Instant::now();
 
     loop {
         tokio::select! {
@@ -413,7 +416,12 @@ async fn connect_pusher(
                     "data": {}
                 });
                 if let Err(e) = write.send(Message::Text(ping_payload.to_string())).await {
-                    log::warn!("[kick-pusher] failed to send ping: {}", e);
+                    return Err(KickError::WebSocket(format!("failed to send ping: {e}")));
+                }
+            }
+            _ = heartbeat_check.tick() => {
+                if last_received.elapsed() > Duration::from_secs(HEARTBEAT_TIMEOUT_SECS) {
+                    return Err(KickError::WebSocket("Pusher heartbeat timeout".to_owned()));
                 }
             }
             msg = read.next() => {
@@ -422,6 +430,7 @@ async fn connect_pusher(
                     Some(Err(e)) => return Err(KickError::WebSocket(e.to_string())),
                     None => return Err(KickError::WebSocket("stream closed".to_owned())),
                 };
+                last_received = tokio::time::Instant::now();
 
                 match msg {
                     Message::Text(text) => handle_pusher_message(app, channels, &text).await?,
@@ -439,97 +448,17 @@ async fn connect_pusher(
     }
 }
 
-pub fn parse_kick_reply(payload: &Value) -> Option<ReplyInfo> {
-    let metadata = payload.get("metadata")?;
-    let orig_msg = metadata.get("original_message")?;
-    let parent_msg_id = orig_msg.get("id").and_then(|v| v.as_str())?;
-    if parent_msg_id.is_empty() {
-        return None;
-    }
-    let parent_message = orig_msg
-        .get("content")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .to_string();
-
-    let parent_username = metadata
-        .get("original_sender")
-        .and_then(|s| s.get("username").and_then(|v| v.as_str()))
-        .or_else(|| {
-            orig_msg
-                .get("sender")
-                .and_then(|s| s.get("username").and_then(|v| v.as_str()))
-        })
-        .unwrap_or("")
-        .to_string();
-
-    Some(ReplyInfo {
-        parent_msg_id: parent_msg_id.to_string(),
-        parent_username: parent_username.clone(),
-        parent_display_name: parent_username,
-        parent_message,
-    })
-}
-
+#[cfg(test)]
 pub fn parse_chat_message(
     pusher_event: &PusherEvent,
     channels: &HashSet<(String, u64)>,
 ) -> Option<KickChatMessage> {
-    if pusher_event.event != "App\\Events\\ChatMessageEvent" {
-        return None;
-    }
-
-    let channel_str = pusher_event.channel.as_ref()?;
+    let channel_str = pusher_event.channel.as_deref()?;
     let data = pusher_event.data.as_ref()?;
-    let data_str = data.as_str()?;
-    let payload = serde_json::from_str::<Value>(data_str).ok()?;
-
-    let chatroom_id = channel_str
-        .strip_prefix("chatrooms.")
-        .and_then(|s| s.strip_suffix(".v2"))
-        .unwrap_or(channel_str)
-        .parse::<u64>()
-        .unwrap_or(0);
-
-    let slug = channels
-        .iter()
-        .find(|(_, id)| *id == chatroom_id)
-        .map(|(s, _)| s.clone())
-        .unwrap_or_else(|| chatroom_id.to_string());
-
-    let id = payload["id"].as_str().unwrap_or("").to_string();
-    let content = payload["content"].as_str().unwrap_or("").to_string();
-    let sender = &payload["sender"];
-    let username = sender["username"].as_str().unwrap_or("").to_string();
-    let display_name = sender["username"].as_str().unwrap_or("").to_string();
-    let color = sender["identity"]["color"].as_str().map(|s| s.to_string());
-
-    let mut badges = Vec::new();
-    if let Some(badges_array) = sender["identity"]["badges"].as_array() {
-        for badge in badges_array {
-            if let Some(badge_type) = badge["type"].as_str() {
-                badges.push(badge_type.to_string());
-            }
-        }
+    match parse_kick_event(&pusher_event.event, channel_str, data, channels) {
+        Some(super::realtime::ParsedKickEvent::ChatMessage(msg)) => Some(msg),
+        _ => None,
     }
-
-    let timestamp_ms = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis() as u64;
-
-    Some(KickChatMessage {
-        id,
-        channel: slug,
-        username,
-        display_name,
-        message: content,
-        timestamp_ms,
-        color,
-        badges,
-        emotes: None,
-        reply: parse_kick_reply(&payload),
-    })
 }
 
 async fn handle_pusher_message(
@@ -538,8 +467,13 @@ async fn handle_pusher_message(
     text: &str,
 ) -> Result<(), KickError> {
     if let Ok(pusher_event) = serde_json::from_str::<PusherEvent>(text) {
-        if let Some(msg) = parse_chat_message(&pusher_event, channels) {
-            let _ = app.emit("kick-chat-message", msg);
+        if let (Some(channel_str), Some(data)) =
+            (pusher_event.channel.as_deref(), pusher_event.data.as_ref())
+        {
+            if let Some(event) = parse_kick_event(&pusher_event.event, channel_str, data, channels)
+            {
+                dispatch_kick_event(app, event).await;
+            }
         }
     }
     Ok(())

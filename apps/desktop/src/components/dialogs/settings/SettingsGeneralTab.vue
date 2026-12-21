@@ -30,6 +30,7 @@ const { locale, t } = useI18n();
 const {
   notificationsEnabled,
   nativePlayerEnabled,
+  kickNativePlayerEnabled,
   adblockEnabled,
   alwaysShowTabBar,
   backgroundTabAudioEnabled,
@@ -169,7 +170,7 @@ watch(adblockEnabled, (enabled) => {
           </div>
         </div>
 
-        <!-- Native Player -->
+        <!-- Native Player (Twitch) -->
         <div class="flex items-center justify-between gap-4">
           <div class="flex items-center gap-2.5 px-0.5 min-w-0 flex-1">
             <FlaskConical class="size-4 text-gray-400 shrink-0" aria-hidden="true" />
@@ -187,6 +188,28 @@ watch(adblockEnabled, (enabled) => {
               id="native-player-switch"
               v-model:checked="nativePlayerEnabled"
               :aria-label="$t('settings.nativePlayer.title')"
+            />
+          </div>
+        </div>
+
+        <!-- Native Player (Kick) -->
+        <div class="flex items-center justify-between gap-4">
+          <div class="flex items-center gap-2.5 px-0.5 min-w-0 flex-1">
+            <FlaskConical class="size-4 text-gray-400 shrink-0" aria-hidden="true" />
+            <div class="min-w-0 flex-1">
+              <h3 class="text-white text-[13px] font-medium">
+                {{ $t("settings.kickNativePlayer.title") }}
+              </h3>
+              <p class="text-gray-400 text-[11px] leading-snug mt-0.5">
+                {{ $t("settings.kickNativePlayer.description") }}
+              </p>
+            </div>
+          </div>
+          <div class="shrink-0">
+            <Switch
+              id="kick-native-player-switch"
+              v-model:checked="kickNativePlayerEnabled"
+              :aria-label="$t('settings.kickNativePlayer.title')"
             />
           </div>
         </div>

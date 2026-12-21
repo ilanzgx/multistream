@@ -248,6 +248,10 @@
       "revertButton": "Revertir y reiniciar",
       "confirmedToast": "Aceleración por hardware confirmada y guardada",
       "autoRevertedToast": "La aceleración por hardware se desactivó automáticamente para mantener la estabilidad de Multistream."
+    },
+    "kickNativePlayer": {
+      "title": "Reproductor Integrado para Kick (Experimental)",
+      "description": "Usar el motor de streaming integrado en lugar de reproductores embebidos. Puede mejorar el rendimiento y la compatibilidad."
     }
   },
   "share": {
@@ -394,6 +398,18 @@
       "subscribedWaitHint": "¡Suscrito! Algunos canales requieren esperar unos minutos (ej. 10 min) tras suscribirse para habilitar el chat.",
       "authStorageWarning": "Has cerrado sesión en YouTube, pero no se pudo eliminar la sesión guardada en este dispositivo.",
       "restrictedHint": "Este chat en directo limita quién puede enviar mensajes en este momento."
+    },
+    "kick": {
+      "roomModes": {
+        "slowMode": "Lento {seconds}s",
+        "subscribersOnly": "Solo subs",
+        "followersOnly": "Solo seguidores",
+        "emotesOnly": "Solo emotes",
+        "followersOnlyTitle": "Modo solo seguidores",
+        "followersOnlyHint": "Sigue este canal en Kick para enviar mensajes en el chat.",
+        "subscribersOnlyTitle": "Modo solo suscriptores",
+        "subscribersOnlyHint": "Suscríbete a este canal en Kick para enviar mensajes en el chat."
+      }
     }
   },
   "confirm": {
@@ -577,7 +593,17 @@
       "hlsError": "Error de HLS ({type}: {details})",
       "playbackError": "Error de reproducción nativa"
     },
-    "retry": "Reintentar"
+    "retry": "Reintentar",
+    "catchUpLive": "Volver al directo",
+    "stats": {
+      "title": "Estadísticas de reproducción",
+      "resolution": "Resolución",
+      "latency": "Latencia",
+      "buffer": "Búfer",
+      "droppedFrames": "Perdidos",
+      "close": "Cerrar estadísticas",
+      "bitrate": "Bitrate"
+    }
   },
   "network": {
     "offline": "Sin conexión a internet",

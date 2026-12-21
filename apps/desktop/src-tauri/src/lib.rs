@@ -22,8 +22,9 @@ use twitch::state::TwitchState;
 
 mod kick;
 use kick::commands::{
-    kick_cancel_login, kick_get_auth_state, kick_handle_callback, kick_login, kick_logout,
-    kick_send_message, kick_set_channels,
+    kick_cancel_login, kick_get_auth_state, kick_get_connection_state, kick_get_hls_url,
+    kick_get_messages, kick_handle_callback, kick_login, kick_logout, kick_send_message,
+    kick_set_channels,
 };
 use kick::state::KickState;
 
@@ -198,6 +199,9 @@ pub fn run() {
             kick_get_auth_state,
             kick_send_message,
             kick_set_channels,
+            kick_get_messages,
+            kick_get_connection_state,
+            kick_get_hls_url,
             twitch_get_followed_streams,
             twitch_get_hls_url,
             start_recording,

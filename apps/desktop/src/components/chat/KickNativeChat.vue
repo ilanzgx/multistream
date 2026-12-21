@@ -1,13 +1,16 @@
 <script lang="ts" setup>
-import { ref, computed, onMounted, onUnmounted, nextTick } from "vue";
-import { Send, WifiOff, RefreshCw, ArrowDown, CornerDownRight, X } from "@lucide/vue";
-import { useKickChat, type KickChatMessage } from "@/composables/useKickChat";
+import { ref, computed, onMounted, onUnmounted, nextTick, watch } from "vue";
+import { Send, WifiOff, RefreshCw, ArrowDown, CornerDownRight, X, Pin, Lock } from "@lucide/vue";
+import {
+  useKickChat,
+  type KickChatMessage,
+  type KickUserChannelStatus,
+} from "@/composables/useKickChat";
 import { useEmotes } from "@/composables/useEmotes";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import ChatRichInput from "./ChatRichInput.vue";
 import UnifiedChatMessage from "./UnifiedChatMessage.vue";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import { toast } from "@/composables/useToast";
 import { useKickAuth } from "@/composables/useKickAuth";
@@ -22,6 +25,8 @@ const props = defineProps<{ channel: string }>();
 
 const {
   channelMessagesMap,
+  pinnedMessagesMap,
+  roomSettingsMap,
   connectionState,
   isJoining,
   joinChannel,
@@ -29,6 +34,9 @@ const {
   removeLastLocalMessage,
   addLocalMessage,
   getBroadcasterUserId,
+  dismissPinnedMessage,
+  fetchUserChannelStatus,
+  refreshRoomSettings,
 } = useKickChat(props.channel);
 const { username, authenticated, loading: authLoading } = useKickAuth();
 const { encodeKickMessage, getEmoteDictionary, loadChannelEmotes } = useEmotes();
@@ -40,6 +48,58 @@ function openAuthModal() {
 }
 
 const channelMessages = computed(() => channelMessagesMap.value[props.channel.toLowerCase()] || []);
+const pinnedMessage = computed(() => pinnedMessagesMap.value[props.channel.toLowerCase()] || null);
+const roomSettings = computed(() => roomSettingsMap.value[props.channel.toLowerCase()] || null);
+const userChannelStatus = ref<KickUserChannelStatus | null>(null);
+const isRefreshingRestriction = ref(false);
+
+async function refreshRestriction() {
+  const user = username.value;
+  if (!authenticated.value || !user || isRefreshingRestriction.value) return;
+  isRefreshingRestriction.value = true;
+  try {
+    const [, status] = await Promise.all([refreshRoomSettings(), fetchUserChannelStatus(user)]);
+    if (username.value === user) {
+      userChannelStatus.value = status;
+    }
+  } finally {
+    isRefreshingRestriction.value = false;
+  }
+}
+
+watch(
+  [authenticated, username],
+  async ([isAuth, user]) => {
+    if (!isAuth || !user) {
+      userChannelStatus.value = null;
+      return;
+    }
+    const status = await fetchUserChannelStatus(user);
+    if (username.value === user) {
+      userChannelStatus.value = status;
+    }
+  },
+  { immediate: true }
+);
+
+const chatRestriction = computed<{ title: string; hint: string } | null>(() => {
+  const s = roomSettings.value;
+  const u = userChannelStatus.value;
+  if (!s || !u || u.isModerator || u.isBroadcaster) return null;
+  if (s.subscribersOnly && !u.isSubscriber) {
+    return {
+      title: t("chat.kick.roomModes.subscribersOnlyTitle"),
+      hint: t("chat.kick.roomModes.subscribersOnlyHint"),
+    };
+  }
+  if (s.followersOnlyMinutes !== null && !u.isFollowing) {
+    return {
+      title: t("chat.kick.roomModes.followersOnlyTitle"),
+      hint: t("chat.kick.roomModes.followersOnlyHint"),
+    };
+  }
+  return null;
+});
 
 const channelEmotes = computed(() => getEmoteDictionary(props.channel, "kick"));
 
@@ -109,6 +169,15 @@ async function sendKickMessage(channel: string, message: string, replyTo?: KickC
 const newMessage = ref("");
 const isSending = ref(false);
 const inputRef = ref<InstanceType<typeof ChatRichInput> | null>(null);
+let draftRevision = 0;
+
+watch(
+  [newMessage, activeReply],
+  () => {
+    draftRevision++;
+  },
+  { flush: "sync" }
+);
 
 function handleMention(username: string) {
   const tag = `@${username} `;
@@ -146,16 +215,21 @@ async function handleSend() {
   const text = newMessage.value.trim();
   if (!text || isSending.value) return;
 
+  const reply = activeReply.value;
+  const draftText = newMessage.value;
+  newMessage.value = "";
+  activeReply.value = null;
+  const sentRevision = draftRevision;
+
   isSending.value = true;
   try {
-    const reply = activeReply.value;
     await sendKickMessage(props.channel, text, reply ?? undefined);
-    if (activeReply.value === reply) {
-      activeReply.value = null;
-    }
-    newMessage.value = "";
   } catch (error) {
     console.error("Failed to send message", error);
+    if (draftRevision === sentRevision) {
+      newMessage.value = draftText;
+      activeReply.value = reply;
+    }
     toast.error(typeof error === "string" ? error : t("chat.sendError"), {
       position: "bottom-right",
     });
@@ -164,50 +238,14 @@ async function handleSend() {
   }
 }
 
-let isDisposed = false;
-let unlistenError: UnlistenFn | null = null;
-
-onMounted(async () => {
+onMounted(() => {
   joinChannel().catch((e) => console.error("Failed to join Kick channel", e));
   loadChannelEmotes(props.channel).catch((e) =>
     console.error("Failed to load Kick channel emotes", e)
   );
-
-  if (isDisposed) return;
-
-  try {
-    const unlisten = await listen<{ channel: string; message: string }>(
-      "kick-chat-error",
-      (event) => {
-        const { channel, message } = event.payload;
-        if (channel.toLowerCase() === props.channel.toLowerCase()) {
-          if (username.value) {
-            const lastText = removeLastLocalMessage(username.value);
-            if (lastText) {
-              toast.error(message, { position: "bottom-right" });
-              newMessage.value = lastText;
-            }
-          }
-        }
-      }
-    );
-
-    if (isDisposed) {
-      unlisten();
-    } else {
-      unlistenError = unlisten;
-    }
-  } catch (e) {
-    console.error("Failed to setup kick-chat-error listener", e);
-  }
 });
 
 onUnmounted(() => {
-  isDisposed = true;
-  if (unlistenError) {
-    unlistenError();
-    unlistenError = null;
-  }
   leaveChannel().catch(console.error);
 });
 </script>
@@ -243,6 +281,27 @@ onUnmounted(() => {
     >
       <RefreshCw class="w-3 h-3 animate-spin" />
       {{ t("chat.unified.reconnecting") }}
+    </div>
+
+    <!-- Pinned message banner -->
+    <div
+      v-if="pinnedMessage"
+      data-testid="kick-pinned-banner"
+      class="flex items-center gap-2 px-3 py-1.5 bg-[#14161a] border-b border-[#2a2d33] text-[11px] text-gray-300 shrink-0 min-w-0"
+    >
+      <Pin class="w-3 h-3 text-[#53fc18] shrink-0" aria-hidden="true" />
+      <span class="font-medium text-white shrink-0">{{ pinnedMessage.display_name }}:</span>
+      <span class="truncate text-gray-400 min-w-0 flex-1" :title="pinnedMessage.message">
+        {{ pinnedMessage.message }}
+      </span>
+      <button
+        type="button"
+        class="shrink-0 text-gray-500 hover:text-gray-200 transition-colors cursor-pointer"
+        :aria-label="t('common.close')"
+        @click="dismissPinnedMessage"
+      >
+        <X class="w-3 h-3" aria-hidden="true" />
+      </button>
     </div>
 
     <div
@@ -289,13 +348,46 @@ onUnmounted(() => {
       </Transition>
     </div>
 
-    <!-- Message Input Area or Login Prompt -->
+    <!-- Message Input Area, Restriction Prompt, or Login Prompt -->
     <LoginPrompt
       v-if="!authenticated"
       platform="kick"
       :loading="authLoading"
       @connect="openAuthModal"
     />
+
+    <div
+      v-else-if="chatRestriction"
+      role="status"
+      data-testid="kick-room-modes"
+      class="bg-[#14161a] border-t border-[#2a2d33] p-3 flex items-center justify-between gap-2.5 shrink-0"
+    >
+      <div class="flex items-center gap-2.5 overflow-hidden min-w-0">
+        <div
+          class="w-8 h-8 rounded-lg bg-[#1e2127] border border-[#2a2d33] flex items-center justify-center shrink-0"
+        >
+          <Lock class="w-3.5 h-3.5 text-gray-400" aria-hidden="true" />
+        </div>
+        <div class="flex flex-col overflow-hidden leading-tight min-w-0">
+          <span class="font-medium text-gray-200 text-xs truncate">
+            {{ chatRestriction.title }}
+          </span>
+          <span class="text-gray-400 text-[10px] leading-snug mt-0.5" :title="chatRestriction.hint">
+            {{ chatRestriction.hint }}
+          </span>
+        </div>
+      </div>
+      <button
+        type="button"
+        :disabled="isRefreshingRestriction"
+        :aria-label="t('common.refresh')"
+        :title="t('common.refresh')"
+        class="w-7 h-7 rounded-md bg-[#1e2127] hover:bg-[#2a2d33] border border-[#2a2d33] text-gray-400 hover:text-white flex items-center justify-center shrink-0 transition-colors cursor-pointer disabled:opacity-50"
+        @click="refreshRestriction"
+      >
+        <RefreshCw class="w-3.5 h-3.5" :class="{ 'animate-spin': isRefreshingRestriction }" />
+      </button>
+    </div>
 
     <div v-else class="p-3 border-t border-[#2a2d33] bg-[#0f1115] shrink-0">
       <!-- Active Reply Preview Bar -->

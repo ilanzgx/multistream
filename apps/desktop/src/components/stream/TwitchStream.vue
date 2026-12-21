@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import BaseStream from "./BaseStream.vue";
-import TwitchNativePlayer from "./TwitchNativePlayer.vue";
+import NativeHlsPlayer from "./NativeHlsPlayer.vue";
 import { PLATFORMS } from "@/config/platforms";
 import { usePreferences } from "@/composables/usePreferences";
 import { useLiveStatus } from "@/composables/useLiveStatus";
@@ -26,10 +26,13 @@ const embedUrl = computed(() => {
 
 <template>
   <BaseStream :channelid="channelid" :channel="channel" platform="twitch">
-    <TwitchNativePlayer
+    <NativeHlsPlayer
       v-if="nativePlayerEnabled"
       :key="channel"
+      platform="twitch"
       :channel="channel"
+      :display-name="liveStatus?.displayName"
+      :game-name="liveStatus?.category"
       :channelid="channelid"
       :title="liveStatus?.title"
       :viewer-count="liveStatus?.viewerCount"

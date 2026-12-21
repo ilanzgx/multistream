@@ -11,6 +11,11 @@ export const API_CONFIG = {
       `https://kick.com/api/v1/channels/${encodeURIComponent(channel)}`,
     apiV2Url: (channel: string) =>
       `https://kick.com/api/v2/channels/${encodeURIComponent(channel)}`,
+    messagesUrl: (channelId: number) => `https://kick.com/api/v2/channels/${channelId}/messages`,
+    chatroomUrl: (channel: string) =>
+      `https://kick.com/api/v2/channels/${encodeURIComponent(channel)}/chatroom`,
+    channelUserUrl: (channel: string, username: string) =>
+      `https://kick.com/api/v2/channels/${encodeURIComponent(channel)}/users/${encodeURIComponent(username)}`,
     emotesUrl: (channel: string) => `https://kick.com/emotes/${encodeURIComponent(channel)}`,
     livestreamsUrl: "https://web.kick.com/api/v1/livestreams",
     subcategoryUrl: (slug: string) =>

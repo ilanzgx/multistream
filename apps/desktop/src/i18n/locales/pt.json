@@ -248,6 +248,10 @@
       "revertButton": "Reverter e reiniciar",
       "confirmedToast": "Aceleração de hardware confirmada e salva",
       "autoRevertedToast": "A aceleração de hardware foi desativada automaticamente para manter o Multistream estável."
+    },
+    "kickNativePlayer": {
+      "title": "Player Integrado para Kick (Experimental)",
+      "description": "Usar o motor de stream integrado em vez de players incorporados. Pode melhorar o desempenho e a compatibilidade."
     }
   },
   "share": {
@@ -394,6 +398,18 @@
       "subscribedWaitHint": "Inscrito! Alguns canais exigem aguardar alguns minutos (ex: 10 min) após se inscrever para liberar o chat.",
       "authStorageWarning": "Você saiu do YouTube, mas não foi possível remover a sessão salva neste dispositivo.",
       "restrictedHint": "Este chat ao vivo limita quem pode enviar mensagens no momento."
+    },
+    "kick": {
+      "roomModes": {
+        "slowMode": "Lento {seconds}s",
+        "subscribersOnly": "Apenas subs",
+        "followersOnly": "Apenas seguidores",
+        "emotesOnly": "Apenas emotes",
+        "followersOnlyTitle": "Modo apenas seguidores",
+        "followersOnlyHint": "Siga este canal na Kick para enviar mensagens no chat.",
+        "subscribersOnlyTitle": "Modo apenas inscritos",
+        "subscribersOnlyHint": "Inscreva-se neste canal na Kick para enviar mensagens no chat."
+      }
     }
   },
   "confirm": {
@@ -577,7 +593,17 @@
       "hlsError": "Erro de HLS ({type}: {details})",
       "playbackError": "Erro de reprodução nativa"
     },
-    "retry": "Tentar novamente"
+    "retry": "Tentar novamente",
+    "catchUpLive": "Voltar ao vivo",
+    "stats": {
+      "title": "Estatísticas técnicas",
+      "resolution": "Resolução",
+      "latency": "Latência",
+      "buffer": "Buffer",
+      "droppedFrames": "Perdidos",
+      "close": "Fechar estatísticas",
+      "bitrate": "Bitrate"
+    }
   },
   "network": {
     "offline": "Sem conexão à internet",

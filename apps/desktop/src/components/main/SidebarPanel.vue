@@ -289,7 +289,7 @@ onUnmounted(() => {
     @mouseleave="onPanelMouseLeave"
   >
     <div
-      class="flex flex-col h-full min-w-80"
+      class="flex flex-col h-full w-80 min-w-80"
       :style="{
         opacity: immersiveModeEnabled || sidebarOpen ? 1 : 0,
         transition: immersiveModeEnabled || sidebarOpen ? 'opacity 150ms' : 'opacity 50ms',
@@ -347,7 +347,7 @@ onUnmounted(() => {
           :inert="sidebarMode !== 'chat'"
         >
           <div
-            class="min-h-0 overflow-clip"
+            class="min-h-0 min-w-0 overflow-clip"
             :class="{ '[overflow-clip-margin:3px]': sidebarMode === 'chat' }"
           >
             <div class="flex items-center gap-2" :class="isTauri() && isSupported ? 'mt-2.5' : ''">
@@ -364,10 +364,13 @@ onUnmounted(() => {
                   "
                 >
                   <SelectTrigger
-                    class="w-full bg-[#14161a] text-white border-[#2a2d33] hover:border-[#3a3f4b]"
+                    class="w-full min-w-0 overflow-hidden *:data-[slot=select-value]:min-w-0 bg-[#14161a] text-white border-[#2a2d33] hover:border-[#3a3f4b]"
                   >
                     <SelectValue :placeholder="$t('chat.selectPlaceholder')">
-                      <div v-if="selectedChat === UNIFIED_CHAT_ID" class="flex items-center gap-2">
+                      <div
+                        v-if="selectedChat === UNIFIED_CHAT_ID"
+                        class="flex items-center gap-2 min-w-0"
+                      >
                         <div class="flex items-center -space-x-1 shrink-0">
                           <component
                             :is="platformIcons[platform]"
@@ -383,14 +386,14 @@ onUnmounted(() => {
                         </div>
                         <span class="truncate">{{ $t("chat.unified.selectorLabel") }}</span>
                       </div>
-                      <div v-else-if="selectedStreamObj" class="flex items-center gap-2">
+                      <div v-else-if="selectedStreamObj" class="flex items-center gap-2 min-w-0">
                         <component
                           :is="platformIcons[selectedStreamObj.platform]"
                           class="w-4 h-4 shrink-0"
                         />
                         <span class="truncate">{{ getStreamDisplayName(selectedStreamObj) }}</span>
                       </div>
-                      <span v-else>{{ $t("chat.selectPlaceholder") }}</span>
+                      <span v-else class="truncate">{{ $t("chat.selectPlaceholder") }}</span>
                     </SelectValue>
                   </SelectTrigger>
                   <SelectContent class="bg-[#14161a] border-[#2a2d33]">

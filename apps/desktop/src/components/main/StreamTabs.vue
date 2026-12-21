@@ -84,6 +84,9 @@ const handleCreateTab = () => {
 };
 
 const executeCloseTab = (tabId: string) => {
+  if (editingTabId.value === tabId) {
+    cancelRename();
+  }
   const removedStreams = closeTab(tabId);
   if (removedStreams && removedStreams.length > 0) {
     cleanupRemovedStreams(removedStreams);
@@ -167,6 +170,12 @@ const onBarMouseLeave = () => {
     scheduleHideTopBar();
   }
 };
+
+watch(tabs, (currentTabs) => {
+  if (editingTabId.value && !currentTabs.some((tab) => tab.id === editingTabId.value)) {
+    cancelRename();
+  }
+});
 
 watch([editingTabId, showCloseConfirm, preview], ([editing, confirming, dragging]) => {
   if (

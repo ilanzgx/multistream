@@ -11,6 +11,7 @@ export interface Preferences {
   recordingQuality: string;
   recordingPath: string;
   nativePlayerEnabled: boolean;
+  kickNativePlayerEnabled: boolean;
   adblockEnabled: boolean;
   immersiveModeEnabled: boolean;
   alwaysShowTabBar: boolean;
@@ -28,6 +29,7 @@ const defaultPreferences: Preferences = {
   recordingQuality: "best",
   recordingPath: "",
   nativePlayerEnabled: false,
+  kickNativePlayerEnabled: false,
   adblockEnabled: true,
   immersiveModeEnabled: false,
   alwaysShowTabBar: false,
@@ -93,6 +95,11 @@ const _usePreferences = () => {
   const nativePlayerEnabled = useStorage<boolean>(
     "preferences.nativePlayerEnabled",
     defaultPreferences.nativePlayerEnabled
+  );
+
+  const kickNativePlayerEnabled = useStorage<boolean>(
+    "preferences.kickNativePlayerEnabled",
+    defaultPreferences.kickNativePlayerEnabled
   );
 
   const adblockEnabled = useStorage<boolean>(
@@ -221,6 +228,7 @@ const _usePreferences = () => {
     recordingQuality.value = defaultPreferences.recordingQuality;
     recordingPath.value = defaultPreferences.recordingPath;
     nativePlayerEnabled.value = defaultPreferences.nativePlayerEnabled;
+    kickNativePlayerEnabled.value = defaultPreferences.kickNativePlayerEnabled;
     adblockEnabled.value = defaultPreferences.adblockEnabled;
     immersiveModeEnabled.value = defaultPreferences.immersiveModeEnabled;
     alwaysShowTabBar.value = defaultPreferences.alwaysShowTabBar;
@@ -239,6 +247,7 @@ const _usePreferences = () => {
     recordingQuality,
     recordingPath,
     nativePlayerEnabled,
+    kickNativePlayerEnabled,
     adblockEnabled,
     immersiveModeEnabled,
     alwaysShowTabBar,

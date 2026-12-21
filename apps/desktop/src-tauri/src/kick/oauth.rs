@@ -24,7 +24,7 @@ pub fn redirect_uri_for_locale(locale: &str) -> &'static str {
 pub fn store_auth(auth: &KickAuthInfo) -> Result<(), KickError> {
     let json = serde_json::to_string(auth).map_err(|e| KickError::Storage(e.to_string()))?;
 
-    std::fs::write(auth_file_path(), json.as_bytes()).map_err(|e| KickError::Storage(e.to_string()))
+    super::state::write_atomic(&auth_file_path(), json.as_bytes())
 }
 
 pub fn load_auth() -> Option<KickAuthInfo> {

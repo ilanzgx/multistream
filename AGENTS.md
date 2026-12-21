@@ -160,7 +160,7 @@ _(See [`multistream-website`](.agents/skills/website/SKILL.md) for full guide)_
     | Platform | Stream | Chat Read | Chat Send | Chat Protocol | Live Status Detection | Desktop Push Notifications | Graveyard Required |
     | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
     | **Twitch** | Official Iframe / Native HLS (Experimental) | ✅ Native | ✅ Native | IRC over WebSocket | GQL / API | ✅ Supported | ✅ Yes (Iframe) / ❌ No (HLS) |
-    | **Kick** | Official Iframe | ✅ Native | ✅ Native | Pusher WebSocket | HTTP + Cloudflare bypass | ✅ Supported | ✅ Yes |
+    | **Kick** | Official Iframe / Native HLS (Experimental) | ✅ Native | ✅ Native | Pusher WebSocket (+ Centrifugo fallback) | HTTP + Cloudflare bypass | ✅ Supported | ✅ Yes (Iframe) / ❌ No (HLS) |
     | **YouTube** | Official Iframe | ✅ Native on desktop, iframe on web | ✅ Native on desktop with login | InnerTube HTTP polling on desktop | Local 2-Phase Scraping | ❌ Disabled (CDN drift) | ✅ Yes |
     | **Custom** | Embed URL (Iframe) | ❌ None | ❌ None | None | None (Embed URL only) | ❌ Disabled | ❌ No (Immediate GC) |
 

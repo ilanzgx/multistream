@@ -248,6 +248,10 @@
       "revertButton": "Kembalikan & Mulai Ulang",
       "confirmedToast": "Akselerasi perangkat keras dikonfirmasi dan disimpan",
       "autoRevertedToast": "Akselerasi perangkat keras dinonaktifkan secara otomatis agar Multistream tetap stabil."
+    },
+    "kickNativePlayer": {
+      "title": "Pemutar Bawaan untuk Kick (Eksperimental)",
+      "description": "Gunakan mesin stream bawaan alih-alih pemutar tersemat. Dapat meningkatkan kinerja dan kompatibilitas."
     }
   },
   "share": {
@@ -394,6 +398,18 @@
       "subscribedWaitHint": "Berhasil subscribe! Beberapa saluran mengharuskan menunggu beberapa menit (mis. 10 menit) setelah subscribe sebelum chat terbuka.",
       "authStorageWarning": "Anda telah keluar dari YouTube, tetapi sesi yang tersimpan tidak dapat dihapus dari perangkat ini.",
       "restrictedHint": "Chat live ini untuk sementara membatasi siapa yang dapat mengirim pesan."
+    },
+    "kick": {
+      "roomModes": {
+        "slowMode": "Lambat {seconds}d",
+        "subscribersOnly": "Khusus sub",
+        "followersOnly": "Khusus pengikut",
+        "emotesOnly": "Khusus emote",
+        "followersOnlyTitle": "Mode khusus pengikut",
+        "followersOnlyHint": "Ikuti saluran ini di Kick untuk mengirim pesan di obrolan.",
+        "subscribersOnlyTitle": "Mode khusus pelanggan",
+        "subscribersOnlyHint": "Berlangganan saluran ini di Kick untuk mengirim pesan di obrolan."
+      }
     }
   },
   "confirm": {
@@ -577,7 +593,17 @@
       "hlsError": "Kesalahan HLS ({type}: {details})",
       "playbackError": "Kesalahan pemutaran native"
     },
-    "retry": "Coba lagi"
+    "retry": "Coba lagi",
+    "catchUpLive": "Kembali ke siaran langsung",
+    "stats": {
+      "title": "Statistik pemutaran",
+      "resolution": "Resolusi",
+      "latency": "Latensi",
+      "buffer": "Buffer",
+      "droppedFrames": "Terlewat",
+      "close": "Tutup statistik",
+      "bitrate": "Bitrate"
+    }
   },
   "network": {
     "offline": "Tidak ada koneksi internet",

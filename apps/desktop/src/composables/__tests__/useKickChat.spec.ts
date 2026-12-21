@@ -187,7 +187,7 @@ describe("useKickChat", () => {
 
     // Assert
     expect(invoke).toHaveBeenCalledWith("kick_set_channels", { channels: [["restored", 123]] });
-    expect(listen).toHaveBeenCalledTimes(4);
+    expect(listen).toHaveBeenCalledTimes(8);
     expect(unlisten).toHaveBeenCalledTimes(1);
     log.mockRestore();
   });
@@ -703,5 +703,134 @@ describe("useKickChat", () => {
     // Assert
     expect(aborted).toBe(true);
     expect(isJoining.value).toBe(false);
+  });
+
+  it("handles message deletion, chat clear, and pinned message events", async () => {
+    // Arrange
+    const handlers: Record<string, (event: { payload: any }) => void> = {};
+    vi.mocked(listen).mockImplementation(async (eventName, cb) => {
+      handlers[eventName] = cb as any;
+      return () => {};
+    });
+    const chat = useKickChat("xqc");
+    await flushPromises();
+
+    // Act: add two messages, delete one, pin, unpin, then clear
+    chat.addLocalMessage({
+      id: "m1",
+      channel: "xqc",
+      username: "u1",
+      display_name: "u1",
+      message: "first",
+      timestamp_ms: 1,
+      badges: [],
+    });
+    chat.addLocalMessage({
+      id: "m2",
+      channel: "xqc",
+      username: "u2",
+      display_name: "u2",
+      message: "second",
+      timestamp_ms: 2,
+      badges: [],
+    });
+
+    handlers["kick-chat-message-deleted"]?.({ payload: { channel: "xqc", message_id: "m1" } });
+    handlers["kick-chat-pinned-message"]?.({
+      payload: {
+        channel: "xqc",
+        message: {
+          id: "pin1",
+          channel: "xqc",
+          username: "mod",
+          display_name: "mod",
+          message: "Pinned notice",
+          timestamp_ms: 3,
+          badges: ["moderator"],
+        },
+      },
+    });
+
+    // Assert
+    expect(chat.channelMessagesMap.value["xqc"]?.map((m) => m.id)).toEqual(["m2"]);
+    expect(chat.pinnedMessagesMap.value["xqc"]?.id).toBe("pin1");
+
+    // Act: unpin and clear
+    handlers["kick-chat-unpinned-message"]?.({ payload: { channel: "xqc" } });
+    handlers["kick-chat-cleared"]?.({ payload: { channel: "xqc" } });
+
+    // Assert
+    expect(chat.pinnedMessagesMap.value["xqc"]).toBeNull();
+    expect(chat.channelMessagesMap.value["xqc"]).toEqual([]);
+  });
+
+  it("hydrates initial history, pinned message, and room settings on join", async () => {
+    // Arrange
+    vi.mocked(globalThis.fetch).mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes("/api/v1/channels/xqc")) {
+        return new Response(JSON.stringify({ id: 55, user_id: 99, chatroom: { id: 668 } }));
+      }
+      if (url.includes("/api/v2/channels/55/messages")) {
+        return new Response(
+          JSON.stringify({
+            data: {
+              messages: [
+                {
+                  id: "hist-1",
+                  content: "recent msg",
+                  created_at: "2026-12-20T00:00:00Z",
+                  sender: {
+                    username: "viewer",
+                    identity: {
+                      color: "#53FC18",
+                      badges_v2: [
+                        { badge_type: "moderator", selected: true },
+                        { badge_type: "og", selected: false },
+                      ],
+                    },
+                  },
+                },
+              ],
+              pinned_message: {
+                message: {
+                  id: "pin-hist",
+                  content: "Rules",
+                  sender: { username: "broadcaster", identity: { badges: [] } },
+                },
+              },
+            },
+          })
+        );
+      }
+      if (url.includes("/api/v2/channels/xqc/chatroom")) {
+        return new Response(
+          JSON.stringify({
+            slow_mode: { enabled: true, message_interval: 5 },
+            subscribers_mode: { enabled: true },
+            followers_mode: { enabled: false },
+            emotes_mode: { enabled: false },
+          })
+        );
+      }
+      return new Response("{}", { status: 404 });
+    });
+
+    const chat = useKickChat("xqc");
+
+    // Act
+    await chat.joinChannel();
+    await flushPromises();
+
+    // Assert
+    expect(chat.channelMessagesMap.value["xqc"]?.[0]?.id).toBe("hist-1");
+    expect(chat.channelMessagesMap.value["xqc"]?.[0]?.badges).toEqual(["moderator"]);
+    expect(chat.pinnedMessagesMap.value["xqc"]?.message).toBe("Rules");
+    expect(chat.roomSettingsMap.value["xqc"]).toEqual({
+      slowModeSeconds: 5,
+      subscribersOnly: true,
+      followersOnlyMinutes: null,
+      emotesOnly: false,
+    });
   });
 });

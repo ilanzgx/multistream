@@ -1031,6 +1031,7 @@ fn spawn_channel_poller(
         let mut seen_ticker_ids: HashSet<String> = HashSet::new();
         let mut last_restriction: Option<YouTubeChatRestrictionEvent> = None;
         let mut backoff_secs: u64 = 2;
+        let mut consecutive_bad_requests: u8 = 0;
 
         loop {
             let (auth, generation) = {
@@ -1214,8 +1215,24 @@ fn spawn_channel_poller(
                     return;
                 };
                 let data = match response {
-                    Ok((data, _)) => data,
+                    Ok((data, _)) => {
+                        consecutive_bad_requests = 0;
+                        data
+                    }
                     Err(error) => {
+                        let is_bad_request = error.to_string().contains("400 Bad Request");
+                        if is_bad_request {
+                            consecutive_bad_requests = consecutive_bad_requests.saturating_add(1);
+                            if consecutive_bad_requests >= 3 {
+                                log::info!(
+                                    "[YouTubeChat] stopping chat polling for {video_id} after {consecutive_bad_requests} consecutive 400 Bad Request responses (stream likely offline)"
+                                );
+                                emit_connection_state(&app, &video_id, "disabled");
+                                return;
+                            }
+                        } else {
+                            consecutive_bad_requests = 0;
+                        }
                         log::warn!("[YouTubeChat] get_live_chat failed for {video_id}: {error}");
                         emit_connection_state(&app, &video_id, "reconnecting");
                         break;
