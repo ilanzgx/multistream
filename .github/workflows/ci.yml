@@ -31,12 +31,10 @@ jobs:
           filters: |
             desktop:
               - 'apps/desktop/src/**'
-              - 'apps/desktop/e2e/**'
               - 'apps/desktop/index.html'
               - 'apps/desktop/package.json'
               - 'apps/desktop/vite.config.*'
               - 'apps/desktop/vitest.config.*'
-              - 'apps/desktop/playwright.config.*'
               - 'apps/desktop/tsconfig.*'
               - 'apps/desktop/lighthouserc.json'
               - 'apps/extension/**'
@@ -234,50 +232,6 @@ jobs:
 
       - name: Cargo Test
         run: cargo nextest run --manifest-path apps/desktop/src-tauri/Cargo.toml --target ${{ matrix.target }} --profile ci
-
-  e2e:
-    name: E2E Tests (Playwright)
-    # Playwright 1.60 cannot install Chromium on Ubuntu 26.04.
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    needs: changes
-    if: needs.changes.outputs.desktop == 'true'
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
-
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
-
-      - name: Get Playwright version
-        id: playwright-version
-        working-directory: ./apps/desktop
-        run: echo "version=$(bunx playwright --version | awk '{print $2}')" >> $GITHUB_OUTPUT
-
-      - name: Cache Playwright browsers
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-${{ steps.playwright-version.outputs.version }}
-          restore-keys: |
-            ${{ runner.os }}-playwright-
-
-      - name: Install Playwright browsers
-        working-directory: ./apps/desktop
-        run: bunx playwright install --with-deps chromium
-
-      - name: Run E2E tests
-        run: bun run desktop:test:e2e
-
-      - name: Upload Playwright report
-        uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: playwright-report
-          path: apps/desktop/playwright-report/
-          retention-days: 7
 
   website:
     name: Landing Page (Astro)

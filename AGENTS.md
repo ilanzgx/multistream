@@ -49,7 +49,7 @@ This repository contains custom, specialized skills for AI Agents located in the
 - **Native Sidecars:** Whisper.cpp (`whisper-cli`), Streamlink, FFmpeg
 - **Landing Website:** Astro 7 (SSG, zero-JS default), Tailwind CSS v4, Vercel
 - **Browser Extension:** Manifest V3 (Chromium Service Worker & Gecko background scripts)
-- **Testing & QA:** Vitest (AAA pattern), Playwright E2E, Cargo Nextest, Lighthouse CI
+- **Testing & QA:** Vitest (AAA pattern), Cargo Nextest, Lighthouse CI
 - **Monorepo & Tooling:** Bun workspaces, Oxlint, ESLint, Prettier, Husky, Commitlint
 
 ## Development
@@ -64,8 +64,6 @@ This repository contains custom, specialized skills for AI Agents located in the
 | **Tests (Frontend Single)** | `bun run desktop:test -- <filename>` |
 | **Tests (Backend)**     | `bun run desktop:test:backend`       |
 | **Coverage**            | `bun run desktop:test:coverage`      |
-| **Tests (E2E)**         | `bun run desktop:test:e2e`           |
-| **Tests (UI)**          | `bun run desktop:test:e2e:ui`        |
 | **Type Check**          | `bun run desktop:typecheck`          |
 | **Linting**             | `bun run lint`                       |
 | **i18n Check**          | `bun run i18n:check`                 |
@@ -122,9 +120,7 @@ _(See [`multistream-website`](.agents/skills/website/SKILL.md) for full guide)_
 
 - **Unit/Integration:** Implemented using `vitest` in the `apps/desktop/src/` directory.
   - **Pattern:** Always structure unit tests using the AAA (Arrange, Act, Assert) pattern. Clearly separate the phases in every test case using explicit comments: `// Arrange`, `// Act`, and `// Assert`.
-- **E2E:** Implemented using `Playwright` in the `apps/desktop/e2e/` directory.
-  - **Pattern:** Target UI elements using the `data-testid` attribute (e.g., `page.getByTestId(...)`) to decouple tests from CSS classes.
-  - **State Isolation:** Ensure persistent state (like `localStorage`) is cleared or initialized correctly via `page.evaluate()` at the start of tests to avoid flaky runs.
+- **Desktop UI Verification:** Performed live against the running Tauri app via **Tauri MCP** (`driver_session`, `webview_screenshot`, `webview_interact`, `webview_execute_js`).
 
 ### Git
 

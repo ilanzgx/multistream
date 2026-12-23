@@ -92,7 +92,6 @@ multistream/
 │       └── release.yml           # Cross-platform Tauri release bundler & updater publisher
 ├── apps/
 │   ├── desktop/                  # Tauri 2 Desktop Application
-│   │   ├── e2e/                  # Playwright end-to-end desktop test suite
 │   │   ├── src/                  # Vue 3 Frontend source code
 │   │   │   ├── assets/           # Static images, icons, and branding
 │   │   │   ├── components/       # Vue UI components (chat, stream, main, dialogs, ui)
@@ -767,18 +766,12 @@ Multistream employs a zero-compromise, multi-stage Quality Assurance (QA) Gate s
 │     └── Windows x86_64 (MSVC) ──► WinRT notifications, WebView2 SDK, WASAPI CPAL       │
 │                                           │                                            │
 │                                           ▼                                            │
-│   [Gate 4: End-to-End System Tests (Playwright)]                                       │
-│     ├── Chromium Desktop Run ───► Complete user journey & state isolation              │
-│     ├── Grid Manipulation ──────► FLIP animations, drag-and-drop, stream additions     │
-│     └── Artifact Preservation ──► Screenshots, DOM snapshots, network traces          │
-│                                           │                                            │
-│                                           ▼                                            │
-│   [Gate 5: Automated Performance, Accessibility & SEO Audits (Lighthouse CI)]          │
+│   [Gate 4: Automated Performance, Accessibility & SEO Audits (Lighthouse CI)]          │
 │     ├── Desktop App Audit ──────► Desktop preset (1280x720): Perf >= 70, A11y >= 90   │
 │     └── Website SSG Audit ──────► Multi-locale (/en/, /pt-br/): A11y >= 95, SEO >= 95 │
 │                                           │                                            │
 │                                           ▼                                            │
-│   [Gate 6: Release & Binary Verification Gate]                                         │
+│   [Gate 5: Release & Binary Verification Gate]                                         │
 │     ├── Semantic Version Sync ──► 6 configuration files kept in strict sync            │
 │     ├── Minisign Code Signing ──► Ed25519 payload signing with encrypted private key   │
 │     └── Tauri Updater Artifact ─► latest.json signature manifest generation           │
@@ -844,17 +837,7 @@ Testing is executed with `cargo nextest run --profile ci` combined with cross-co
 
 ---
 
-### 7.5 Gate 4: End-to-End System Tests (Playwright E2E)
-
-Desktop end-to-end tests live in `apps/desktop/e2e/` and execute against a headless Chromium browser in GitHub Actions:
-- **Decoupled Test IDs:** UI elements are targeted via explicit `data-testid` attributes (e.g. `page.getByTestId('stream-item-gaules')`) to prevent tests from failing on CSS or layout changes.
-- **State Initialization:** Local storage state is explicitly initialized or reset before test runs using `page.evaluate()` to guarantee test repeatability.
-- **Interaction Coverage:** Tests validate user journeys: stream addition via input bar, stream deletion, grid transitions, focus mode toggles, chat switching, and settings persistence.
-- **Failure Artifacts:** Playwright automatically captures and stores trace logs, screenshots, and video recordings as CI artifacts retained for 7 days upon test failure.
-
----
-
-### 7.6 Gate 5: Automated Performance, Accessibility & SEO Audits (Lighthouse CI)
+### 7.5 Gate 4: Automated Performance, Accessibility & SEO Audits (Lighthouse CI)
 
 Multistream enforces strict performance and accessibility thresholds on both the desktop application and the landing website using `@lhci/cli` (`treosh/lighthouse-ci-action`):
 
@@ -901,7 +884,6 @@ When a new version tag is pushed, the `release.yml` pipeline triggers:
 | `bun run desktop:typecheck` | Run `vue-tsc` type checker across the desktop frontend |
 | `bun run desktop:test` | Run Vitest frontend unit tests |
 | `bun run desktop:test:backend` | Run Rust backend tests via `cargo nextest` |
-| `bun run desktop:test:e2e` | Run Playwright end-to-end tests |
 | `bun run website:dev` | Start Astro development server for the landing website |
 | `bun run website:build` | Build static production assets for the landing website |
 | `bun run extension:check` | Statically validate browser extension background syntax |
