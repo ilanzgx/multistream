@@ -55,6 +55,15 @@ pub(super) async fn identify(platform: &str, channel: &str) -> Broadcast {
     }))
 }
 
+#[derive(Debug, PartialEq)]
+pub(super) enum RetryOutcome {
+    Resume,
+    Ended,
+    ChangedBroadcast,
+    TimedOut,
+    Unidentified,
+}
+
 #[derive(Default)]
 pub(super) struct Retry {
     pub deadline: Option<Instant>,
@@ -62,7 +71,26 @@ pub(super) struct Retry {
 }
 
 impl Retry {
-    pub async fn next(&mut self, platform: &str, channel: &str, original: &Broadcast) -> bool {
+    pub async fn after_exit(
+        &mut self,
+        platform: &str,
+        channel: &str,
+        original: &mut Option<Broadcast>,
+        identity: impl std::future::Future<Output = Broadcast>,
+    ) -> RetryOutcome {
+        let id = match original {
+            Some(id) => id,
+            None => original.insert(identity.await),
+        };
+        self.next(platform, channel, id).await
+    }
+
+    async fn next(&mut self, platform: &str, channel: &str, original: &Broadcast) -> RetryOutcome {
+        match original {
+            Broadcast::Unknown => return RetryOutcome::Unidentified,
+            Broadcast::Ended => return RetryOutcome::Ended,
+            Broadcast::Live(_) => {}
+        }
         self.next_with(original, || async {
             // A clean Streamlink exit can also mean a stalled YouTube playlist.
             if platform == "youtube" {
@@ -82,7 +110,7 @@ impl Retry {
         &mut self,
         original: &Broadcast,
         identify: impl Fn() -> F,
-    ) -> bool {
+    ) -> RetryOutcome {
         let deadline = *self
             .deadline
             .get_or_insert_with(|| Instant::now() + Duration::from_secs(60));
@@ -93,19 +121,41 @@ impl Retry {
                 sleep(Duration::from_secs(delay)).await;
                 match identify().await {
                     Broadcast::Unknown => continue,
-                    Broadcast::Ended => return false,
-                    current => return current == *original,
+                    Broadcast::Ended => return RetryOutcome::Ended,
+                    current if current == *original => return RetryOutcome::Resume,
+                    _ => return RetryOutcome::ChangedBroadcast,
                 }
             }
         })
         .await
-        .unwrap_or(false)
+        .unwrap_or(RetryOutcome::TimedOut)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn unidentified_broadcast_is_not_a_confirmed_end() {
+        // Arrange
+        let mut retry = Retry::default();
+        // Act
+        let early = retry
+            .after_exit("kick", "alice", &mut Some(Broadcast::Unknown), async {
+                panic!("already identified")
+            })
+            .await;
+        let late = retry
+            .after_exit("kick", "alice", &mut None, async { Broadcast::Unknown })
+            .await;
+        let ended = retry.next("kick", "alice", &Broadcast::Ended).await;
+        // Assert
+        assert_eq!(early, RetryOutcome::Unidentified);
+        assert_eq!(late, early);
+        assert_eq!(ended, RetryOutcome::Ended);
+        assert!(retry.deadline.is_none());
+    }
+
     #[tokio::test]
     async fn cancellation_drops_pending_retry_and_does_not_extend_deadline() {
         // Arrange
@@ -124,7 +174,7 @@ mod tests {
 
         // Assert
         assert!(cancelled.is_err());
-        assert!(!expired);
+        assert_eq!(expired, RetryOutcome::TimedOut);
         assert_eq!(retry.deadline, Some(deadline));
     }
 
@@ -134,16 +184,19 @@ mod tests {
         let original = Broadcast::Live("video".into());
         let mut same = Retry::default();
         let mut changed = Retry::default();
+        let mut ended = Retry::default();
 
         // Act
-        let (resume, reject) = tokio::join!(
+        let (offline, resume, reject) = tokio::join!(
+            ended.next_with(&original, || async { Broadcast::Ended }),
             same.next_with(&original, || async { Broadcast::Live("video".into()) }),
             changed.next_with(&original, || async { Broadcast::Live("another".into()) })
         );
 
         // Assert
-        assert!(resume);
-        assert!(!reject);
+        assert_eq!(offline, RetryOutcome::Ended);
+        assert_eq!(resume, RetryOutcome::Resume);
+        assert_eq!(reject, RetryOutcome::ChangedBroadcast);
     }
 
     #[test]

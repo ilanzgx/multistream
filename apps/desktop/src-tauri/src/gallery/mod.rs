@@ -142,6 +142,15 @@ pub async fn gallery_folder(
 }
 
 fn rename(path: &Path, item: &Item, stem: &str) -> Result<PathBuf, String> {
+    rename_with(path, item, stem, |source| fs::remove_file(source))
+}
+
+fn rename_with(
+    path: &Path,
+    item: &Item,
+    stem: &str,
+    remove_source: impl FnOnce(&Path) -> std::io::Result<()>,
+) -> Result<PathBuf, String> {
     let stem = stem.trim();
     if stem.is_empty()
         || stem.starts_with('.')
@@ -158,16 +167,20 @@ fn rename(path: &Path, item: &Item, stem: &str) -> Result<PathBuf, String> {
     if dest == item.path {
         return Ok(dest);
     }
-    let mut data = read(path)?;
+    let previous = read(path)?;
+    let mut data = previous.clone();
     data.aliases.remove(&item.path);
     data.aliases.insert(dest.clone(), item.original.clone());
     // Never replace an existing destination, even if it appears during the rename.
     fs::hard_link(&item.path, &dest).map_err(|e| e.to_string())?;
-    if let Err(e) =
-        write(path, &data).and_then(|_| fs::remove_file(&item.path).map_err(|e| e.to_string()))
-    {
+    if let Err(e) = write(path, &data) {
         let _ = fs::remove_file(&dest);
         return Err(e);
+    }
+    if let Err(e) = remove_source(&item.path) {
+        let _ = fs::remove_file(&dest);
+        let _ = write(path, &previous);
+        return Err(e.to_string());
     }
     Ok(dest)
 }
@@ -246,6 +259,38 @@ pub async fn gallery_action(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn failed_second_rename_restores_previous_alias() {
+        // Arrange
+        let dir = tempfile::tempdir().unwrap();
+        let config = dir.path().join("gallery.json");
+        fs::write(dir.path().join("kick_name_2026-12-21_12-00-00.mp4"), [1]).unwrap();
+        let scan = || {
+            Catalog::scan(
+                vec![dir.path().to_owned()],
+                &read(&config).unwrap(),
+                &Catalog::default(),
+            )
+        };
+        let original = scan();
+        let first = rename(&config, original.files.values().next().unwrap(), "first").unwrap();
+        let catalog = scan();
+        // Act
+        let result = rename_with(
+            &config,
+            catalog.files.values().next().unwrap(),
+            "second",
+            |_| Err(std::io::ErrorKind::PermissionDenied.into()),
+        );
+        let restored = scan();
+        // Assert
+        assert!(result.is_err());
+        assert_eq!(fs::read(first).unwrap(), [1]);
+        assert!(!dir.path().join("second.mp4").exists());
+        assert_eq!(read(&config).unwrap().aliases.len(), 1);
+        assert_eq!(restored.files.values().next().unwrap().channel, "name");
+    }
+
     #[test]
     fn rename_keeps_identity_and_blocks_overwrite() {
         // Arrange

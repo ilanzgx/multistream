@@ -11,7 +11,7 @@ use super::disk::{check_disk_space, Pressure};
 use super::error::RecordingError;
 use super::orphan::OrphanRecording;
 use super::paths::{final_path, temp_path};
-use super::reconnect::{identify, Broadcast, Retry};
+use super::reconnect::{identify, Broadcast, Retry, RetryOutcome};
 use super::state::{RecordingEntry, RecordingManager, RecordingStatus, StopReason};
 use super::utils::{build_stream_url, ffmpeg_remux_args, is_recording_supported, streamlink_args};
 use super::validation::{
@@ -243,7 +243,7 @@ pub async fn start_recording(
                 }
                 if entry.stop_reason.is_some()
                     || (previous == 0 && size < MIN_CAPTURE_BYTES)
-                    || matches!(original, Some(Broadcast::Unknown | Broadcast::Ended))
+                    || matches!(original, Some(Broadcast::Ended))
                 {
                     break status;
                 }
@@ -258,20 +258,15 @@ pub async fn start_recording(
                     },
                 );
                 drop(entries);
-                let wait = async {
-                    let id = match original.take() {
-                        Some(id) => id,
-                        None => identity.as_mut().await,
-                    };
-                    let resume = matches!(id, Broadcast::Live(_))
-                        && retry.next(&platform, &channel, &id).await;
-                    original = Some(id);
-                    resume
-                };
+                let wait = retry.after_exit(&platform, &channel, &mut original, identity.as_mut());
                 tokio::pin!(wait);
                 loop {
                     tokio::select! {
-                        resume=&mut wait=>{if !resume {break 'capture status} break;}
+                        outcome = &mut wait => match outcome {
+                            RetryOutcome::Resume => break,
+                            RetryOutcome::TimedOut | RetryOutcome::Unidentified => break 'capture None,
+                            RetryOutcome::Ended | RetryOutcome::ChangedBroadcast => break 'capture status,
+                        },
                         _=&mut timeout,if timed=>{
                             let _=stop_recording(app_clone.clone(),app_clone.state::<RecordingManager>(),sid.clone()).await;
                             break 'capture status;
@@ -400,8 +395,7 @@ pub async fn start_recording(
         };
 
         let is_user_stop = matches!(stop_reason, StopReason::UserRequested);
-        let partial =
-            matches!(stop_reason, StopReason::DiskSpace) || (!is_user_stop && exit_code != Some(0));
+        let partial = is_partial_capture(&stop_reason, exit_code);
         if !partial
             && !is_user_stop
             && capture_size(&ts_path).is_ok_and(|size| size >= MIN_CAPTURE_BYTES)
@@ -429,6 +423,14 @@ pub async fn start_recording(
     });
 
     Ok(())
+}
+
+fn is_partial_capture(reason: &StopReason, exit_code: Option<i32>) -> bool {
+    match reason {
+        StopReason::UserRequested => false,
+        StopReason::DiskSpace => true,
+        StopReason::StreamEnded => exit_code != Some(0),
+    }
 }
 
 async fn kill_streamlink_pid(pid: u32) {
@@ -538,8 +540,17 @@ pub async fn scan_orphans(
     _app: AppHandle,
     state: State<'_, RecordingManager>,
     output_dir: Option<String>,
+    folders: Option<Vec<String>>,
 ) -> Result<Vec<OrphanRecording>, RecordingError> {
-    let mut orphans = super::orphan::scan_orphans(output_dir);
+    let mut orphans = tokio::task::spawn_blocking(move || {
+        super::orphan::scan_roots(
+            std::iter::once(None)
+                .chain(output_dir.map(Some))
+                .chain(folders.unwrap_or_default().into_iter().map(Some)),
+        )
+    })
+    .await
+    .map_err(|e| RecordingError::PathError(e.to_string()))?;
 
     let active_paths: std::collections::HashSet<std::path::PathBuf> = {
         let entries = state.entries.lock().await;
@@ -1262,6 +1273,20 @@ fn publish_remux(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn incomplete_capture_warns_unless_stop_was_requested() {
+        // Arrange
+        let interrupted = None;
+        // Act
+        let partial = is_partial_capture(&StopReason::StreamEnded, interrupted);
+        let stopped = is_partial_capture(&StopReason::UserRequested, interrupted);
+        let complete = is_partial_capture(&StopReason::StreamEnded, Some(0));
+        let disk = is_partial_capture(&StopReason::DiskSpace, Some(0));
+        // Assert
+        assert!(partial && disk);
+        assert!(!stopped && !complete);
+    }
 
     #[test]
     fn unreadable_capture_is_not_classified_as_empty() {
