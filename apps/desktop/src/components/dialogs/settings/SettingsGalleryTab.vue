@@ -99,7 +99,13 @@ const actionStyle =
           @click="filters.kind = key"
         >
           <span class="truncate">{{ t("gallery." + key) }}</span
-          ><span class="text-gray-400 tabular-nums">{{ count }}</span>
+          ><span
+            class="shrink-0 rounded-full px-1.5 py-0.5 text-[11px] font-normal leading-none tabular-nums transition-colors"
+            :class="
+              filters.kind === key ? 'bg-white/15 text-gray-100' : 'bg-white/[0.08] text-gray-300'
+            "
+            >{{ count }}</span
+          >
         </button>
       </div>
       <button
@@ -295,14 +301,6 @@ const actionStyle =
         <span class="ml-2">{{ size(listing?.bytes ?? 0) }}</span></span
       >
       <nav class="flex items-center gap-0.5" :aria-label="t('gallery.title')">
-        <button
-          class="tool"
-          :disabled="page <= 1 || busy"
-          :title="t('gallery.previous')"
-          @click="jump(page - 1)"
-        >
-          <ChevronLeft />
-        </button>
         <template v-for="(n, i) in pages" :key="n"
           ><span v-if="i && n - (pages[i - 1] ?? 0) > 1" class="px-1">…</span>
           <button
@@ -314,15 +312,25 @@ const actionStyle =
             {{ n }}
           </button></template
         >
-        <button
-          class="tool"
-          data-testid="gallery-next"
-          :disabled="page >= last || busy"
-          :title="t('gallery.next')"
-          @click="jump(page + 1)"
-        >
-          <ChevronRight />
-        </button>
+        <div class="ml-1 flex items-center gap-0.5 border-l border-[#2a2d33]/60 pl-1.5">
+          <button
+            class="tool"
+            :disabled="page <= 1 || busy"
+            :title="t('gallery.previous')"
+            @click="jump(page - 1)"
+          >
+            <ChevronLeft />
+          </button>
+          <button
+            class="tool"
+            data-testid="gallery-next"
+            :disabled="page >= last || busy"
+            :title="t('gallery.next')"
+            @click="jump(page + 1)"
+          >
+            <ChevronRight />
+          </button>
+        </div>
       </nav>
     </footer>
     <GalleryViewer
