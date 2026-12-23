@@ -272,7 +272,15 @@ pub async fn start_recording(
                             break 'capture status;
                         }
                         _=tokio::time::sleep(Duration::from_millis(100))=>{
-                            if manager.entries.lock().await.get(&sid).is_none_or(|e|e.stop_reason.is_some()){break 'capture status}
+                            if manager
+                                .entries
+                                .lock()
+                                .await
+                                .get(&sid)
+                                .map_or(true, |e| e.stop_reason.is_some())
+                            {
+                                break 'capture status;
+                            }
                         }
                     }
                 }

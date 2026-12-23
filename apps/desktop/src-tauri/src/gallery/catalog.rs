@@ -184,10 +184,10 @@ impl Catalog {
             .values()
             .filter(|i| {
                 (q.platform.is_empty() || q.platform == i.platform)
-                    && q.from.is_none_or(|t| i.date >= t)
-                    && q.until.is_none_or(|t| i.date < t)
-                    && q.min.is_none_or(|n| i.size >= n)
-                    && q.max.is_none_or(|n| i.size < n)
+                    && q.from.map_or(true, |t| i.date >= t)
+                    && q.until.map_or(true, |t| i.date < t)
+                    && q.min.map_or(true, |n| i.size >= n)
+                    && q.max.map_or(true, |n| i.size < n)
                     && (term.is_empty()
                         || [&i.name, &i.platform, &i.channel, &i.original]
                             .iter()
