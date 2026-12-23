@@ -9,6 +9,7 @@ colors:
   surface-panel: "#14161a"
   surface-input: "#0f1115"
   surface-card: "#181a1f"
+  surface-elevated: "#1e2127"
   surface-active: "#2a2d33"
   border-subtle: "#1f2227"
   border-base: "#2a2d33"
@@ -173,7 +174,7 @@ The desktop interface uses a strict 3-column docked shell:
    - **Focused Stream Mode:** Asymmetric grid (`display: grid; gap: 2px; gridTemplateColumns: 25% 75%`). Non-focused tiles stack along the left 25% column while the focused stream spans the full 75% right column.
    - **FLIP Transitions:** Stream focus and reorder transitions calculate bounding rect deltas and animate smoothly with `transform 0.3s cubic-bezier(0.25, 0.8, 0.25, 1)`.
    - **Drag & Drop:** Draggable cells via top handle (`GripVertical`), target drop cell highlighted with `bg-blue-500/10 ring-2 ring-blue-500`.
-3. **Right Control Deck (`SidebarPanel.vue`):** Retractable side panel (`w-80` / 320px expanded, `w-0` collapsed) housing chat feeds, transcription logs, and the 5-column utility action button dock.
+3. **Right Control Deck (`SidebarPanel.vue`):** Retractable side panel (`w-80` / 320px expanded, `w-0` collapsed) housing chat feeds, transcription logs, the 6-button utility action dock (Add, Settings, Share, Recordings, Fullscreen, Collapse), and a minimalist footer that shows the app version at rest or switches to a centered active recording indicator (`● Recordings (N) · 00:00:00`) while recording.
 
 ## Elevation & Depth
 
@@ -248,9 +249,18 @@ Form geometry favors clean, compact rounded rectangles that maximize video viewp
 - **Transitions:** `TransitionGroup` with 0.3s cubic bezier curves and height collapsing.
 - **Progress Bar:** `h-1.5 bg-[#0f1115] rounded-full border border-[#2a2d33]/50` filled with `bg-white`.
 
-### Settings Tabs & Segmented Controls (`SettingsDialog.vue`)
-- **Segmented Quality Controls:** Container `bg-[#14161a] border border-[#2a2d33]/60 p-1.5 rounded-xl`. Active option `bg-white text-black font-semibold rounded-md shadow-sm`, inactive `text-gray-400 hover:text-white hover:bg-white/5`.
-- **Language Grid:** 10 supported locale cards with flag SVGs and localized names.
+### Settings Dialog & Vertical Navigation (`SettingsDialog.vue`)
+- **Dialog Shell:** Two-column desktop preferences layout (`md:max-w-[920px]`, `h-210 max-h-[90vh]`, `p-0`, `overflow-hidden`) without a redundant bottom `DialogFooter`.
+- **Left Vertical Sidebar (`w-[200px]`):** Deep neutral surface (`bg-[#0f1115]`, `border-r border-[#2a2d33]/60`) with `orientation="vertical"` Reka UI tabs. Uses a subtle horizontal divider between core preferences (`General`, `Data`, `Connections`) and media features (`Transcription`, `Recording`, `Gallery`), with `About` pinned to the bottom. Active items use `bg-[#1e2127] text-white`; inactive items use `text-gray-400 hover:bg-white/[0.04]`.
+- **Right Content Panel (`bg-[#14161a]`):** Fixed `h-13` top header (`border-b border-[#2a2d33]/60`) displaying the active tab title aligned with the integrated `<DialogClose>` `×` button, above a dedicated scrollable content area (`px-6 py-5`) or full-height flex container for Gallery.
+- **Segmented Quality Controls (`SettingsRecordingTab.vue`):** Container `bg-[#14161a] border border-[#2a2d33]/60 p-1 rounded-lg`. Active option uses elevated dark surface (`bg-[#2a2d33]` / subtle border) with crisp white text; inactive options use `text-gray-400 hover:text-white`.
+- **Recording Directories List (`SettingsRecordingTab.vue`):** Minimalist flat list displaying the resolved system default path with a `(System disk)` suffix alongside user-registered folders, one-click primary selection indicator (`Primary` badge), and add/remove actions.
+- **Language Grid (`SettingsGeneralTab.vue`):** 5×2 grid of 10 supported locale cards with flag SVGs and localized names.
+
+### Local Media Gallery (`SettingsGalleryTab.vue`, `GalleryViewer.vue`)
+- **Filter Bar & Counts:** Segmented category tabs (`All`, `Recordings`, `Screenshots`) with high-contrast tabular item count pills, search input, platform selector, and refresh/selection actions.
+- **Media Grid:** Responsive 4-column grid of 16:9 thumbnail cards with platform icon, channel name, and timestamp, paired with a compact bottom bar showing item count, total size, and right-aligned fixed `< >` pagination controls.
+- **Expanded Viewer & Details Dialog:** Fullscreen media preview with lightweight GPU opacity transitions between images, and a minimalist open `<dl>` Details dialog displaying FFmpeg media metadata and file actions.
 
 ### Onboarding Tour Card (`OnboardingTour.vue`)
 - **Container Stability:** Fixed `h-[480px]` with `min-h-[64px]` header eliminating layout shift during step transitions.

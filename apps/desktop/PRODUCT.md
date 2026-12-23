@@ -4,7 +4,7 @@
 
 ## Platform
 
-web
+desktop (Tauri 2 + Rust for Windows, macOS, and Linux, with web preview fallback)
 
 ## Users
 
@@ -28,17 +28,22 @@ Multistream eliminates browser dependency ("Zero-Browser Workflow") by providing
 
 - **Multi-Platform Video Engine:**
   - **Twitch:** Official embedded player or experimental native HLS player via `Hls.js` and `<video>` with stream quality selector, buffering backoff, and 30s offline auto-recovery polling.
-  - **Kick:** Embedded player with automated Cloudflare bypass, OAuth token auto-refresh on 401/403, and Pusher WebSocket chat subscription.
-  - **YouTube:** 100% local, zero-API-quota scraping in Rust. Two-phase discovery pipeline (Phase 1 gatekeeper `/@handle/live`, Phase 2 tiered discovery `/@handle/streams` and home shelf fallback to defeat the 30-item pagination trap). Throttled through a global 4-permit semaphore and a 45s TTL cache. Frontend requires a 10-minute continuous offline window before removing channels from the sidebar.
+  - **Kick:** Official embedded player or experimental native HLS player, automated Cloudflare bypass via `rustls`, OAuth token auto-refresh on 401/403, Pusher WebSocket chat subscription with automatic Pusher key self-healing and disk cache.
+  - **YouTube:** 100% local, zero-API-quota scraping in Rust. Two-phase discovery pipeline (Phase 1 gatekeeper `/@handle/live`, Phase 2 tiered discovery `/@handle/streams` and home shelf fallback to defeat the 30-item pagination trap). Throttled through a global 4-permit semaphore and a 45s TTL cache. Frontend keeps a previously live channel visible through nine distinct conclusive offline observations and removes it on the tenth. Native live chat on desktop via InnerTube HTTP polling.
   - **Custom Streams:** Secure protocol normalization (strictly `http:`/`https:`) with immediate garbage collection.
 - **Unified & Native Chat:**
-  - **Unified Chat:** Strictly read-only multiplexing Twitch (IRC over WebSocket) and Kick (Pusher WebSocket) into a single feed with channel color strips, avatars, and inline platform icons.
+  - **Unified Chat:** Strictly read-only multiplexing Twitch (IRC over WebSocket), Kick (Pusher WebSocket), and YouTube (InnerTube polling on desktop) into a single feed with channel color strips, avatars, and inline platform icons.
   - **Native Individual Chat:** Message dispatching via Rust IPC with optimistic UI injection (`isPending=true`) and smart reverse-iteration rollback on IRC `NOTICE` or Pusher errors.
   - **Rich Chat Editor:** Contenteditable editor supporting inline 3rd-party emotes (Twitch, 7TV, BetterTTV, FrankerFaceZ), caret range preservation, and an emote picker with an iframe blur guard.
-- **Local Stream Recording:**
+- **Local Stream Recording & Screenshots:**
   - Sidecar management for Streamlink and FFmpeg.
   - On-the-fly container remuxing directly into `.mp4` (`-c copy`) without lossy video re-encoding, preserving native source quality with negligible CPU overhead.
-  - Strict path traversal sanitization, directory picking via native Tauri file dialogs, and recording state restoration on WebView reload (`list_recordings`).
+  - Multi-directory recording support (`recordingPaths`) with a selectable primary target folder alongside the system default (`Videos/Multistream`), strict path traversal sanitization, native Tauri folder pickers, and recording state restoration on WebView reload (`list_recordings`).
+  - Automatic recording rules per channel, full Recording Manager (active recordings, completed list with trash deletion, and incomplete recording recovery), and per-stream screenshot capture.
+- **Local Media Gallery:**
+  - Unified local library aggregating recordings and screenshots across all registered recording directories.
+  - Category tabs (`All`, `Recordings`, `Screenshots`) with live counts, search, platform filtering, pagination, expanded media viewer with subtle opacity transitions, FFmpeg metadata details dialog, and OS trash deletion.
+  - On-demand thumbnail generation with separated image (4-permit) and FFmpeg (2-permit) semaphores, single-spawn FFmpeg probe+frame extraction, and persistent disk cache (up to 100 MiB in `app_cache_dir/gallery-thumbnails`).
 - **Local AI Live Transcription (Whisper.cpp):**
   - Offline speech-to-text powered by Whisper.cpp (`whisper-cli`) executing on CPU.
   - System audio loopback capture via CPAL (Windows-only) without microphone access.
@@ -61,7 +66,7 @@ Multistream eliminates browser dependency ("Zero-Browser Workflow") by providing
 
 ## Evidence on Hand
 
-- Architecture documentation: `docs/architecture.md` and `docs/youtube-live-architecture.md`
+- Architecture documentation: `docs/architecture.md`, `docs/youtube-live-architecture.md`, and `docs/kick-credentials-self-healing.md`
 - Frontend code & composables: `apps/desktop/src/`
 - Rust backend core & IPC: `apps/desktop/src-tauri/`
 - Monorepo rules: `AGENTS.md`
