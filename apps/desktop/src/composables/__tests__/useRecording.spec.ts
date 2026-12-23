@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { useRecording, __test_resetState } from "../useRecording";
+import * as recordingRules from "../useRecordingRules";
+import { useRecording, __test_resetState, remuxPercent, remuxProgressMap } from "../useRecording";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { toast } from "@/composables/useToast";
@@ -44,6 +45,20 @@ describe("useRecording", () => {
     vi.unstubAllGlobals();
   });
 
+  it("starts remux empty and reserves completion for publication", () => {
+    // Arrange
+    const samples = [
+      [0, 0],
+      [10, 0],
+      [100, 200],
+      [201, 200],
+    ] as const;
+    // Act
+    const values = samples.map(([bytes, total]) => remuxPercent(bytes, total));
+    // Assert
+    expect(values).toEqual([0, 0, 50, 99]);
+  });
+
   const mockStream: Stream = {
     id: "stream1",
     channel: "testchannel",
@@ -55,6 +70,118 @@ describe("useRecording", () => {
     channel: "customchannel",
     platform: "custom",
   };
+
+  it("reattaches a reopened player and preserves a timed capture on cancel or background", async () => {
+    // Arrange
+    const scope = effectScope();
+    const rec = scope.run(() => useRecording())!;
+    rec.closeChoice.value = "ask";
+    const reopened = { ...mockStream, id: "new", channel: "TestChannel" };
+    await rec.startRecording(mockStream, "360p", { durationSeconds: 600, outputDir: "Videos" });
+
+    // Act
+    await rec.startRecording(reopened);
+    const cancelled = rec.beforeClose([reopened]);
+    rec.decideClose("cancel", true);
+    const kept = rec.beforeClose([reopened]);
+    rec.decideClose("background");
+
+    // Assert
+    expect(await cancelled).toBe(false);
+    expect(await kept).toBe(true);
+    expect(rec.closeChoice.value).toBe("ask");
+    expect(rec.recordingFor(reopened)?.streamId).toBe(mockStream.id);
+    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(invoke).toHaveBeenCalledWith(
+      "start_recording",
+      expect.objectContaining({ durationSeconds: 600, outputDir: "Videos" })
+    );
+    scope.stop();
+  });
+
+  it("stops only the selected YouTube video and remembers the decision", async () => {
+    // Arrange
+    const scope = effectScope();
+    const rec = scope.run(() => useRecording())!;
+    const video = { ...mockStream, platform: "youtube" as const };
+    const other = { ...video, id: "other", channel: video.channel.toUpperCase() };
+    await rec.startRecording(video);
+    await rec.startRecording(other);
+
+    // Act
+    const result = rec.beforeClose([video]);
+    rec.decideClose("stop", true);
+
+    // Assert
+    expect(await result).toBe(true);
+    expect(rec.closeChoice.value).toBe("stop");
+    expect(rec.isRecording(other.id)).toBe(true);
+    expect(invoke).toHaveBeenCalledWith("stop_recording", { streamId: video.id });
+    rec.closeChoice.value = "ask";
+    scope.stop();
+  });
+
+  const snapshot = {
+    streamId: mockStream.id,
+    channel: mockStream.channel,
+    platform: mockStream.platform,
+    quality: "720p",
+    status: "recording",
+    elapsed: 123,
+  };
+
+  it("restores both timers across reloads without touching the capture processes", async () => {
+    // Arrange
+    vi.useFakeTimers();
+    const scope = effectScope();
+    const api = scope.run(() => useRecording())!;
+    const active = [snapshot, { ...snapshot, streamId: "second", status: "starting", elapsed: 80 }];
+    vi.mocked(invoke).mockResolvedValueOnce(active).mockResolvedValueOnce(active);
+
+    try {
+      // Act
+      await api.restoreRecordings();
+      await api.restoreRecordings();
+      vi.advanceTimersByTime(2000);
+
+      // Assert
+      expect(api.recordings.size).toBe(2);
+      expect(api.getState(mockStream.id)).toMatchObject({ elapsed: 125, quality: "720p" });
+      expect(api.getState("second")?.elapsed).toBe(82);
+      expect(vi.mocked(invoke).mock.calls).toEqual([["list_recordings"], ["list_recordings"]]);
+    } finally {
+      scope.stop();
+      __test_resetState();
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not restore a capture that finished while listing recordings", async () => {
+    // Arrange
+    const scope = effectScope();
+    const api = scope.run(() => useRecording())!;
+    const finished = vi
+      .mocked(listen)
+      .mock.calls.find(([name]) => name === "recording:remux-finished")![1];
+    vi.mocked(invoke)
+      .mockImplementationOnce(async () => {
+        finished({
+          event: "recording:remux-finished",
+          id: 1,
+          payload: { streamId: mockStream.id },
+        });
+        return [snapshot];
+      })
+      .mockResolvedValueOnce([]);
+
+    // Act
+    await api.restoreRecordings();
+
+    // Assert
+    expect(invoke).toHaveBeenCalledTimes(2);
+    expect(api.getState(mockStream.id)).toBeUndefined();
+    scope.stop();
+  });
 
   it("should prevent recording custom streams", async () => {
     // Arrange
@@ -83,7 +210,10 @@ describe("useRecording", () => {
     expect(isRecording(mockStream.id)).toBe(true);
     expect(getState(mockStream.id)?.status).toBe("starting");
     expect(getState(mockStream.id)?.quality).toBe("1080p");
-    expect(toast.info).toHaveBeenCalledWith("settings.recording.starting Quality: 1080p");
+    expect(toast.info).toHaveBeenCalledTimes(1);
+    expect(toast.info).toHaveBeenCalledWith(
+      "settings.recording.starting settings.recording.qualityPrefixsettings.recording.quality1080p"
+    );
     expect(invoke).toHaveBeenCalledWith("start_recording", {
       streamId: mockStream.id,
       channel: mockStream.channel,
@@ -303,6 +433,51 @@ describe("useRecording", () => {
       return call ? call[1] : undefined;
     }
 
+    it("updates only the active capture and remembers completed outputs once", async () => {
+      // Arrange
+      const scope = effectScope();
+      const api = scope.run(() => useRecording())!;
+      await api.startRecording(mockStream);
+      const payload = {
+        streamId: mockStream.id,
+        resultId: "output",
+        filename: "capture.mp4",
+        sizeBytes: 30,
+        partial: false,
+      };
+
+      // Act
+      getListener("recording:progress")?.({ payload: { streamId: mockStream.id, bytes: 42 } });
+      const size = api.getState(mockStream.id)?.bytes;
+      getListener("recording:remux-finished")?.({ payload });
+      getListener("recording:remux-finished")?.({ payload });
+      getListener("recording:progress")?.({ payload: { streamId: mockStream.id, bytes: 70 } });
+
+      // Assert
+      expect(size).toBe(42);
+      expect(api.recordings.size).toBe(0);
+      expect(api.recent.value).toEqual([payload]);
+      scope.stop();
+    });
+    it("keeps the manager open when the last capture starts remuxing", async () => {
+      // Arrange
+      const scope = effectScope();
+      const api = scope.run(() => useRecording())!;
+      api.managerTab.value = "active";
+      await api.startRecording(mockStream);
+      const count = api.activeCaptureCount.value;
+
+      // Act
+      getListener("recording:remux-started")?.({ payload: { streamId: mockStream.id } });
+
+      // Assert
+      expect(count).toBe(1);
+      expect(api.activeCaptureCount.value).toBe(0);
+      expect(api.recordingBusy.value).toBe(true);
+      expect(api.managerTab.value).toBe("active");
+      scope.stop();
+    });
+
     it("should handle recording:remux-started", async () => {
       // Arrange
       const scope = effectScope();
@@ -324,16 +499,29 @@ describe("useRecording", () => {
     it("should handle recording:remux-finished", async () => {
       // Arrange
       const scope = effectScope();
-      const { orphans } = scope.run(() => useRecording())!;
+      const { orphans, managerTab } = scope.run(() => useRecording())!;
       orphans.value = [{ id: "stream1", channel: "test", filename: "test.ts", sizeBytes: 100 }];
       const listener = getListener("recording:remux-finished");
       expect(listener).toBeDefined();
 
       if (listener) {
         // Act
-        listener({ payload: { streamId: "stream1" } });
+        listener({
+          payload: {
+            streamId: "stream1",
+            resultId: "saved-file",
+            filename: "test-recovered.mp4",
+            sizeBytes: 4500000,
+            partial: false,
+          },
+        });
+
+        const beforeClick = managerTab.value;
+        vi.mocked(toast.success).mock.calls.at(-1)?.[1]?.action?.onClick();
 
         // Assert
+        expect(beforeClick).toBeNull();
+        expect(managerTab.value).toBe("recent");
         expect(toast.dismiss).toHaveBeenCalledWith("remux-stream1");
         expect(toast.success).toHaveBeenCalledWith(
           "settings.recording.saved",
@@ -342,6 +530,160 @@ describe("useRecording", () => {
         expect(orphans.value).toHaveLength(0);
       }
       scope.stop();
+    });
+
+    it("shows the actual partial output and opens completed recordings", async () => {
+      // Arrange
+      const scope = effectScope();
+      const api = scope.run(() => useRecording())!;
+      await api.startRecording(mockStream);
+      const busy = api.recordingBusy.value;
+
+      // Act
+      getListener("recording:remux-finished")?.({
+        payload: {
+          streamId: mockStream.id,
+          resultId: "published",
+          filename: "capture-recovered.mp4",
+          sizeBytes: 12000000,
+          partial: true,
+        },
+      });
+      api.managerTab.value = "active";
+      vi.mocked(toast.warning).mock.calls.at(-1)?.[1]?.action?.onClick();
+
+      // Assert
+      expect(busy).toBe(true);
+      expect(api.recordingBusy.value).toBe(false);
+      expect(toast.warning).toHaveBeenCalledWith(
+        "settings.recording.partial",
+        expect.objectContaining({ description: expect.stringMatching(/capture-recovered.mp4.*12/) })
+      );
+      expect(toast.success).not.toHaveBeenCalled();
+      expect(api.managerTab.value).toBe("recent");
+      expect(api.recent.value[0]?.resultId).toBe("published");
+      expect(invoke).not.toHaveBeenCalledWith("open_recording_folder", expect.anything());
+      scope.stop();
+    });
+
+    it.each([
+      ["manualStop", "manual"],
+      ["durationReached", "timed"],
+      ["diskFull", "disk"],
+      ["captureFailed", "failed"],
+    ])("tracks %s only for a managed broadcast", async (reason, event) => {
+      // Arrange
+      const scope = effectScope();
+      // VueUse does not share composables in the Node test environment.
+      const state = scope.run(() => recordingRules.useRecordingRules())!;
+      const shared = vi.spyOn(recordingRules, "useRecordingRules").mockReturnValue(state);
+      const api = scope.run(() => useRecording())!;
+      const { handled, outcomes } = state;
+      const streamId = mockStream.id;
+      handled.value = { favorite: { live: streamId } };
+      outcomes.value = {};
+      const message = { payload: { streamId, error: "captureEmpty" } };
+      try {
+        await api.startRecording(mockStream);
+        // Act
+        if (event === "manual") await api.stopRecording(streamId);
+        if (event === "disk") getListener("recording:disk-stop")?.(message);
+        if (event === "failed") getListener("recording:error")?.(message);
+        else getListener("recording:stopping")?.(message);
+        getListener("recording:disk-stop")?.({ payload: { streamId: "unmanaged" } });
+        // Assert
+        expect(outcomes.value).toEqual({ [streamId]: reason });
+      } finally {
+        shared.mockRestore();
+        handled.value = {};
+        outcomes.value = {};
+        scope.stop();
+      }
+    });
+
+    it("keeps a reconnecting capture stoppable and preserves its clock", async () => {
+      // Arrange
+      const scope = effectScope();
+      const api = scope.run(() => useRecording())!;
+      await api.startRecording(mockStream);
+      const event = { payload: { ...snapshot, streamId: mockStream.id } };
+      const initial = api.getState(mockStream.id)?.startedAt;
+
+      // Act
+      getListener("recording:reconnecting")?.(event);
+      const waiting = api.getState(mockStream.id)?.status;
+      const active = api.activeCaptureCount.value;
+      getListener("recording:started")?.(event);
+      const resumed = api.getState(mockStream.id)?.startedAt;
+      getListener("recording:reconnecting")?.(event);
+      await api.stopRecording(mockStream.id);
+      getListener("recording:reconnecting")?.(event);
+
+      // Assert
+      expect(waiting).toBe("reconnecting");
+      expect(active).toBe(1);
+      expect(resumed).toBe(initial);
+      expect(api.getState(mockStream.id)?.status).toBe("stopping");
+      scope.stop();
+    });
+
+    it("allows cancellation while connecting without restarting the timer on late confirmation", async () => {
+      // Arrange
+      const scope = effectScope();
+      const api = scope.run(() => useRecording())!;
+      await api.startRecording(mockStream);
+      const pending = api.activeCaptureCount.value;
+      const initial = api.getState(mockStream.id)?.startedAt;
+
+      // Act
+      await api.stopRecording(mockStream.id);
+      getListener("recording:started")?.({ payload: snapshot });
+
+      // Assert
+      expect(pending).toBe(1);
+      expect(invoke).toHaveBeenCalledWith("stop_recording", { streamId: mockStream.id });
+      expect(api.activeCaptureCount.value).toBe(0);
+      expect(api.getState(mockStream.id)?.startedAt).toBe(initial);
+      expect(api.getState(mockStream.id)?.status).toBe("stopping");
+      scope.stop();
+    });
+
+    it("counts from the click through confirmation and ignores a late start", async () => {
+      // Arrange
+      vi.useFakeTimers();
+      const scope = effectScope();
+      const api = scope.run(() => useRecording())!;
+      const event = { payload: snapshot };
+      try {
+        const click = Date.now();
+        const request = api.startRecording(mockStream);
+        const initial = api.getState(mockStream.id)?.startedAt;
+
+        // Act
+        vi.advanceTimersByTime(5000);
+        const connecting = api.getState(mockStream.id)?.elapsed;
+        await request;
+        getListener("recording:started")?.(event);
+        vi.advanceTimersByTime(1000);
+        const confirmed = api.getState(mockStream.id)?.elapsed;
+        await api.stopRecording(mockStream.id);
+        getListener("recording:started")?.(event);
+        vi.advanceTimersByTime(2000);
+
+        // Assert
+        expect(initial).toBe(click);
+        expect(connecting).toBe(5);
+        expect(confirmed).toBe(6);
+        expect(api.getState(mockStream.id)).toMatchObject({
+          startedAt: click,
+          elapsed: 6,
+          status: "stopping",
+        });
+      } finally {
+        scope.stop();
+        __test_resetState();
+        vi.useRealTimers();
+      }
     });
 
     it("keeps a recovering orphan visible after a rescan and permits retry on failure", async () => {
@@ -408,7 +750,7 @@ describe("useRecording", () => {
         listener({ payload: { streamId: "stream1", bytes: 100, totalBytes: 200 } });
 
         // Assert
-        // State updates are internal, we just assert it doesn't crash
+        expect(remuxProgressMap.get("stream1")).toEqual({ bytes: 100, totalBytes: 200 });
       }
       scope.stop();
     });
@@ -444,6 +786,7 @@ describe("useRecording", () => {
       // Assert
       expect(isRecording("stream1")).toBe(false);
       expect(toast.dismiss).toHaveBeenCalledWith("stop-stream1");
+      expect(toast.dismiss).toHaveBeenCalledWith("remux-stream1");
       expect(toast.info).toHaveBeenCalledWith("settings.recording.cancelled", {
         id: "cancelled-stream1",
       });

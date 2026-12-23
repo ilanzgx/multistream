@@ -36,8 +36,10 @@ const mockIsRecording = vi.fn((_id: string) => false);
 const mockStopRecording = vi.fn((_id: string) => {});
 vi.mock("../useRecording", () => ({
   useRecording: () => ({
-    isRecording: mockIsRecording,
-    stopRecording: mockStopRecording,
+    beforeClose: (streams: { id: string }[]) => {
+      for (const { id } of streams) if (mockIsRecording(id)) mockStopRecording(id);
+      return true;
+    },
   }),
 }));
 
