@@ -247,7 +247,11 @@
       "qualityAudio_only": "Audio seul",
       "quality360p": "360p",
       "reconnecting": "Reconnexion…",
-      "separate": "Impossible de fusionner les segments. Ils seront conservés séparément."
+      "separate": "Impossible de fusionner les segments. Ils seront conservés séparément.",
+      "primary": "Principal",
+      "addFolder": "Ajouter un dossier",
+      "removeFolder": "Retirer de la liste",
+      "systemDrive": "Disque système"
     },
     "hardwareAcceleration": {
       "title": "Accélération matérielle (Expérimental)",

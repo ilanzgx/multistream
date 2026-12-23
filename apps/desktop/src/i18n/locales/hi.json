@@ -247,7 +247,11 @@
       "qualityAudio_only": "केवल ऑडियो",
       "quality360p": "360p",
       "reconnecting": "फिर से कनेक्ट हो रहा है…",
-      "separate": "खंड जोड़े नहीं जा सके। उन्हें अलग रखा जाएगा।"
+      "separate": "खंड जोड़े नहीं जा सके। उन्हें अलग रखा जाएगा।",
+      "primary": "मुख्य",
+      "addFolder": "फ़ोल्डर जोड़ें",
+      "removeFolder": "सूची से हटाएं",
+      "systemDrive": "सिस्टम ड्राइव"
     },
     "hardwareAcceleration": {
       "title": "हार्डवेयर त्वरण (प्रयोगात्मक)",

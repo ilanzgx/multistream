@@ -247,7 +247,11 @@
       "qualityAudio_only": "仅音频",
       "quality360p": "360p",
       "reconnecting": "正在重新连接…",
-      "separate": "无法合并片段，将分别保留。"
+      "separate": "无法合并片段，将分别保留。",
+      "primary": "主目录",
+      "addFolder": "添加文件夹",
+      "removeFolder": "从列表中移除",
+      "systemDrive": "系统盘"
     },
     "hardwareAcceleration": {
       "title": "硬件加速（实验性）",

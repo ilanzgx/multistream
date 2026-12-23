@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from "vue";
 import { FolderOpen, RotateCcw } from "@lucide/vue";
 import { Button } from "@/components/ui/button";
 import { usePreferences } from "@/composables/usePreferences";
@@ -12,7 +13,12 @@ const minutes = defineModel<number>("minutes", { required: true });
 const time = defineModel<string>("time");
 const newOnly = defineModel<boolean>("newOnly");
 const limit = defineModel<number>("limit");
-const { recordingPath } = usePreferences();
+const { recordingPath, recordingPaths } = usePreferences();
+const folderOptions = computed(() => {
+  const list = [...recordingPaths.value];
+  if (folder.value && !list.includes(folder.value)) list.push(folder.value);
+  return list;
+});
 async function chooseFolder() {
   const path = await selectRecordingFolder();
   if (path) folder.value = path;
@@ -42,7 +48,25 @@ async function chooseFolder() {
   <div class="space-y-1.5 text-sm text-gray-300" :class="{ 'sm:col-span-2': automatic }">
     <p>{{ $t("settings.recording.pathTitle") }}</p>
     <div class="flex items-center gap-2">
+      <select
+        v-if="folderOptions.length"
+        v-model="folder"
+        class="!mt-0 flex-1 min-w-0 !py-1.5 !text-xs font-mono"
+        :aria-label="$t('settings.recording.pathTitle')"
+      >
+        <option value="">
+          {{
+            automatic && recordingPath
+              ? `${$t("recordings.useDefault")} (${recordingPath})`
+              : $t("settings.recording.defaultPath")
+          }}
+        </option>
+        <option v-for="dir in folderOptions" :key="dir" :value="dir">
+          {{ dir }}
+        </option>
+      </select>
       <div
+        v-else
         class="flex min-w-0 flex-1 items-center gap-2 rounded-lg bg-[#1e2127] border border-[#2a2d33] px-3 py-1.5 text-xs"
         :title="folder"
       >

@@ -583,7 +583,7 @@ const _useRecording = () => {
     try {
       isDependenciesInstalled.value = await invoke<boolean>("recording_check_dependencies");
       if (isDependenciesInstalled.value) {
-        const { recordingPath } = usePreferences();
+        const { recordingPath, recordingPaths } = usePreferences();
         const request = ++orphanScanRequest;
         let version: number;
         let scanned: OrphanRecording[];
@@ -594,6 +594,7 @@ const _useRecording = () => {
             folders: [
               ...new Set(
                 [
+                  ...recordingPaths.value,
                   ...knownFolders(),
                   ...Object.values(rules.value).map((rule) => rule.folder),
                 ].filter(Boolean)

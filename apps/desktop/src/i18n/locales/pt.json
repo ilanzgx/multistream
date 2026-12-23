@@ -247,7 +247,11 @@
       "qualityAudio_only": "Somente áudio",
       "quality360p": "360p",
       "reconnecting": "Reconectando…",
-      "separate": "Não foi possível unir os trechos. Cada um será mantido separadamente."
+      "separate": "Não foi possível unir os trechos. Cada um será mantido separadamente.",
+      "primary": "Principal",
+      "addFolder": "Adicionar pasta",
+      "removeFolder": "Remover da lista",
+      "systemDrive": "Disco do sistema"
     },
     "hardwareAcceleration": {
       "title": "Aceleração de Hardware (Experimental)",

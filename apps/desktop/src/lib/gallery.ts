@@ -197,12 +197,44 @@ export function knownFolders(): string[] {
 
 export function rememberFolder(folder: string): void {
   const folders = knownFolders();
-  if (folders.includes(folder)) return;
+  const normalized = folder
+    .trim()
+    .replace(/[\\/]+$/, "")
+    .toLowerCase();
+  if (
+    folders.some(
+      (item) =>
+        item
+          .trim()
+          .replace(/[\\/]+$/, "")
+          .toLowerCase() === normalized
+    )
+  )
+    return;
 
   try {
     localStorage.setItem(KNOWN_FOLDERS_KEY, JSON.stringify([...folders, folder]));
   } catch {
     // Recording must still succeed when storage is unavailable.
+  }
+}
+
+export function forgetFolder(folder: string): void {
+  const normalized = folder
+    .trim()
+    .replace(/[\\/]+$/, "")
+    .toLowerCase();
+  const remaining = knownFolders().filter(
+    (item) =>
+      item
+        .trim()
+        .replace(/[\\/]+$/, "")
+        .toLowerCase() !== normalized
+  );
+  try {
+    localStorage.setItem(KNOWN_FOLDERS_KEY, JSON.stringify(remaining));
+  } catch {
+    // Removing a folder preference should not fail when storage is unavailable.
   }
 }
 

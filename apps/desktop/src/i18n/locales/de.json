@@ -247,7 +247,11 @@
       "qualityAudio_only": "Nur Audio",
       "quality360p": "360p",
       "reconnecting": "Verbindung wird wiederhergestellt…",
-      "separate": "Die Abschnitte konnten nicht zusammengefügt werden und bleiben separat erhalten."
+      "separate": "Die Abschnitte konnten nicht zusammengefügt werden und bleiben separat erhalten.",
+      "primary": "Standard",
+      "addFolder": "Ordner hinzufügen",
+      "removeFolder": "Aus Liste entfernen",
+      "systemDrive": "Systemlaufwerk"
     },
     "hardwareAcceleration": {
       "title": "Hardwarebeschleunigung (Experimentell)",

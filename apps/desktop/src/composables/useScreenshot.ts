@@ -95,7 +95,7 @@ export function useScreenshot() {
             ? {
                 label: t("gallery.openGallery"),
                 onClick: () => {
-                  openGallery(filename);
+                  openGallery();
                 },
               }
             : undefined,

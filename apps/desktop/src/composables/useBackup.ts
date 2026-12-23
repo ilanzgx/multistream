@@ -23,6 +23,7 @@ export interface BackupData {
     followedSidebarOpen?: boolean;
     recordingQuality?: string;
     recordingPath?: string;
+    recordingPaths?: string[];
     nativePlayerEnabled?: boolean;
     immersiveModeEnabled?: boolean;
     alwaysShowTabBar?: boolean;
@@ -86,6 +87,12 @@ export const validateBackupData = (data: any): data is BackupData => {
   if (prefs.recordingQuality !== undefined && typeof prefs.recordingQuality !== "string")
     return false;
   if (prefs.recordingPath !== undefined && typeof prefs.recordingPath !== "string") return false;
+  if (
+    prefs.recordingPaths !== undefined &&
+    (!Array.isArray(prefs.recordingPaths) ||
+      !prefs.recordingPaths.every((p: unknown) => typeof p === "string"))
+  )
+    return false;
   if (prefs.nativePlayerEnabled !== undefined && typeof prefs.nativePlayerEnabled !== "boolean")
     return false;
   if (prefs.immersiveModeEnabled !== undefined && typeof prefs.immersiveModeEnabled !== "boolean")
@@ -150,6 +157,8 @@ const _useBackup = () => {
     followedSidebarOpen,
     recordingQuality,
     recordingPath,
+    recordingPaths,
+    addRecordingPath,
     nativePlayerEnabled,
     immersiveModeEnabled,
     alwaysShowTabBar,
@@ -265,6 +274,7 @@ const _useBackup = () => {
         followedSidebarOpen: followedSidebarOpen.value,
         recordingQuality: recordingQuality.value,
         recordingPath: recordingPath.value,
+        recordingPaths: recordingPaths.value,
         nativePlayerEnabled: nativePlayerEnabled.value,
         immersiveModeEnabled: immersiveModeEnabled.value,
         alwaysShowTabBar: alwaysShowTabBar.value,
@@ -348,7 +358,11 @@ const _useBackup = () => {
     if (prefs.followedSidebarOpen !== undefined)
       followedSidebarOpen.value = prefs.followedSidebarOpen;
     if (prefs.recordingQuality !== undefined) recordingQuality.value = prefs.recordingQuality;
-    if (prefs.recordingPath !== undefined) recordingPath.value = prefs.recordingPath;
+    if (prefs.recordingPaths !== undefined) recordingPaths.value = [...prefs.recordingPaths];
+    if (prefs.recordingPath !== undefined) {
+      if (prefs.recordingPath) addRecordingPath(prefs.recordingPath, true);
+      else recordingPath.value = "";
+    }
     if (prefs.nativePlayerEnabled !== undefined)
       nativePlayerEnabled.value = prefs.nativePlayerEnabled;
     if (prefs.immersiveModeEnabled !== undefined)

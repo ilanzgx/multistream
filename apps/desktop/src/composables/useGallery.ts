@@ -31,7 +31,7 @@ const FILTER_DEBOUNCE_MS = 140;
 export function useGallery(target: () => string) {
   const { t } = useI18n();
   const { rules } = useRecordingRules();
-  const { recordingPath } = usePreferences();
+  const { recordingPath, recordingPaths } = usePreferences();
   const { recent } = useRecording();
 
   const filters = reactive({ ...defaults });
@@ -62,7 +62,16 @@ export function useGallery(target: () => string) {
 
   function collectRoots(): string[] {
     const ruleFolders = Object.values(rules.value).map((rule) => rule.folder);
-    return [...new Set([recordingPath.value, ...knownFolders(), ...ruleFolders].filter(Boolean))];
+    return [
+      ...new Set(
+        [
+          recordingPath.value,
+          ...(recordingPaths?.value ?? []),
+          ...knownFolders(),
+          ...ruleFolders,
+        ].filter(Boolean)
+      ),
+    ];
   }
 
   function showError(): void {

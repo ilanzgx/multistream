@@ -247,7 +247,11 @@
       "qualityAudio_only": "Solo audio",
       "quality360p": "360p",
       "reconnecting": "Reconectando…",
-      "separate": "No se pudieron unir los fragmentos. Se conservarán por separado."
+      "separate": "No se pudieron unir los fragmentos. Se conservarán por separado.",
+      "primary": "Principal",
+      "addFolder": "Agregar carpeta",
+      "removeFolder": "Quitar de la lista",
+      "systemDrive": "Disco del sistema"
     },
     "hardwareAcceleration": {
       "title": "Aceleración por Hardware (Experimental)",

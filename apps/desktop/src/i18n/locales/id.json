@@ -247,7 +247,11 @@
       "qualityAudio_only": "Hanya audio",
       "quality360p": "360p",
       "reconnecting": "Menghubungkan kembali…",
-      "separate": "Segmen gagal digabungkan dan akan disimpan terpisah."
+      "separate": "Segmen gagal digabungkan dan akan disimpan terpisah.",
+      "primary": "Utama",
+      "addFolder": "Tambah folder",
+      "removeFolder": "Hapus dari daftar",
+      "systemDrive": "Drive sistem"
     },
     "hardwareAcceleration": {
       "title": "Akselerasi Perangkat Keras (Eksperimental)",

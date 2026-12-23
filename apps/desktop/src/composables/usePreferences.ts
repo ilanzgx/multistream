@@ -1,4 +1,16 @@
 import { createSharedComposable, useStorage } from "@vueuse/core";
+import { forgetFolder } from "@/lib/gallery";
+
+export function normalizeFolderKey(path: string): string {
+  return path
+    .trim()
+    .replace(/[\\/]+$/, "")
+    .toLowerCase();
+}
+
+export function isSameFolderPath(a: string, b: string): boolean {
+  return normalizeFolderKey(a) === normalizeFolderKey(b);
+}
 
 export interface Preferences {
   selectedChat: string;
@@ -10,6 +22,7 @@ export interface Preferences {
 
   recordingQuality: string;
   recordingPath: string;
+  recordingPaths: string[];
   nativePlayerEnabled: boolean;
   kickNativePlayerEnabled: boolean;
   adblockEnabled: boolean;
@@ -28,6 +41,7 @@ const defaultPreferences: Preferences = {
 
   recordingQuality: "best",
   recordingPath: "",
+  recordingPaths: [],
   nativePlayerEnabled: false,
   kickNativePlayerEnabled: false,
   adblockEnabled: true,
@@ -91,6 +105,38 @@ const _usePreferences = () => {
     "preferences.recordingPath",
     defaultPreferences.recordingPath
   );
+
+  const recordingPaths = useStorage<string[]>(
+    "preferences.recordingPaths",
+    defaultPreferences.recordingPaths
+  );
+
+  if (
+    recordingPath.value &&
+    !recordingPaths.value.some((p) => isSameFolderPath(p, recordingPath.value))
+  ) {
+    recordingPaths.value = [...recordingPaths.value, recordingPath.value];
+  }
+
+  const addRecordingPath = (path: string, makePrimary = false) => {
+    const trimmed = path.trim();
+    if (!trimmed) return;
+    const existing = recordingPaths.value.find((p) => isSameFolderPath(p, trimmed));
+    if (!existing) {
+      recordingPaths.value = [...recordingPaths.value, trimmed];
+    }
+    if (makePrimary) {
+      recordingPath.value = existing ?? trimmed;
+    }
+  };
+
+  const removeRecordingPath = (path: string) => {
+    recordingPaths.value = recordingPaths.value.filter((p) => !isSameFolderPath(p, path));
+    forgetFolder(path);
+    if (isSameFolderPath(recordingPath.value, path)) {
+      recordingPath.value = recordingPaths.value[0] ?? "";
+    }
+  };
 
   const nativePlayerEnabled = useStorage<boolean>(
     "preferences.nativePlayerEnabled",
@@ -227,6 +273,7 @@ const _usePreferences = () => {
 
     recordingQuality.value = defaultPreferences.recordingQuality;
     recordingPath.value = defaultPreferences.recordingPath;
+    recordingPaths.value = [...defaultPreferences.recordingPaths];
     nativePlayerEnabled.value = defaultPreferences.nativePlayerEnabled;
     kickNativePlayerEnabled.value = defaultPreferences.kickNativePlayerEnabled;
     adblockEnabled.value = defaultPreferences.adblockEnabled;
@@ -246,6 +293,7 @@ const _usePreferences = () => {
 
     recordingQuality,
     recordingPath,
+    recordingPaths,
     nativePlayerEnabled,
     kickNativePlayerEnabled,
     adblockEnabled,
@@ -263,6 +311,8 @@ const _usePreferences = () => {
     setPendingChangelogVersion,
     setRecordingQuality,
     setRecordingPath,
+    addRecordingPath,
+    removeRecordingPath,
     setAdblockEnabled,
     setImmersiveModeEnabled,
     toggleImmersiveMode,

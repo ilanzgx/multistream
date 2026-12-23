@@ -247,7 +247,11 @@
       "qualityAudio_only": "Yalnızca ses",
       "quality360p": "360p",
       "reconnecting": "Yeniden bağlanılıyor…",
-      "separate": "Parçalar birleştirilemedi. Ayrı tutulacaklar."
+      "separate": "Parçalar birleştirilemedi. Ayrı tutulacaklar.",
+      "primary": "Birincil",
+      "addFolder": "Klasör ekle",
+      "removeFolder": "Listeden kaldır",
+      "systemDrive": "Sistem sürücüsü"
     },
     "hardwareAcceleration": {
       "title": "Donanım Hızlandırma (Deneysel)",

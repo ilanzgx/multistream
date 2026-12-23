@@ -247,7 +247,11 @@
       "qualityAudio_only": "Audio only",
       "quality360p": "360p",
       "reconnecting": "Reconnecting…",
-      "separate": "Could not merge the segments. Each will be kept separately."
+      "separate": "Could not merge the segments. Each will be kept separately.",
+      "primary": "Primary",
+      "addFolder": "Add folder",
+      "removeFolder": "Remove from list",
+      "systemDrive": "System drive"
     },
     "hardwareAcceleration": {
       "title": "Hardware Acceleration (Experimental)",

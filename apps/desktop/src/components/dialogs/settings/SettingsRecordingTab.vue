@@ -10,7 +10,7 @@ import {
 import { TabsContent } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import ConfirmDialog from "@/components/dialogs/ConfirmDialog.vue";
-import { usePreferences } from "@/composables/usePreferences";
+import { isSameFolderPath, usePreferences } from "@/composables/usePreferences";
 import RecordingFileAction from "../_components/RecordingFileAction.vue";
 import { selectRecordingFolder } from "@/lib/recordingFolder";
 import { useRecording } from "@/composables/useRecording";
@@ -29,7 +29,8 @@ import {
   Monitor,
   ChevronsDown,
   FolderOpen,
-  RotateCcw,
+  FolderPlus,
+  X,
 } from "@lucide/vue";
 
 const props = defineProps<{
@@ -38,7 +39,8 @@ const props = defineProps<{
 }>();
 
 const isRunningInTauri = isTauri();
-const { recordingQuality, recordingPath } = usePreferences();
+const { recordingQuality, recordingPath, recordingPaths, addRecordingPath, removeRecordingPath } =
+  usePreferences();
 
 const {
   orphans,
@@ -57,7 +59,17 @@ const {
 } = useRecording();
 
 const envSize = ref<number>(0);
+const defaultSystemPath = ref("");
 const showUninstallConfirm = ref(false);
+
+if (isRunningInTauri) {
+  void import("@tauri-apps/api/path")
+    .then(async ({ videoDir, join }) => {
+      const base = await videoDir();
+      defaultSystemPath.value = await join(base, "Multistream");
+    })
+    .catch(() => undefined);
+}
 
 const requestUninstall = () => {
   showUninstallConfirm.value = true;
@@ -81,18 +93,27 @@ watch(isDependenciesInstalled, (installed) => {
   }
 });
 
-watch(recordingPath, () => {
-  if (isDependenciesInstalled.value) void checkDependencies();
-});
+watch(
+  [recordingPath, recordingPaths],
+  () => {
+    if (isDependenciesInstalled.value) void checkDependencies();
+  },
+  { deep: true }
+);
 const emit = defineEmits<{ close: [] }>();
 function manage(tab: NonNullable<typeof managerTab.value>) {
   emit("close");
   managerTab.value = tab;
 }
 
-const handleSelectRecordingPath = async () => {
+const handleAddRecordingPath = async () => {
   const selected = await selectRecordingFolder();
-  if (selected) recordingPath.value = selected;
+  if (!selected) return;
+  if (defaultSystemPath.value && isSameFolderPath(selected, defaultSystemPath.value)) {
+    recordingPath.value = "";
+    return;
+  }
+  addRecordingPath(selected, !recordingPath.value);
 };
 
 watch(
@@ -338,39 +359,116 @@ watch(
                 {{ $t("settings.recording.pathDescription") }}
               </p>
             </div>
-          </div>
-          <div class="flex items-center gap-2 w-full">
-            <div
-              class="flex items-center gap-2 text-xs text-gray-300 truncate bg-[#1e2127] border border-[#2a2d33] px-3 py-1.5 rounded-lg flex-1 min-w-0 shadow-2xs"
-            >
-              <FolderOpen class="size-3.5 text-gray-400 shrink-0" aria-hidden="true" />
-              <span class="truncate font-mono text-xs select-all">{{
-                recordingPath || $t("settings.recording.defaultPath")
-              }}</span>
-            </div>
             <div class="flex shrink-0 gap-1.5 items-center">
               <Button
                 variant="outline"
                 size="sm"
-                class="border-[#2a2d33] bg-[#1e2127] text-gray-300 hover:text-white hover:bg-[#2a2d33] text-xs h-8 select-none transition-all duration-150 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-white/20"
+                data-testid="add-recording-folder"
+                class="border-[#2a2d33] bg-[#1e2127] text-gray-300 hover:text-white hover:bg-[#2a2d33] text-xs h-8 gap-1.5 select-none transition-all duration-150 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-white/20"
                 :disabled="!isDependenciesInstalled"
-                @click="handleSelectRecordingPath"
+                @click="handleAddRecordingPath"
               >
-                {{ $t("settings.recording.selectFolder") }}
+                <FolderPlus class="size-3.5" aria-hidden="true" />
+                {{ $t("settings.recording.addFolder") }}
               </Button>
               <RecordingFileAction stream-id="" :disabled="!isDependenciesInstalled" />
-              <Button
-                v-if="recordingPath"
-                variant="outline"
-                size="sm"
-                class="border-[#2a2d33] bg-[#1e2127] text-gray-400 hover:text-white hover:bg-[#2a2d33] p-0 size-8 shrink-0 select-none transition-all duration-150 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-white/20"
-                :title="$t('settings.recording.resetFolder')"
-                :aria-label="$t('settings.recording.resetFolder')"
-                :disabled="!isDependenciesInstalled"
-                @click="recordingPath = ''"
+            </div>
+          </div>
+          <div
+            role="radiogroup"
+            :aria-label="$t('settings.recording.pathTitle')"
+            class="rounded-lg border border-[#2a2d33] bg-[#191c21] divide-y divide-[#2a2d33]/70 overflow-hidden"
+          >
+            <button
+              type="button"
+              role="radio"
+              :aria-checked="recordingPath === ''"
+              :disabled="!isDependenciesInstalled"
+              :title="defaultSystemPath || $t('settings.recording.defaultPath')"
+              class="group flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs transition-colors cursor-pointer disabled:cursor-not-allowed"
+              :class="
+                recordingPath === ''
+                  ? 'bg-[#2a2d33]/60 text-white'
+                  : 'text-gray-400 hover:bg-white/[0.04] hover:text-gray-200'
+              "
+              @click="recordingPath = ''"
+            >
+              <span
+                class="size-2 shrink-0 rounded-full border transition-colors"
+                :class="
+                  recordingPath === ''
+                    ? 'border-white bg-white'
+                    : 'border-gray-500/70 bg-transparent group-hover:border-gray-300'
+                "
+                aria-hidden="true"
+              />
+              <span
+                class="min-w-0 flex-1 truncate font-mono"
+                :class="recordingPath === '' ? 'font-medium' : ''"
               >
-                <RotateCcw class="size-3.5" aria-hidden="true" />
-              </Button>
+                {{ defaultSystemPath || $t("settings.recording.defaultPath") }}
+                <span v-if="defaultSystemPath" class="font-sans font-normal text-gray-400">
+                  ({{ $t("settings.recording.systemDrive") }})
+                </span>
+              </span>
+              <span
+                v-if="recordingPath === ''"
+                class="shrink-0 rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-medium leading-none text-gray-200"
+              >
+                {{ $t("settings.recording.primary") }}
+              </span>
+            </button>
+            <div
+              v-for="dir in recordingPaths"
+              :key="dir"
+              class="group flex items-center gap-1 pr-1.5 transition-colors"
+              :class="
+                isSameFolderPath(recordingPath, dir)
+                  ? 'bg-[#2a2d33]/60 text-white'
+                  : 'text-gray-400 hover:bg-white/[0.04] hover:text-gray-200'
+              "
+            >
+              <button
+                type="button"
+                role="radio"
+                :aria-checked="isSameFolderPath(recordingPath, dir)"
+                :disabled="!isDependenciesInstalled"
+                :title="dir"
+                class="flex min-w-0 flex-1 items-center gap-2.5 px-3 py-2 text-left text-xs cursor-pointer disabled:cursor-not-allowed"
+                @click="recordingPath = dir"
+              >
+                <span
+                  class="size-2 shrink-0 rounded-full border transition-colors"
+                  :class="
+                    isSameFolderPath(recordingPath, dir)
+                      ? 'border-white bg-white'
+                      : 'border-gray-500/70 bg-transparent group-hover:border-gray-300'
+                  "
+                  aria-hidden="true"
+                />
+                <span
+                  class="min-w-0 flex-1 truncate font-mono"
+                  :class="isSameFolderPath(recordingPath, dir) ? 'font-medium' : ''"
+                >
+                  {{ dir }}
+                </span>
+                <span
+                  v-if="isSameFolderPath(recordingPath, dir)"
+                  class="shrink-0 rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-medium leading-none text-gray-200"
+                >
+                  {{ $t("settings.recording.primary") }}
+                </span>
+              </button>
+              <button
+                type="button"
+                :title="$t('settings.recording.removeFolder')"
+                :aria-label="$t('settings.recording.removeFolder')"
+                :disabled="!isDependenciesInstalled"
+                class="grid size-7 shrink-0 place-items-center rounded-md text-gray-500 hover:bg-[#2a2d33] hover:text-gray-200 transition-colors cursor-pointer disabled:cursor-not-allowed"
+                @click="removeRecordingPath(dir)"
+              >
+                <X class="size-3.5" aria-hidden="true" />
+              </button>
             </div>
           </div>
         </div>
