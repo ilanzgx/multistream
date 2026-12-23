@@ -1,10 +1,12 @@
-import { createSharedComposable } from "@vueuse/core";
-import { reactive, ref, onScopeDispose, h, markRaw } from "vue";
+import { rememberFolder } from "@/lib/gallery";
+import { createSharedComposable, useStorage } from "@vueuse/core";
+import { computed, reactive, ref, onScopeDispose, h, markRaw } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { toast } from "@/composables/useToast";
 import { useI18n } from "vue-i18n";
 import type { Stream } from "./useStreams";
+import { useRecordingRules } from "./useRecordingRules";
 import { usePreferences } from "./usePreferences";
 import RemuxProgressToast from "@/components/ui/toast/RemuxProgressToast.vue";
 
@@ -12,9 +14,10 @@ export interface RecordingState {
   streamId: string;
   channel: string;
   platform: string;
-  status: "idle" | "starting" | "recording" | "stopping" | "remuxing" | "error";
+  status: "idle" | "starting" | "reconnecting" | "recording" | "stopping" | "remuxing" | "error";
   startedAt?: number;
   elapsed: number;
+  bytes?: number;
   quality: string;
   error?: string;
 }
@@ -27,8 +30,21 @@ export interface OrphanRecording {
   isRecovering?: boolean;
 }
 
+export function remuxPercent(bytes: number, totalBytes: number) {
+  // Output and input containers differ in size. Only publication confirms completion.
+  return totalBytes > 0 ? Math.min(99, Math.floor((bytes * 100) / totalBytes)) : 0;
+}
+
 export const remuxProgressMap = reactive(new Map<string, { bytes: number; totalBytes: number }>());
 
+interface SavedRecording {
+  streamId: string;
+  resultId: string;
+  filename: string;
+  sizeBytes: number;
+  partial: boolean;
+}
+const recent = ref<SavedRecording[]>([]);
 const recordings = reactive(new Map<string, RecordingState>());
 const orphans = ref<OrphanRecording[]>([]);
 let orphanScanVersion = 0;
@@ -58,11 +74,17 @@ if (import.meta.hot) {
   });
 }
 
+function isTiming(entry: RecordingState) {
+  return (
+    entry.status === "starting" || entry.status === "recording" || entry.status === "reconnecting"
+  );
+}
+
 function ensureTicker() {
   if (tickerHandle !== null) return;
   tickerHandle = setInterval(() => {
     for (const entry of recordings.values()) {
-      if (entry.status === "recording" && entry.startedAt !== undefined) {
+      if (isTiming(entry) && entry.startedAt !== undefined) {
         entry.elapsed = Math.floor((Date.now() - entry.startedAt) / 1000);
       }
     }
@@ -70,7 +92,7 @@ function ensureTicker() {
 }
 
 function stopTickerIfIdle() {
-  const anyRecording = [...recordings.values()].some((e) => e.status === "recording");
+  const anyRecording = [...recordings.values()].some(isTiming);
   if (!anyRecording && tickerHandle !== null) {
     clearInterval(tickerHandle);
     tickerHandle = null;
@@ -80,6 +102,7 @@ function stopTickerIfIdle() {
 export function __test_resetState() {
   cleanupListeners();
   recordings.clear();
+  recent.value = [];
   orphans.value = [];
   orphanScanRequest++;
   remuxProgressMap.clear();
@@ -95,28 +118,87 @@ export function __test_resetState() {
 
 const _useRecording = () => {
   const { t } = useI18n();
+  const { report, outcomes } = useRecordingRules();
+
+  const activeCaptureCount = computed(
+    () => [...recordings.values()].filter((entry) => isRecording(entry.streamId)).length
+  );
+  const recordingBusy = computed(
+    () =>
+      recordings.size > 0 ||
+      remuxProgressMap.size > 0 ||
+      orphans.value.some((item) => item.isRecovering)
+  );
+  const recordingError = (reason: string) => {
+    if (reason?.startsWith("Insufficient disk space")) return t("settings.recording.diskFull");
+    if (["captureEmpty", "captureFailed", "captureRead", "recordingBusy"].includes(reason)) {
+      return t(`settings.recording.${reason}`);
+    }
+    return reason;
+  };
 
   cleanupListeners();
+  const managerTab = ref<"active" | "automaticRules" | "recent" | "incomplete" | null>(null);
   const currentGeneration = listenerGeneration;
+  const subscriptions: Promise<void>[] = [];
+  let revision = 0;
 
   function registerListener<T>(event: string, handler: (event: { payload: T }) => void) {
-    void listen<T>(event, handler).then((unlisten) => {
+    const subscription = listen<T>(event, (message) => {
+      if (currentGeneration !== listenerGeneration) return;
+      if (event !== "recording:remux-progress" && event !== "recording:progress") revision++;
+      handler(message);
+    }).then((unlisten) => {
       if (currentGeneration !== listenerGeneration) {
         unlisten();
         return;
       }
       activeUnlisteners.push(unlisten);
     });
+    subscriptions.push(subscription);
+  }
+
+  const restored = ref(false);
+  async function restoreRecordings() {
+    type Snapshot = Pick<
+      RecordingState,
+      "streamId" | "channel" | "platform" | "quality" | "elapsed"
+    > & {
+      status: "starting" | "reconnecting" | "recording" | "stopping" | "remuxing";
+    };
+    try {
+      await Promise.all(subscriptions);
+      while (currentGeneration === listenerGeneration) {
+        const version = revision;
+        const active = await invoke<Snapshot[]>("list_recordings");
+        if (currentGeneration !== listenerGeneration) return;
+        // A lifecycle event may have overtaken this IPC response.
+        if (version !== revision) continue;
+        for (const item of active) {
+          const existing = recordings.get(item.streamId);
+          if (existing?.status === "stopping" || existing?.status === "starting") continue;
+          recordings.set(item.streamId, {
+            ...item,
+            startedAt: Date.now() - item.elapsed * 1000,
+          });
+          if (isTiming(item)) ensureTicker();
+        }
+        restored.value = true;
+        return;
+      }
+    } catch (error) {
+      console.error("Failed to restore recordings", error);
+    }
   }
 
   registerListener<{ streamId: string; channel: string; platform: string }>(
     "recording:started",
     ({ payload }) => {
       const entry = recordings.get(payload.streamId);
+      if (entry?.status === "stopping" || entry?.status === "remuxing") return;
       if (entry) {
         entry.status = "recording";
-        entry.startedAt = Date.now();
-        entry.elapsed = 0;
+        entry.startedAt ??= Date.now();
       } else {
         recordings.set(payload.streamId, {
           streamId: payload.streamId,
@@ -132,9 +214,35 @@ const _useRecording = () => {
     }
   );
 
+  registerListener<{ streamId: string }>("recording:reconnecting", ({ payload }) => {
+    const entry = recordings.get(payload.streamId);
+    if (entry && isTiming(entry)) entry.status = "reconnecting";
+  });
+
+  registerListener<{ streamId: string }>("recording:separate", () => {
+    toast.warning(t("settings.recording.separate"));
+  });
+
+  registerListener<{ streamId: string }>("recording:low-space", ({ payload }) => {
+    toast.warning(t("settings.recording.lowSpace"), {
+      description: recordings.get(payload.streamId)?.channel,
+    });
+  });
+
+  registerListener<{ streamId: string }>("recording:disk-stop", ({ payload }) => {
+    report(payload.streamId, "diskFull");
+    toast.warning(t("settings.recording.diskStop"), {
+      description: recordings.get(payload.streamId)?.channel,
+    });
+  });
+
   registerListener<{ streamId: string }>("recording:stopping", ({ payload }) => {
     const entry = recordings.get(payload.streamId);
-    if (entry) entry.status = "stopping";
+    if (entry && entry.status !== "remuxing") {
+      if (entry.status !== "stopping" && !outcomes.value[payload.streamId])
+        report(payload.streamId, "durationReached");
+      entry.status = "stopping";
+    }
   });
 
   registerListener<{ streamId: string }>("recording:remux-started", ({ payload }) => {
@@ -165,7 +273,16 @@ const _useRecording = () => {
     );
   });
 
-  registerListener<{ streamId: string }>("recording:remux-finished", ({ payload }) => {
+  registerListener<{ streamId: string; bytes: number }>("recording:progress", ({ payload }) => {
+    const entry = recordings.get(payload.streamId);
+    if (entry) entry.bytes = payload.bytes;
+  });
+
+  registerListener<SavedRecording>("recording:remux-finished", ({ payload }) => {
+    recent.value = [
+      payload,
+      ...recent.value.filter((item) => item.resultId !== payload.resultId),
+    ].slice(0, 50);
     let channelName = payload.streamId;
     const entry = recordings.get(payload.streamId);
     if (entry) {
@@ -175,72 +292,68 @@ const _useRecording = () => {
       if (orphan) channelName = orphan.channel;
     }
 
-    const progress = remuxProgressMap.get(payload.streamId);
-    let sizeDesc = "";
-    if (progress && progress.totalBytes > 0) {
-      const mb = (progress.totalBytes / 1024 / 1024).toFixed(1);
-      sizeDesc = `${mb} MB`;
-    }
-
+    const size = new Intl.NumberFormat(undefined, {
+      style: "unit",
+      unit: "megabyte",
+      maximumFractionDigits: 2,
+    }).format(payload.sizeBytes / 1_000_000);
     recordings.delete(payload.streamId);
     remuxProgressMap.delete(payload.streamId);
     orphanScanVersion++;
     orphans.value = orphans.value.filter((o) => o.id !== payload.streamId);
     stopTickerIfIdle();
 
-    const { recordingPath } = usePreferences();
-
     toast.dismiss(`remux-${payload.streamId}`);
-    toast.success(t("settings.recording.saved"), {
+    const notify = payload.partial ? toast.warning : toast.success;
+    notify(t(payload.partial ? "settings.recording.partial" : "settings.recording.saved"), {
       id: `saved-${payload.streamId}`,
       duration: 6000,
-      description: sizeDesc ? `${channelName} — ${sizeDesc}` : channelName,
+      description: payload.filename ? `${payload.filename} — ${size}` : channelName,
       action: {
-        label: t("settings.recording.openFolder"),
+        label: t("recordings.open"),
         onClick: () => {
-          invoke("open_recording_folder", {
-            streamId: payload.streamId,
-            outputDir: recordingPath.value || null,
-          });
+          managerTab.value = "recent";
         },
       },
     });
   });
 
-  registerListener<{ streamId: string; error: string }>("recording:remux-failed", ({ payload }) => {
-    let channelName = payload.streamId;
-    const entry = recordings.get(payload.streamId);
-    if (entry) {
-      channelName = entry.channel;
-      recordings.delete(payload.streamId);
-    } else {
-      const orphan = orphans.value.find((o) => o.id === payload.streamId);
-      orphanScanVersion++;
-      if (orphan) {
-        orphan.isRecovering = false;
-        channelName = orphan.channel;
+  registerListener<{ streamId: string; resultId: string; error: string }>(
+    "recording:remux-failed",
+    ({ payload }) => {
+      let channelName = payload.streamId;
+      const entry = recordings.get(payload.streamId);
+      if (entry) {
+        channelName = entry.channel;
+        recordings.delete(payload.streamId);
+      } else {
+        const orphan = orphans.value.find((o) => o.id === payload.streamId);
+        orphanScanVersion++;
+        if (orphan) {
+          orphan.isRecovering = false;
+          channelName = orphan.channel;
+        }
       }
-    }
 
-    remuxProgressMap.delete(payload.streamId);
-    stopTickerIfIdle();
-    toast.dismiss(`remux-${payload.streamId}`);
-    toast.warning(t("settings.recording.remuxFailed"), {
-      id: `remux-failed-${payload.streamId}`,
-      duration: 8000,
-      description: `${channelName} — ${payload.error || "Unknown error"}`,
-      action: {
-        label: t("settings.recording.openFolder"),
-        onClick: () => {
-          const { recordingPath } = usePreferences();
-          invoke("open_recording_folder", {
-            streamId: payload.streamId,
-            outputDir: recordingPath.value || null,
-          });
+      remuxProgressMap.delete(payload.streamId);
+      stopTickerIfIdle();
+      toast.dismiss(`remux-${payload.streamId}`);
+      toast.warning(t("settings.recording.remuxFailed"), {
+        id: `remux-failed-${payload.streamId}`,
+        duration: 8000,
+        description: `${channelName} — ${recordingError(payload.error)}`,
+        action: {
+          label: t("settings.recording.openFolder"),
+          onClick: () => {
+            void invoke("open_recording_folder", {
+              streamId: payload.resultId,
+              outputDir: null,
+            }).catch((error) => toast.error(String(error)));
+          },
         },
-      },
-    });
-  });
+      });
+    }
+  );
 
   registerListener<{ streamId: string; bytes: number; totalBytes: number }>(
     "recording:remux-progress",
@@ -256,7 +369,7 @@ const _useRecording = () => {
     "recording:stream-ended",
     ({ payload }) => {
       const entry = recordings.get(payload.streamId);
-      if (entry) entry.status = "stopping";
+      if (entry && entry.status !== "remuxing") entry.status = "stopping";
       toast.info(t("settings.recording.streamEnded"));
     }
   );
@@ -266,6 +379,7 @@ const _useRecording = () => {
     remuxProgressMap.delete(payload.streamId);
     stopTickerIfIdle();
     toast.dismiss(`stop-${payload.streamId}`);
+    toast.dismiss(`remux-${payload.streamId}`);
     toast.info(t("settings.recording.cancelled"), {
       id: `cancelled-${payload.streamId}`,
     });
@@ -278,7 +392,8 @@ const _useRecording = () => {
     }
     stopTickerIfIdle();
     toast.dismiss(`stop-${payload.streamId}`);
-    toast.error(t("settings.recording.streamError", { error: payload.error }));
+    report(payload.streamId, "captureFailed");
+    toast.error(t("settings.recording.streamError", { error: recordingError(payload.error) }));
   });
 
   registerListener<{ orphans: OrphanRecording[] }>("recording:orphans-found", ({ payload }) => {
@@ -291,7 +406,11 @@ const _useRecording = () => {
   registerListener<{ step: string; progress: number }>(
     "recording-install-progress",
     ({ payload }) => {
-      downloadDependenciesStep.value = payload.step;
+      downloadDependenciesStep.value = t(
+        payload.step === "done"
+          ? "settings.recording.installSuccess"
+          : `settings.recording.${payload.step}`
+      );
       downloadDependenciesProgress.value = payload.progress;
     }
   );
@@ -302,40 +421,96 @@ const _useRecording = () => {
     }
   });
 
-  async function startRecording(stream: Stream, quality: string = "best"): Promise<void> {
+  const closeChoice = useStorage("preferences.recordingClose", "ask");
+  const optionsStream = ref<Stream | null>(null);
+  const pendingClose = ref<{ names: string[]; resolve: (action: string) => void } | null>(null);
+
+  function recordingFor(stream: Pick<Stream, "channel" | "platform">) {
+    for (const item of recordings.values()) {
+      if (item.platform !== stream.platform) continue;
+      if (
+        stream.platform === "youtube"
+          ? item.channel === stream.channel
+          : item.channel.toLowerCase() === stream.channel.toLowerCase()
+      )
+        return item;
+    }
+  }
+
+  function beforeClose(streams: Stream[]): true | Promise<boolean> {
+    const active = streams
+      .map(recordingFor)
+      .filter((row): row is RecordingState => !!row && isRecording(row.streamId));
+    if (!active.length) return true;
+    if (pendingClose.value) return Promise.resolve(false);
+    const decision = ["stop", "background"].includes(closeChoice.value)
+      ? Promise.resolve(closeChoice.value)
+      : new Promise<string>((resolve) => {
+          pendingClose.value = { names: active.map((row) => row.channel), resolve };
+        });
+    return decision.then(async (action) => {
+      if (action === "stop") {
+        await Promise.all(active.map((row) => stopRecording(row.streamId)));
+        return !active.some((row) => isRecording(row.streamId));
+      }
+      return action === "background";
+    });
+  }
+
+  function decideClose(action: "stop" | "background" | "cancel", remember = false) {
+    if (!pendingClose.value) return;
+    if (remember && action !== "cancel") closeChoice.value = action;
+    pendingClose.value.resolve(action);
+    pendingClose.value = null;
+  }
+
+  async function startRecording(
+    stream: Stream,
+    quality: string = "best",
+    options?: { outputDir?: string; durationSeconds?: number }
+  ): Promise<void> {
     if (stream.platform === "custom") {
       toast.error(t("settings.recording.customNotSupported"));
       return;
     }
 
-    if (recordings.has(stream.id)) return;
+    if (recordings.has(stream.id) || recordingFor(stream)) return;
 
     recordings.set(stream.id, {
       streamId: stream.id,
       channel: stream.channel,
       platform: stream.platform,
       status: "starting",
+      startedAt: Date.now(),
       elapsed: 0,
       quality,
     });
-    const tKey = `settings.recording.quality${quality.charAt(0).toUpperCase() + quality.slice(1)}`;
-    const qualityLabel = t(tKey) !== tKey ? t(tKey) : quality;
-    const prefix = t("settings.recording.qualityPrefix");
-    const prefixText = prefix !== "settings.recording.qualityPrefix" ? prefix : "Quality: ";
-    toast.info(`${t("settings.recording.starting")} ${prefixText}${qualityLabel}`);
+    ensureTicker();
+    const qualityKey = `settings.recording.quality${quality.charAt(0).toUpperCase() + quality.slice(1)}`;
+    const label = t(qualityKey, quality);
+    toast.info(
+      `${t("settings.recording.starting")} ${t("settings.recording.qualityPrefix")}${label}`
+    );
     try {
       const { recordingPath } = usePreferences();
-      const outputDir = recordingPath.value || null;
+      const outputDir = options?.outputDir || recordingPath.value || null;
       await invoke("start_recording", {
         streamId: stream.id,
         channel: stream.channel,
         platform: stream.platform,
         quality,
         outputDir,
+        ...(options?.durationSeconds ? { durationSeconds: options.durationSeconds } : {}),
       });
+      if (outputDir) rememberFolder(outputDir);
     } catch (e) {
+      report(
+        stream.id,
+        String(e).startsWith("Insufficient disk space") ? "diskFull" : "captureFailed"
+      );
       recordings.delete(stream.id);
-      toast.error(String(e));
+      stopTickerIfIdle();
+      toast.error(recordingError(String(e)));
     }
   }
 
@@ -343,6 +518,8 @@ const _useRecording = () => {
     const entry = recordings.get(streamId);
     if (!entry || entry.status === "stopping" || entry.status === "remuxing") return;
 
+    const previousStatus = entry.status;
+    report(streamId, "manualStop");
     entry.status = "stopping";
 
     toast.info(t("settings.recording.stopping"), { id: `stop-${streamId}` });
@@ -350,17 +527,21 @@ const _useRecording = () => {
       await invoke("stop_recording", { streamId });
     } catch (e) {
       toast.dismiss(`stop-${streamId}`);
-      toast.error(String(e));
+      toast.error(recordingError(String(e)));
       if (recordings.has(streamId)) {
         const reverted = recordings.get(streamId);
-        if (reverted) reverted.status = "recording";
+        if (reverted?.status === "stopping") {
+          if (outcomes.value[streamId] === "manualStop") delete outcomes.value[streamId];
+          reverted.status = previousStatus;
+          if (isTiming(reverted)) ensureTicker();
+        }
       }
     }
   }
 
   function isRecording(streamId: string): boolean {
     const entry = recordings.get(streamId);
-    return entry !== undefined && (entry.status === "recording" || entry.status === "starting");
+    return entry !== undefined && isTiming(entry);
   }
 
   function getState(streamId: string): RecordingState | undefined {
@@ -384,7 +565,7 @@ const _useRecording = () => {
       const current = orphans.value.find((entry) => entry.id === orphanId);
       if (current) current.isRecovering = false;
       orphanScanVersion++;
-      toast.error(String(e));
+      toast.error(recordingError(String(e)));
     }
   }
 
@@ -394,7 +575,7 @@ const _useRecording = () => {
       orphanScanVersion++;
       orphans.value = orphans.value.filter((o) => o.id !== orphanId);
     } catch (e) {
-      toast.error(String(e));
+      toast.error(recordingError(String(e)));
     }
   }
 
@@ -426,14 +607,14 @@ const _useRecording = () => {
     if (isDownloadingDependencies.value) return;
     isDownloadingDependencies.value = true;
     downloadDependenciesProgress.value = 0;
-    downloadDependenciesStep.value = "Starting download...";
+    downloadDependenciesStep.value = t("settings.recording.download");
 
     try {
       await invoke("recording_install_dependencies");
       isDependenciesInstalled.value = true;
       toast.success(t("settings.recording.installSuccess", "Dependencies installed successfully"));
     } catch (e) {
-      toast.error(t("settings.recording.installError", { error: String(e) }));
+      toast.error(t("settings.recording.installError", { error: recordingError(String(e)) }));
     } finally {
       isDownloadingDependencies.value = false;
     }
@@ -449,7 +630,7 @@ const _useRecording = () => {
         t("settings.recording.uninstallSuccess", "Dependencies uninstalled successfully")
       );
     } catch (e) {
-      toast.error(t("settings.recording.uninstallError", { error: String(e) }));
+      toast.error(t("settings.recording.uninstallError", { error: recordingError(String(e)) }));
     }
   }
 
@@ -464,11 +645,23 @@ const _useRecording = () => {
 
   return {
     recordings,
+    recent,
+    managerTab,
+    recordingBusy,
+    activeCaptureCount,
+    restoreRecordings,
+    restored,
     orphans,
     isDependenciesInstalled,
     isDownloadingDependencies,
     downloadDependenciesProgress,
     downloadDependenciesStep,
+    closeChoice,
+    optionsStream,
+    pendingClose,
+    recordingFor,
+    beforeClose,
+    decideClose,
     startRecording,
     stopRecording,
     isRecording,

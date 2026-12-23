@@ -22,6 +22,7 @@ const KICK_LIVESTREAMS_PAGE_LIMIT = 50;
 interface KickV2ChannelResponse {
   id?: number;
   livestream?: {
+    id?: number;
     channel_id?: number;
     viewer_count?: number;
     session_title?: string;
@@ -156,6 +157,7 @@ export async function checkKickStreams(channels: string[]): Promise<StatusMap | 
         const channelId = data.livestream.channel_id ?? data.id;
         result[key] = {
           isLive: true,
+          broadcastId: data.livestream.id?.toString(),
           viewerCount: data.livestream.viewer_count,
           title: data.livestream.session_title,
           category: data.livestream.categories?.[0]?.name,

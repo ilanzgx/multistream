@@ -2,6 +2,7 @@ import { ref, watch, onScopeDispose } from "vue";
 import { createSharedComposable, useDocumentVisibility } from "@vueuse/core";
 import { invoke } from "@tauri-apps/api/core";
 import { useRecents } from "./useRecents";
+import { useRecordingRules, ruleKey } from "./useRecordingRules";
 import { useFavorites } from "./useFavorites";
 import { usePreferences } from "./usePreferences";
 import { useStreams } from "./useStreams";
@@ -94,6 +95,7 @@ function pruneUntrackedStatuses(
 const _useLiveStatus = () => {
   const { recents } = useRecents();
   const { favorites } = useFavorites();
+  const { rules } = useRecordingRules();
   const { notificationsEnabled } = usePreferences();
   const { addStream, streams = ref([]) } = useStreams();
   const { isOnline, onReconnect, checkConnectivity } = useNetworkStatus();
@@ -241,7 +243,12 @@ const _useLiveStatus = () => {
       return activeCheckPromise;
     }
     if (!isOnline.value) return;
-    if (visibility.value === "hidden" && !notificationsEnabled.value) return;
+    if (
+      visibility.value === "hidden" &&
+      !notificationsEnabled.value &&
+      !favorites.value.some((f) => rules.value[ruleKey(f)]?.enabled)
+    )
+      return;
 
     activeCheckPromise = (async () => {
       try {
