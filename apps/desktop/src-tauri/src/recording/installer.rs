@@ -6,7 +6,7 @@ use tauri::{AppHandle, Emitter, Manager};
 #[cfg(not(target_os = "linux"))]
 use zip::ZipArchive;
 
-// ─── Windows constants (existing, unchanged) ──────────────────────────────────
+// â”€â”€â”€ Windows constants (existing, unchanged) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 #[cfg(target_os = "windows")]
 const PYTHON_URL: &str = "https://www.python.org/ftp/python/3.11.8/python-3.11.8-embed-amd64.zip";
 #[cfg(target_os = "windows")]
@@ -22,15 +22,15 @@ const GET_PIP_SHA256: &str = "fb24e693bab954209a063d90953621412ccad4a500905a7262
 #[cfg(target_os = "windows")]
 const FFMPEG_SHA256: &str = "fa7d4d7e795db0e2503f49f105f46ed5852386f0cfdd819899be3b65ebde24fc";
 
-// ─── Linux x86_64 constants ───────────────────────────────────────────────────
-// streamlink+ffmpeg AppImage: FFmpeg is bundled — no separate FFmpeg download needed.
+// â”€â”€â”€ Linux x86_64 constants â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// streamlink+ffmpeg AppImage: FFmpeg is bundled â€” no separate FFmpeg download needed.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 const STREAMLINK_APPIMAGE_URL: &str = "https://github.com/streamlink/streamlink-appimage/releases/download/8.5.0-1/streamlink%2Bffmpeg-8.5.0-1-cp314-cp314-manylinux_2_28_x86_64.AppImage";
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 const STREAMLINK_APPIMAGE_SHA256: &str =
     "054d585dae1c443753b8fed594877efa036c340e453c9cd471fd6a19c1db996e";
 
-// ─── macOS aarch64 constants ──────────────────────────────────────────────────
+// â”€â”€â”€ macOS aarch64 constants â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 const PYTHON_STANDALONE_URL: &str = "https://github.com/astral-sh/python-build-standalone/releases/download/20260814/cpython-3.13.15%2B20260814-aarch64-apple-darwin-install_only.tar.gz";
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
@@ -41,7 +41,7 @@ const FFMPEG_URL: &str = "https://ffmpeg.martin-riedl.de/download/macos/arm64/17
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 const FFMPEG_SHA256: &str = "2d96af0e28b81d5215d8b9a6dec4e751b5b97408205ccfae5760084fa107d936";
 
-// ─── macOS x86_64 constants ───────────────────────────────────────────────────
+// â”€â”€â”€ macOS x86_64 constants â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
 const PYTHON_STANDALONE_URL: &str = "https://github.com/astral-sh/python-build-standalone/releases/download/20260814/cpython-3.13.15%2B20260814-x86_64-apple-darwin-install_only.tar.gz";
 #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
@@ -56,7 +56,7 @@ const FFMPEG_SHA256: &str = "6f0736d424b7426f8cbb7bba5c5448d94c976c138c669593b1f
 #[cfg(target_os = "macos")]
 const STREAMLINK_VERSION: &str = "8.5.0";
 
-// ─── Shared helpers ───────────────────────────────────────────────────────────
+// â”€â”€â”€ Shared helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 fn verify_hash(bytes: &[u8], expected_hash: &str) -> Result<(), String> {
     use sha2::{Digest, Sha256};
@@ -96,7 +96,7 @@ pub fn get_recording_env_dir(app: &AppHandle) -> Result<PathBuf, String> {
         .map(|p| p.join("recording_env"))
 }
 
-// ─── Binary path resolution ────────────────────────────────────────────────────
+// â”€â”€â”€ Binary path resolution â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 #[cfg(target_os = "windows")]
 pub fn get_python_exe(app: &AppHandle) -> Result<PathBuf, String> {
@@ -134,7 +134,7 @@ pub fn get_ffmpeg_exe(app: &AppHandle) -> Result<PathBuf, String> {
     get_recording_env_dir(app).map(|p| p.join("ffmpeg"))
 }
 
-// ─── Dependency checks ─────────────────────────────────────────────────────────
+// â”€â”€â”€ Dependency checks â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 #[cfg(target_os = "windows")]
 #[tauri::command]
@@ -182,7 +182,7 @@ pub async fn recording_check_dependencies(app: tauri::AppHandle) -> Result<bool,
     Ok(python3.exists() && streamlink_bin.exists() && ffmpeg.exists())
 }
 
-// ─── Shared IPC commands (platform-agnostic) ──────────────────────────────────
+// â”€â”€â”€ Shared IPC commands (platform-agnostic) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 #[tauri::command]
 pub async fn recording_get_env_size(app: tauri::AppHandle) -> Result<u64, String> {
@@ -215,6 +215,12 @@ pub async fn recording_get_env_size(app: tauri::AppHandle) -> Result<u64, String
 
 #[tauri::command]
 pub async fn recording_uninstall_dependencies(app: tauri::AppHandle) -> Result<(), String> {
+    let state = app.state::<super::RecordingManager>();
+    let entries = state.entries.lock().await;
+    let orphans = state.orphans.lock().await;
+    if !entries.is_empty() || !orphans.recovering.is_empty() {
+        return Err("recordingBusy".into());
+    }
     let env_dir = get_recording_env_dir(&app)?;
     if env_dir.exists() {
         fs::remove_dir_all(&env_dir).map_err(|e| e.to_string())?;
@@ -222,7 +228,7 @@ pub async fn recording_uninstall_dependencies(app: tauri::AppHandle) -> Result<(
     Ok(())
 }
 
-// ─── Download helper (shared) ─────────────────────────────────────────────────
+// â”€â”€â”€ Download helper (shared) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 async fn download_file(url: &str) -> Result<Vec<u8>, String> {
     let client = reqwest::Client::new();
@@ -236,7 +242,7 @@ async fn download_file(url: &str) -> Result<Vec<u8>, String> {
     Ok(bytes.to_vec())
 }
 
-// ─── Archive extraction helpers ───────────────────────────────────────────────
+// â”€â”€â”€ Archive extraction helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 // Extracts all entries from a ZIP archive (Windows Python embed ZIP).
 #[cfg(target_os = "windows")]
@@ -306,7 +312,7 @@ fn extract_ffmpeg_macos(bytes: &[u8], target_dir: &Path) -> Result<(), String> {
     Err("ffmpeg binary not found in archive".into())
 }
 
-// ─── Unix helpers ─────────────────────────────────────────────────────────────
+// â”€â”€â”€ Unix helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 #[cfg(unix)]
 fn set_executable(path: &Path) -> Result<(), String> {
@@ -329,7 +335,7 @@ fn extract_tar_gz(bytes: &[u8], target_dir: &Path) -> Result<(), String> {
         .map_err(|e| format!("tar.gz extraction failed: {e}"))
 }
 
-// ─── Install pipelines ────────────────────────────────────────────────────────
+// â”€â”€â”€ Install pipelines â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 #[cfg(target_os = "windows")]
 #[tauri::command]
@@ -340,11 +346,11 @@ pub async fn recording_install_dependencies(app: tauri::AppHandle) -> Result<(),
     }
 
     // 1. Download and extract Python
-    emit_progress(&app, "Downloading Python Environment...", 10);
+    emit_progress(&app, "download", 10);
     let python_bytes = download_file(PYTHON_URL).await?;
     verify_hash(&python_bytes, PYTHON_SHA256)?;
 
-    emit_progress(&app, "Extracting Python...", 30);
+    emit_progress(&app, "extract", 30);
     extract_zip(&python_bytes, &env_dir)?;
 
     // Fix python311._pth to enable 'import site' for pip
@@ -357,14 +363,14 @@ pub async fn recording_install_dependencies(app: tauri::AppHandle) -> Result<(),
     }
 
     // 2. Download get-pip.py
-    emit_progress(&app, "Downloading pip...", 50);
+    emit_progress(&app, "download", 50);
     let pip_bytes = download_file(GET_PIP_URL).await?;
     verify_hash(&pip_bytes, GET_PIP_SHA256)?;
     let get_pip_path = env_dir.join("get-pip.py");
     fs::write(&get_pip_path, pip_bytes).map_err(|e| e.to_string())?;
 
     // 3. Install pip
-    emit_progress(&app, "Installing pip...", 60);
+    emit_progress(&app, "install", 60);
     let python_exe = env_dir.join("python.exe");
 
     use std::os::windows::process::CommandExt;
@@ -380,7 +386,7 @@ pub async fn recording_install_dependencies(app: tauri::AppHandle) -> Result<(),
     }
 
     // 4. Install Streamlink
-    emit_progress(&app, "Installing Streamlink...", 70);
+    emit_progress(&app, "install", 70);
     let mut cmd2 = std::process::Command::new(&python_exe);
     cmd2.arg("-m")
         .arg("pip")
@@ -396,14 +402,14 @@ pub async fn recording_install_dependencies(app: tauri::AppHandle) -> Result<(),
     }
 
     // 5. Download and extract FFmpeg
-    emit_progress(&app, "Downloading FFmpeg (this may take a while)...", 80);
+    emit_progress(&app, "download", 80);
     let ffmpeg_bytes = download_file(FFMPEG_URL).await?;
     verify_hash(&ffmpeg_bytes, FFMPEG_SHA256)?;
 
-    emit_progress(&app, "Extracting FFmpeg...", 90);
+    emit_progress(&app, "extract", 90);
     extract_ffmpeg(&ffmpeg_bytes, &env_dir)?;
 
-    emit_progress(&app, "Done!", 100);
+    emit_progress(&app, "done", 100);
     Ok(())
 }
 
@@ -434,17 +440,17 @@ async fn recording_install_linux_inner(
     env_dir: &Path,
 ) -> Result<(), String> {
     // 1. Download AppImage (includes FFmpeg bundled)
-    emit_progress(app, "Downloading Streamlink...", 20);
+    emit_progress(app, "download", 20);
     let appimage_bytes = download_file(STREAMLINK_APPIMAGE_URL).await?;
     verify_hash(&appimage_bytes, STREAMLINK_APPIMAGE_SHA256)?;
 
     // 2. Write AppImage to disk and chmod +x
-    emit_progress(app, "Extracting Streamlink...", 40);
+    emit_progress(app, "extract", 40);
     let appimage_path = env_dir.join("streamlink.AppImage");
     fs::write(&appimage_path, &appimage_bytes).map_err(|e| e.to_string())?;
     set_executable(&appimage_path)?;
 
-    // 3. Self-extract without FUSE — produces squashfs-root/ inside streamlink/
+    // 3. Self-extract without FUSE â€” produces squashfs-root/ inside streamlink/
     let extract_dir = env_dir.join("streamlink");
     fs::create_dir_all(&extract_dir).map_err(|e| e.to_string())?;
     let status = std::process::Command::new(&appimage_path)
@@ -457,10 +463,10 @@ async fn recording_install_linux_inner(
         return Err("AppImage self-extraction failed".into());
     }
 
-    // 4. Remove the AppImage file — no longer needed
+    // 4. Remove the AppImage file â€” no longer needed
     let _ = fs::remove_file(&appimage_path);
 
-    emit_progress(app, "Done!", 100);
+    emit_progress(app, "done", 100);
     Ok(())
 }
 
@@ -485,12 +491,12 @@ async fn recording_install_macos_inner(
     env_dir: &Path,
 ) -> Result<(), String> {
     // 1. Download python-build-standalone
-    emit_progress(app, "Downloading Python...", 10);
+    emit_progress(app, "download", 10);
     let python_bytes = download_file(PYTHON_STANDALONE_URL).await?;
     verify_hash(&python_bytes, PYTHON_STANDALONE_SHA256)?;
 
-    // 2. Extract .tar.gz → env_dir/python/
-    emit_progress(app, "Extracting Python...", 25);
+    // 2. Extract .tar.gz â†’ env_dir/python/
+    emit_progress(app, "extract", 25);
     let python_dir = env_dir.join("python");
     fs::create_dir_all(&python_dir).map_err(|e| e.to_string())?;
     extract_tar_gz(&python_bytes, &python_dir)?;
@@ -500,7 +506,7 @@ async fn recording_install_macos_inner(
     set_executable(&python3)?;
 
     // 4. pip install streamlink with all transitive dependencies (pinned version)
-    emit_progress(app, "Installing Streamlink...", 50);
+    emit_progress(app, "install", 50);
     let pip_status = std::process::Command::new(&python3)
         .args([
             "-m",
@@ -521,23 +527,23 @@ async fn recording_install_macos_inner(
     set_executable(&streamlink_bin)?;
 
     // 6. Download FFmpeg
-    emit_progress(app, "Downloading FFmpeg...", 70);
+    emit_progress(app, "download", 70);
     let ffmpeg_bytes = download_file(FFMPEG_URL).await?;
     verify_hash(&ffmpeg_bytes, FFMPEG_SHA256)?;
 
-    // 7. Extract ffmpeg binary from ZIP → env_dir/ffmpeg
-    emit_progress(app, "Extracting FFmpeg...", 85);
+    // 7. Extract ffmpeg binary from ZIP â†’ env_dir/ffmpeg
+    emit_progress(app, "extract", 85);
     extract_ffmpeg_macos(&ffmpeg_bytes, env_dir)?;
 
     // 8. chmod +x ffmpeg
     let ffmpeg = env_dir.join("ffmpeg");
     set_executable(&ffmpeg)?;
 
-    emit_progress(app, "Done!", 100);
+    emit_progress(app, "done", 100);
     Ok(())
 }
 
-// ─── Tests ────────────────────────────────────────────────────────────────────
+// â”€â”€â”€ Tests â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 #[cfg(test)]
 mod tests {
