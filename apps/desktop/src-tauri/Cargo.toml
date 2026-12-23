@@ -19,6 +19,9 @@ tauri-build = { version = "2.5.3", features = [] }
 walkdir = "2"
 
 [dependencies]
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
+trash = "=5.2.2"
+dunce = "1"
 tempfile = "3.24.0"
 serde_json = "1.0"
 serde = { version = "1.0", features = ["derive"] }
@@ -66,7 +69,13 @@ flate2 = "1.0"
 [target.'cfg(windows)'.dependencies]
 tauri-winrt-notification = "0.7.3"
 wasapi = "0.25"
-windows-sys = { version = "0.52", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Diagnostics_ToolHelp"] }
+windows-sys = { version = "0.52", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_Security"] }
+
+[profile.dev.package.image]
+opt-level = 3
+
+[profile.dev.package.flate2]
+opt-level = 3
 
 [profile.release]
 lto = "thin"
