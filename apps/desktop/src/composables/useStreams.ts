@@ -25,6 +25,7 @@ export interface Stream {
 
 const _useStreams = () => {
   const { t } = useI18n();
+  const { beforeClose } = useRecording();
   const {
     activeTab,
     activeTabId,
@@ -199,9 +200,7 @@ const _useStreams = () => {
   };
 
   const cleanupRemovedStreams = (removedStreams: Stream[]) => {
-    const { isRecording, stopRecording } = useRecording();
     removedStreams.forEach((s) => {
-      if (isRecording(s.id)) stopRecording(s.id);
       leavingIds.delete(s.id);
       flushStreamWatchTime(s);
     });
@@ -215,14 +214,9 @@ const _useStreams = () => {
    * @param id The stream ID
    * @return void
    */
-  const removeStream = (id: string) => {
+  const finishRemoval = (id: string) => {
     const stream = removeStreamFromAnyTab(id);
     if (!stream) return;
-
-    const { isRecording, stopRecording } = useRecording();
-    if (isRecording(id)) {
-      stopRecording(id);
-    }
 
     if (focusedStreamId.value === id) {
       clearFocus();
@@ -242,15 +236,22 @@ const _useStreams = () => {
    * @param id The stream ID
    * @return void
    */
-  const requestRemoveStream = (id: string) => {
+  const removeStream = async (id: string, animate = false) => {
+    const stream = allStreams.value.find((s) => s.id === id);
+    if (!stream || leavingIds.has(id)) return;
+    const allowed = beforeClose([stream]);
+    if (allowed !== true && !(await allowed)) return;
+    if (!animate) return finishRemoval(id);
     if (leavingIds.has(id)) return;
     leavingIds.add(id);
 
     setTimeout(() => {
       leavingIds.delete(id);
-      removeStream(id);
+      finishRemoval(id);
     }, LEAVE_ANIMATION_MS);
   };
+
+  const requestRemoveStream = (id: string) => removeStream(id, true);
 
   const isLeaving = (id: string) => leavingIds.has(id);
 
@@ -266,16 +267,16 @@ const _useStreams = () => {
    *
    * @return void
    */
-  const clearStreams = () => {
-    const { isRecording, stopRecording } = useRecording();
-    streams.value.forEach((s) => {
-      if (isRecording(s.id)) stopRecording(s.id);
-    });
-
+  const clearStreams = async () => {
+    const target = streams.value;
+    const allowed = beforeClose(target);
+    if (allowed !== true && !(await allowed)) return false;
+    if (target !== streams.value) return false;
     flushAllWatchTime();
     streams.value = [];
     leavingIds.clear();
     clearFocus();
+    return true;
   };
 
   /**

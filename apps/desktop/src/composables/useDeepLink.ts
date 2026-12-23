@@ -38,7 +38,7 @@ export function useDeepLink() {
                 targetTabId = opened.id;
                 createdNewTab = true;
               } else {
-                clearStreams();
+                if ((await clearStreams()) === false) continue;
               }
             }
             const hasYoutube = parsedStreams.some((s) => s.platform === "youtube");

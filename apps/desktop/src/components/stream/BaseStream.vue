@@ -35,8 +35,14 @@ const { captureStream, isCapturing } = useScreenshot();
 const { t } = useI18n();
 const { recordingQuality, nativePlayerEnabled, kickNativePlayerEnabled, adblockEnabled } =
   usePreferences();
-const { startRecording, stopRecording, isRecording, getState, isDependenciesInstalled } =
-  useRecording();
+const {
+  startRecording,
+  stopRecording,
+  isRecording,
+  recordingFor,
+  optionsStream,
+  isDependenciesInstalled,
+} = useRecording();
 const { isOnline, onReconnect } = useNetworkStatus();
 
 const formatWatchTime = (ms: number): string => {
@@ -83,6 +89,13 @@ const props = defineProps<{
   iframeUrl?: string;
 }>();
 
+const source = computed(() => ({
+  id: props.channelid,
+  channel: props.channel,
+  platform: props.platform,
+}));
+const capture = computed(() => recordingFor(source.value));
+const recording = computed(() => !!capture.value && isRecording(capture.value.streamId));
 const platformConfig = computed(() => {
   return PLATFORMS[props.platform];
 });
@@ -762,31 +775,27 @@ const handleCopyUrl = async () => {
       <template v-if="isDependenciesInstalled && props.platform !== 'custom'">
         <button
           :data-testid="`record-stream-${props.channel}`"
-          :aria-label="
-            isRecording(props.channelid)
-              ? $t('stream.actions.stopRecord')
-              : $t('stream.actions.record')
-          "
+          :title="$t('recordings.configureHint')"
+          :aria-label="recording ? $t('stream.actions.stopRecord') : $t('stream.actions.record')"
           :class="[
             'relative pointer-events-auto flex flex-col items-center justify-center rounded-lg backdrop-blur-sm border transition-all duration-200 hover:scale-110 cursor-pointer',
             isMiniaturized ? 'size-5' : 'size-8',
-            isRecording(props.channelid)
+            recording
               ? 'bg-red-500/80 text-white border-red-400/50 hover:bg-red-600/80'
               : 'bg-black/60 text-white/80 border-white/10 hover:bg-red-500/80 hover:text-white hover:border-red-400/50',
           ]"
+          @contextmenu.prevent.stop="optionsStream = source"
+          @keydown.shift.f10.prevent.stop="optionsStream = source"
           @click="
-            isRecording(props.channelid)
-              ? stopRecording(props.channelid)
+            recording
+              ? stopRecording(capture!.streamId)
               : startRecording(
                   { id: props.channelid, channel: props.channel, platform: props.platform },
                   recordingQuality || 'best'
                 )
           "
         >
-          <CircleStop
-            v-if="isRecording(props.channelid)"
-            :class="isMiniaturized ? 'size-3' : 'size-4'"
-          />
+          <CircleStop v-if="recording" :class="isMiniaturized ? 'size-3' : 'size-4'" />
           <Circle v-else :class="isMiniaturized ? 'size-3' : 'size-4'" />
         </button>
       </template>
@@ -814,16 +823,17 @@ const handleCopyUrl = async () => {
       ]"
     >
       <span
-        v-if="getState(props.channelid)?.status === 'recording'"
-        class="flex items-center gap-1 text-red-400 font-medium tabular-nums"
+        v-if="recording"
+        :aria-label="$t('tabs.recordingIndicator')"
+        class="flex items-center gap-1 font-medium tabular-nums text-red-400"
       >
-        <Circle class="size-2 fill-red-400 text-red-400" />
-        {{ formatWatchTime((getState(props.channelid)?.elapsed ?? 0) * 1000) }}
+        <span v-if="capture?.status === 'reconnecting'" class="text-gray-300">{{
+          $t("settings.recording.reconnecting")
+        }}</span>
+        <Circle v-else class="size-2 fill-red-400 text-red-400" />
+        {{ formatWatchTime((capture?.elapsed ?? 0) * 1000) }}
       </span>
-      <div
-        v-if="getState(props.channelid)?.status === 'recording'"
-        class="w-px h-3 bg-white/10"
-      ></div>
+      <div v-if="recording" class="w-px h-3 bg-white/10"></div>
       <span class="flex items-center gap-1 font-medium tracking-wide tabular-nums">
         <Clock class="size-2.5 opacity-60" />
         {{ displayWatchTime }}
