@@ -12,6 +12,7 @@ export interface YouTubeLiveStreamInfo {
 
 export interface LiveStatus {
   isLive: boolean;
+  broadcastId?: string;
   videoId?: string;
   handle?: string;
   displayName?: string;

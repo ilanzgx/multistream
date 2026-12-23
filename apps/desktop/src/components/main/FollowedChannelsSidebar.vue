@@ -15,6 +15,7 @@ import LoginPrompt from "../../components/chat/LoginPrompt.vue";
 import { useI18n } from "vue-i18n";
 import { useFollowedChannels, type FollowedChannel } from "../../composables/useFollowedChannels";
 import { useTwitchAuth } from "../../composables/useTwitchAuth";
+import { useRecording } from "@/composables/useRecording";
 import { useStreams } from "../../composables/useStreams";
 import { usePreferences } from "../../composables/usePreferences";
 import { useNetworkStatus } from "../../composables/useNetworkStatus";
@@ -55,6 +56,17 @@ const toggleSidebar = () => {
     refresh();
   }
 };
+
+const { optionsStream, isDependenciesInstalled } = useRecording();
+function configure(channel: FollowedChannel) {
+  if (!isDependenciesInstalled.value) return;
+  optionsStream.value = {
+    id: crypto.randomUUID(),
+    platform: channel.platform,
+    channel: channel.platform === "youtube" ? channel.videoId || channel.id : channel.id,
+    displayName: channel.displayName,
+  };
+}
 
 const onAddClick = (channel: FollowedChannel) => {
   if (channel.platform === "youtube") {
@@ -285,6 +297,8 @@ const handleAvatarError = (event: Event, displayName: string) => {
                 :aria-current="isWatching(channel, streams)"
                 :data-testid="`followed-${channel.platform}-${channel.id}`"
                 @click.stop="onAddClick(channel)"
+                @contextmenu.prevent.stop="configure(channel)"
+                @keydown.shift.f10.prevent.stop="configure(channel)"
               >
                 <div class="relative shrink-0">
                   <div class="avatar-border rounded-full" :class="{ followed: channel.isFollowed }">

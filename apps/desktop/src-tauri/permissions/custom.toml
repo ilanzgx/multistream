@@ -3,6 +3,10 @@ identifier = "custom-commands"
 description = "Enables all custom app commands"
 commands.allow = [
     "send_notification",
+    "gallery_action",
+    "gallery_folder",
+    "gallery_page",
+    "gallery_preview",
     "save_screenshot",
     "open_screenshot_folder",
     "is_transcription_supported",
@@ -38,6 +42,9 @@ commands.allow = [
     "is_recording",
     "list_recordings",
     "open_recording_folder",
+    "open_recording_file",
+    "delete_recording_file",
+    "recording_thumbnail",
     "open_credentials_folder",
     "recover_orphan_recording",
     "dismiss_orphan_recording",
@@ -47,7 +54,6 @@ commands.allow = [
     "recording_uninstall_dependencies",
     "recording_get_env_size",
     "scan_orphans",
-    "stop_all_recordings_on_reload",
     "splashscreen_ready",
     "close_splashscreen",
     "youtube_get_suggested_streams",

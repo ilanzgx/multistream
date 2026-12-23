@@ -16,8 +16,6 @@
     "desktop:typecheck": "cd apps/desktop && bun run typecheck",
     "desktop:test": "cd apps/desktop && bun run test",
     "desktop:test:backend": "bun run scripts/cargo-test.ts",
-    "desktop:test:e2e": "cd apps/desktop && bun run test:e2e",
-    "desktop:test:e2e:ui": "cd apps/desktop && bun run test:e2e:ui",
     "desktop:test:coverage": "cd apps/desktop && bun run test:coverage",
     "desktop:build": "cd apps/desktop && bun run build",
     "desktop:build:analyze": "cd apps/desktop && ANALYZE=true bun run build",

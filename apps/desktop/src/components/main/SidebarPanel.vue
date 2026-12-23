@@ -22,6 +22,9 @@ const TranscriptView = defineAsyncComponent(() => import("@/components/chat/Tran
 const AddDialog = defineAsyncComponent(() => import("@/components/dialogs/AddDialog.vue"));
 const ShareDialog = defineAsyncComponent(() => import("@/components/dialogs/ShareDialog.vue"));
 const ImportDialog = defineAsyncComponent(() => import("@/components/dialogs/ImportDialog.vue"));
+import RecordingManager from "./_components/RecordingManager.vue";
+import { useRecording } from "@/composables/useRecording";
+const { isDependenciesInstalled, activeCaptureCount } = useRecording();
 const SettingsDialog = defineAsyncComponent(
   () => import("@/components/dialogs/SettingsDialog.vue")
 );
@@ -61,6 +64,11 @@ const addDialogOpen = ref(false);
 const shareDialogOpen = ref(false);
 const importDialogOpen = ref(false);
 const settingsDialogOpen = ref(false);
+const galleryTarget = ref<string>();
+function openGallery(event: Event) {
+  galleryTarget.value = (event as CustomEvent<string>).detail;
+  settingsDialogOpen.value = true;
+}
 
 const hasOpenedAdd = ref(false);
 const hasOpenedShare = ref(false);
@@ -92,6 +100,7 @@ watch(
   settingsDialogOpen,
   (v) => {
     if (v) hasOpenedSettings.value = true;
+    else galleryTarget.value = undefined;
   },
   { immediate: true }
 );
@@ -264,10 +273,12 @@ function handleShortcutEvent(e: Event) {
 
 onMounted(() => {
   window.addEventListener("multistream-show-dialog", handleShortcutEvent);
+  window.addEventListener("multistream-gallery", openGallery);
 });
 
 onUnmounted(() => {
   window.removeEventListener("multistream-show-dialog", handleShortcutEvent);
+  window.removeEventListener("multistream-gallery", openGallery);
 });
 </script>
 
@@ -529,7 +540,7 @@ onUnmounted(() => {
       <!-- action buttons -->
       <div class="px-4 py-3.5 border-t border-[#1f2227]">
         <TooltipProvider>
-          <div class="grid grid-cols-6 gap-2">
+          <div class="grid grid-cols-6 gap-1.5">
             <Tooltip :disable-hoverable-content="true">
               <TooltipTrigger as-child>
                 <Button
@@ -650,10 +661,15 @@ onUnmounted(() => {
           </div>
         </TooltipProvider>
 
-        <!-- version -->
-        <div v-if="appVersion" class="mt-3.5 flex items-center justify-center gap-3">
+        <!-- version / active recording -->
+        <div
+          v-show="appVersion || activeCaptureCount"
+          class="mt-3.5 flex h-[15px] items-center justify-center gap-3"
+        >
           <div class="h-px flex-1 bg-linear-to-r from-transparent to-[#2a2d33]" />
+          <RecordingManager v-if="isDependenciesInstalled" />
           <button
+            v-if="appVersion && !activeCaptureCount"
             type="button"
             class="text-[10px] font-semibold tracking-widest uppercase text-gray-400 hover:text-gray-200 transition-colors duration-200 select-none cursor-default"
             @click="handleOpenChangelog"
@@ -670,5 +686,9 @@ onUnmounted(() => {
   <AddDialog v-if="hasOpenedAdd" v-model:open="addDialogOpen" />
   <ShareDialog v-if="hasOpenedShare" v-model:open="shareDialogOpen" />
   <ImportDialog v-if="hasOpenedImport" v-model:open="importDialogOpen" />
-  <SettingsDialog v-if="hasOpenedSettings" v-model:open="settingsDialogOpen" />
+  <SettingsDialog
+    v-if="hasOpenedSettings"
+    v-model:open="settingsDialogOpen"
+    :gallery-target="galleryTarget"
+  />
 </template>

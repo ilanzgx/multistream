@@ -112,7 +112,7 @@ watch(
             {{ displayVersion }}
           </span>
           <span v-if="formattedDate" class="text-xs text-gray-400 tabular-nums">
-            · {{ formattedDate }}
+            {{ formattedDate }}
           </span>
         </div>
         <DialogDescription class="sr-only">

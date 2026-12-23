@@ -3,6 +3,10 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { useBackup, validateBackupData } from "../useBackup";
 import type { BackupData } from "../useBackup";
 
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: vi.fn(async () => vi.fn()),
+}));
+
 vi.mock("vue-i18n", () => ({
   useI18n: () => ({
     locale: { value: "en" },

@@ -75,7 +75,7 @@ const handleImport = async () => {
       return;
     }
 
-    clearStreams();
+    if ((await clearStreams()) === false) return;
     for (const resolved of resolvedList) {
       addStream(
         resolved.channel,

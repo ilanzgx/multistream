@@ -1,3 +1,4 @@
+import { openGallery } from "@/lib/gallery";
 import { ref, h } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { toast } from "@/composables/useToast";
@@ -70,6 +71,8 @@ export function useScreenshot() {
               "x-filename": encodeURIComponent(filename),
             },
           });
+          if (typeof window !== "undefined")
+            window.dispatchEvent?.(new Event("multistream-screenshot-saved"));
         } else {
           const link = document.createElement("a");
           link.href = dataUrl;
@@ -90,9 +93,9 @@ export function useScreenshot() {
           duration: 3000,
           action: isTauri()
             ? {
-                label: t("settings.recording.openFolder"),
+                label: t("gallery.openGallery"),
                 onClick: () => {
-                  invoke("open_screenshot_folder").catch(console.error);
+                  openGallery();
                 },
               }
             : undefined,

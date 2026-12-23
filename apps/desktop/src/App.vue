@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted } from "vue";
 import { Menu, X, WifiOff } from "@lucide/vue";
-import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { useStreams, type Platform } from "./composables/useStreams";
 import { useTabs, MAX_TABS } from "./composables/useTabs";
@@ -9,6 +8,8 @@ import { usePreferences } from "./composables/usePreferences";
 import { useUpdater, isTauri } from "./composables/useUpdater";
 import { useLiveStatus } from "./composables/useLiveStatus";
 import { useMediaCodecs } from "./composables/useMediaCodecs";
+import { useAutoRecording } from "./composables/useAutoRecording";
+import RecordingControls from "./components/dialogs/RecordingControls.vue";
 import { useRecording } from "./composables/useRecording";
 import { useDeepLink } from "./composables/useDeepLink";
 import { useNetworkStatus } from "./composables/useNetworkStatus";
@@ -109,7 +110,8 @@ const { checkForUpdates } = useUpdater();
 const { refreshSuggestions, startPolling, suggestedStreams, lastSuggestionsFetch } =
   useLiveStatus();
 const { checkVideoCodecs } = useMediaCodecs();
-const { checkDependencies } = useRecording();
+const { checkDependencies, restoreRecordings } = useRecording();
+if (isTauri()) useAutoRecording();
 const { t } = useI18n();
 const { isOnline, onReconnect } = useNetworkStatus();
 const {
@@ -336,7 +338,7 @@ onMounted(async () => {
   window.addEventListener("multistream-show-dialog", handleDialogShowEvent);
 
   if (isTauri()) {
-    invoke("stop_all_recordings_on_reload").catch(() => {});
+    void restoreRecordings();
     try {
       unlistenWatch = await listen<{ channel: string; platform: Platform }>(
         "notification-watch",
@@ -408,7 +410,7 @@ onMounted(async () => {
         refreshSuggestions();
       }
     } else {
-      clearStreams();
+      if ((await clearStreams()) === false) return;
       const startupTabId = activeTabId.value;
       for (const s of parsedStreams) {
         const resolved = await resolveStream(s);
@@ -565,6 +567,7 @@ onUnmounted(() => {
       @complete="setOnboardingCompleted(true)"
     />
 
+    <RecordingControls />
     <TwitchAuthDialog v-if="hasOpenedTwitchAuth" v-model:open="showTwitchAuth" />
     <KickAuthDialog v-if="hasOpenedKickAuth" v-model:open="showKickAuth" />
     <YoutubeAuthDialog v-if="hasOpenedYoutubeAuth" v-model:open="showYoutubeAuth" />

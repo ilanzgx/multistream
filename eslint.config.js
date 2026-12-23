@@ -22,8 +22,6 @@ export default tseslint.config(
       "**/*.log",
       "scripts/sync-version.ts",
       ".github/",
-      "apps/desktop/playwright-report/",
-      "apps/desktop/test-results/",
     ],
   },
   eslint.configs.recommended,

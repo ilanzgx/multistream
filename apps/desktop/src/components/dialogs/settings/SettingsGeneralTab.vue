@@ -105,28 +105,28 @@ watch(adblockEnabled, (enabled) => {
 <template>
   <TabsContent value="geral" class="space-y-5 mt-0 outline-none">
     <!-- Language Selection -->
-    <section class="space-y-2.5">
+    <section class="space-y-2" data-testid="settings-languages">
       <div class="flex items-center gap-2.5 px-0.5">
         <Globe class="size-4 text-gray-400 shrink-0" aria-hidden="true" />
         <div class="min-w-0 flex-1">
           <h3 class="text-white text-[13px] font-medium">
             {{ $t("settings.language.title") }}
           </h3>
-          <p class="text-gray-400 text-[11px] leading-snug mt-0.5">
+          <p class="sr-only">
             {{ $t("settings.language.description") }}
           </p>
         </div>
       </div>
 
       <div
-        class="border border-[#2a2d33]/60 bg-[#14161a] p-2 rounded-xl grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-1.5"
+        class="border border-[#2a2d33]/60 bg-[#14161a] p-1 rounded-xl grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-1"
       >
         <button
           v-for="lang in languages"
           :key="lang.code"
           type="button"
           :aria-pressed="locale === lang.code"
-          class="flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium rounded-lg transition-all duration-150 cursor-pointer w-full select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/20 active:scale-[0.98]"
+          class="flex h-8 min-w-0 items-center gap-1.5 px-1.5 text-xs font-medium rounded-lg transition-colors duration-150 cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/20"
           :class="
             locale === lang.code
               ? 'bg-[#2a2d33] text-white border border-white/10 shadow-xs'
@@ -134,13 +134,8 @@ watch(adblockEnabled, (enabled) => {
           "
           @click="changeLanguage(lang.code)"
         >
-          <component
-            :is="lang.flag"
-            :size="18"
-            class="shrink-0 drop-shadow-[0_1px_2px_rgba(0,0,0,0.32)]"
-            aria-hidden="true"
-          />
-          <span class="w-16 sm:w-20 text-left truncate">{{ lang.name }}</span>
+          <component :is="lang.flag" :size="16" class="size-4 shrink-0" aria-hidden="true" />
+          <span class="truncate" :title="lang.name">{{ lang.name }}</span>
         </button>
       </div>
     </section>

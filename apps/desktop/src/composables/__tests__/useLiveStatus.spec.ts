@@ -1,10 +1,16 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from "vitest";
+import { type RecordingRule, ruleKey } from "../useRecordingRules";
 import { useLiveStatus } from "../useLiveStatus";
 import { ref, effectScope, type EffectScope } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { toast } from "../useToast";
 
 // Module-level refs so tests can populate them before startPolling
+const rules = ref<Record<string, RecordingRule>>({});
+vi.mock("../useRecordingRules", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../useRecordingRules")>()),
+  useRecordingRules: () => ({ rules }),
+}));
 const mockRecents = ref<any[]>([]);
 const mockFavorites = ref<any[]>([]);
 const mockNotificationsEnabled = ref(false);
@@ -378,6 +384,36 @@ describe("useLiveStatus composable unit tests (Critical Paths)", () => {
       expect(sut.statuses.value).toEqual({});
 
       fetchSpy.mockRestore();
+    });
+
+    it("checks active recording rules in the background without enabling notifications", async () => {
+      // Arrange
+      const favorite = { channel: "gaules", platform: "twitch" as const, addedAt: 1 };
+      mockFavorites.value = [favorite];
+      mockVisibility.value = "hidden";
+      rules.value[ruleKey(favorite)] = {
+        enabled: true,
+        quality: "",
+        folder: "",
+        minutes: 0,
+        limit: 1,
+      };
+      const fetchSpy = vi
+        .spyOn(globalThis, "fetch")
+        .mockResolvedValue(
+          new Response(JSON.stringify({ data: { c0: { stream: { id: "live1", title: "test" } } } }))
+        );
+      try {
+        // Act
+        await sut.checkAll();
+
+        // Assert
+        expect(sut.getStatus("gaules", "twitch")?.broadcastId).toBe("live1");
+        expect(mockNotificationsEnabled.value).toBe(false);
+      } finally {
+        delete rules.value[ruleKey(favorite)];
+        fetchSpy.mockRestore();
+      }
     });
 
     it("should return early when app is hidden and notifications are disabled", async () => {

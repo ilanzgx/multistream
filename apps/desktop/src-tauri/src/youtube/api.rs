@@ -1111,6 +1111,80 @@ async fn fetch_and_parse_channel_status(
     })
 }
 
+pub(crate) async fn recording_video_live(video_id: &str) -> Option<bool> {
+    if !is_video_id(video_id) {
+        return None;
+    }
+    let _permit = get_youtube_semaphore().acquire().await.ok()?;
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(5))
+        .build()
+        .ok()?;
+    let url = format!("https://www.youtube.com/watch?v={video_id}");
+    let html = client
+        .get(url)
+        .header("User-Agent", USER_AGENT)
+        .header("Accept-Language", "en-US,en;q=0.9")
+        .send()
+        .await
+        .ok()?
+        .error_for_status()
+        .ok()?
+        .text()
+        .await
+        .ok()?;
+    let player = extract_yt_initial_player_response(&html)?;
+    recording_player_live(&player, video_id)
+}
+
+fn recording_player_live(player: &Value, video_id: &str) -> Option<bool> {
+    if player.pointer("/videoDetails/videoId")?.as_str()? != video_id {
+        return None;
+    }
+    let live = player.pointer("/microformat/playerMicroformatRenderer/liveBroadcastDetails");
+    if live
+        .and_then(|l| l.get("endTimestamp"))
+        .and_then(Value::as_str)
+        .is_some()
+    {
+        return Some(false);
+    }
+    if player
+        .pointer("/videoDetails/isLive")
+        .and_then(Value::as_bool)
+        == Some(true)
+        || live
+            .and_then(|l| l.get("isLiveNow"))
+            .and_then(Value::as_bool)
+            == Some(true)
+    {
+        return Some(true);
+    }
+    None
+}
+
+#[test]
+fn reconnect_needs_current_video_and_explicit_live_evidence() {
+    // Arrange
+    let mut player = serde_json::json!({"videoDetails":{"videoId":"same","isLive":true}});
+    // Act
+    let active = recording_player_live(&player, "same");
+    let other = recording_player_live(&player, "other");
+    player["videoDetails"]["isLive"] = Value::Null;
+    let unknown = recording_player_live(&player, "same");
+    player["microformat"] = serde_json::json!({"playerMicroformatRenderer":{"liveBroadcastDetails":{"endTimestamp":"2026-12-22"}}});
+    // Assert
+    assert_eq!(
+        (
+            active,
+            other,
+            unknown,
+            recording_player_live(&player, "same")
+        ),
+        (Some(true), None, None, Some(false))
+    );
+}
+
 pub async fn resolve_channel_live_status(
     client: &reqwest::Client,
     channel_or_handle: &str,

@@ -28,6 +28,7 @@ interface TwitchUserNode {
   displayName?: string;
   profileImageURL?: string;
   stream?: {
+    id?: string;
     title?: string;
     viewersCount?: number;
     game?: { displayName?: string } | null;
@@ -116,6 +117,7 @@ async function checkTwitchStreamsChunk(channels: string[]): Promise<StatusMap | 
       displayName
       profileImageURL(width: 70)
       stream {
+        id
         title
         viewersCount
         game {
@@ -145,6 +147,7 @@ async function checkTwitchStreamsChunk(channels: string[]): Promise<StatusMap | 
     if (userData?.stream) {
       const liveInfo: LiveStatus = {
         isLive: true,
+        broadcastId: userData.stream.id,
         displayName: userData.displayName,
         viewerCount: userData.stream.viewersCount,
         title: userData.stream.title,

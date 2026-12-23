@@ -28,10 +28,10 @@ Backend of the Multistream application, built with [Tauri 2](https://v2.tauri.ap
 twitch_login
   └─ POST https://id.twitch.tv/oauth2/device
        → device_code, user_code, verification_uri, interval, expires_in
-  └─ Emits twitch-auth-url → frontend displays the link/QR to the user
-  └─ Polling loop (tokio::select! + oneshot abort channel)
-       → POST /token every `interval` seconds
-       → authorization_pending or slow_down → keep polling (avoids crashing on jitter)
+  └─ Returns DeviceFlowResponse to the frontend (user_code + verification_uri)
+  └─ Background polling task (tokio::select! + oneshot abort channel)
+       → POST /token every `interval` seconds until `expires_in` (then emits twitch-auth-error "Expired")
+       → authorization_pending or slow_down → keep polling (interval unchanged)
        → token received → GET /validate (fetches login + user_id)
        → Persists credentials → emits twitch-auth-changed
 ```
@@ -40,22 +40,23 @@ twitch_login
 
 ### Persistence
 
-Credentials are saved to `%APPDATA%\multistream\twitch_auth.json` using **Atomic Writes** (write to `.tmp` then OS-level `rename`) to prevent JSON corruption during power outages (Disk Tearing). Loaded on app startup — if the token is expired, a refresh is attempted in the background. Network errors **do not** clear credentials. Strict directory creation ensures silent IO errors do not leave ghost sessions.
+Credentials are saved to `%APPDATA%\multistream\twitch_auth.json` (`twitch_auth_dev.json` in debug builds) as plain JSON using **Atomic Writes** (write to `.tmp` then OS-level `rename`) to prevent JSON corruption during power outages (Disk Tearing). Loaded on app startup — if the token is expired, a refresh is attempted in the background. Network errors **do not** clear credentials. Strict directory creation ensures silent IO errors do not leave ghost sessions.
 
 ### IRC Chat
 
-After authenticating, `twitch_set_channels` connects to `wss://irc-ws.chat.twitch.tv:443` with the `twitch.tv/tags` and `twitch.tv/commands` capabilities. The IRC loop runs in a separate task with **exponential backoff + jitter** (0s → ~2s → ~4s → ... → ~60s cap):
+After authenticating, `twitch_set_channels` connects to `wss://irc-ws.chat.twitch.tv:443` with the `twitch.tv/tags` and `twitch.tv/commands` capabilities. The IRC loop runs in a separate task with **exponential backoff + jitter** (~2s → ~4s → ... → ~60s cap; the counter resets to an immediate retry after a connection that lasted more than 60s). Any channel change restarts the whole connection, and JOINs are paced at 350ms with a 10s pause every 20 JOINs:
 
 - `PING` / `PRIVMSG` / `NOTICE` are all processed in a **single pass** over each incoming WebSocket frame
 - `PRIVMSG` → parses tags (id, color, badges, emotes) → emits `unified-chat-message`
-- `NOTICE msg-id=msg_*` → emits `twitch-chat-error` (signals optimistic message rollback in the frontend)
-- `NOTICE Login authentication failed` → stops the loop, emits `twitch-auth-expired`
+- `NOTICE msg-id=msg_*` → rolls back the most recent pending send on that channel (sent within 8s) and emits `twitch-chat-error { channel, message, localMessageId }`
+- `NOTICE Login authentication failed` / `msg_bad_auth` → attempts a token refresh and reconnects; only a failed refresh (400/401) revokes the session and emits `twitch-auth-expired`
+- Every connection closes and reconnects after 3h30m to renew the token proactively
 
 **Heartbeat:** A timer checks every 60s whether any data was received in the last 6 minutes (Twitch sends `PING` every ~5 min). If the connection is idle beyond this threshold, it is presumed dead and the loop triggers a reconnect.
 
 **Outbound channel:** If the `mpsc` sender is dropped (e.g. `update_subscriptions` replaced it), `outbound_rx.recv()` returns `None` and the loop exits cleanly to reconnect.
 
-Outbound messages (`twitch_send_message`) are sent via an `mpsc` channel to the IRC loop. The message is injected into the local buffer and emitted to the frontend immediately (optimistic UI); the server confirms or rejects it via `NOTICE`.
+Outbound messages (`twitch_send_message`) are sent via an `mpsc` channel (capacity 32) to the IRC loop and stored in the local buffer. The backend emits the local echo only when the caller does not pass `localMessageId`; the frontend passes its own optimistic ID and renders it itself. Rejections arrive via `NOTICE`.
 
 ### IPC Commands
 
@@ -68,7 +69,7 @@ Outbound messages (`twitch_send_message`) are sent via an `mpsc` channel to the 
 | `twitch_set_channels` | `channels: string[]` | Sets IRC channels (validates/refreshes token first) |
 | `twitch_get_messages` | — | Returns the message buffer (max 1,000) |
 | `twitch_get_connection_state` | — | Returns the current connection state |
-| `twitch_send_message` | `channel: string, message: string, replyParentMsgId?: string` | Sends a message via the IRC channel; when `replyParentMsgId` is set, prefixes `@reply-parent-msg-id` to make it a threaded reply |
+| `twitch_send_message` | `channel: string, text: string, replyParentMsgId?: string, localMessageId?: string` | Sends a message via the IRC channel; when `replyParentMsgId` is set, prefixes `@reply-parent-msg-id` to make it a threaded reply. `localMessageId` must be `local-<uuid>` |
 | `twitch_get_followed_streams` | — | Fetches followed channels currently live with viewer count, game, thumbnail, and avatar |
 | `twitch_get_hls_url` | `channel: string` | Obtains raw HLS (`.m3u8`) playback URL via Twitch GQL playback access token |
 
@@ -77,7 +78,7 @@ Outbound messages (`twitch_send_message`) are sent via an `mpsc` channel to the 
 | Event | When |
 |---|---|
 | `twitch-auth-changed` | Login, logout, or confirmed expiration |
-| `twitch-auth-expired` | Token is unrecoverable |
+| `twitch-auth-expired` | Session revoked (failed refresh or logout) |
 | `twitch-auth-error` | Error or timeout in the Device Flow |
 | `twitch-connection-state` | `connected / reconnecting / disconnected` |
 | `unified-chat-message` | New message received or sent |
@@ -101,10 +102,11 @@ kick_login
   └─ Generates redirect_uri based on locale (e.g. https://usemultistream.vercel.app/en/ or /pt-br/)
   └─ Emits kick-auth-url → frontend opens the browser
   └─ User authorizes on Kick → redirected to landing page gateway → deep link triggered:
-       multistream://oauth/kick?code=...&state=...
-  └─ Frontend captures deep link or callback and calls `kick_handle_callback(code, state)`
-       → validates state (CSRF protection) — if invalid → returns error
-       → sends (code, state) through oneshot channel to unblock login task (timeout: 5 min)
+       multistream://kick-callback?code=...&state=...
+  └─ Frontend captures the deep link and calls `kick_handle_callback(code, oauthState)`
+       → forwards (code, state) through the oneshot channel to the waiting `kick_login` (timeout: 5 min)
+       → if no login is waiting, emits kick-auth-error "OAuth callback arrived after timeout"
+  └─ kick_login validates state (CSRF protection) — mismatch → kick_login rejects
   └─ POST https://id.kick.com/oauth/token (exchanges code + verifier for tokens)
   └─ GET https://api.kick.com/public/v1/users (fetches username)
   └─ Persists credentials → emits kick-auth-changed
@@ -116,25 +118,25 @@ kick_login
 
 ### Persistence
 
-Credentials are saved to `%APPDATA%\multistream\kick_auth.json` (or `kick_auth_dev.json` in debug builds). Legacy tokens missing the `has_chat_write = true` flag are discarded on startup, forcing a new login with the correct permissions.
+Credentials are saved as plain JSON (direct, non-atomic write) to `%APPDATA%\multistream\kick_auth.json` (or `kick_auth_dev.json` in debug builds). On startup, stored credentials are validated in the background with `GET /public/v1/users`; any non-2xx triggers a refresh, and only a 400/401 refresh response logs the user out. Legacy tokens missing the `has_chat_write = true` flag are discarded on startup, forcing a new login with the correct permissions.
 
 ### Chat via Pusher
 
-After authenticating, `kick_set_channels` connects to Kick's Pusher WebSocket endpoint. It receives `(slug, chatroom_id)` pairs from the frontend and subscribes to `chatrooms.<chatroom_id>.v2` channels. The reconnection loop follows the same exponential backoff pattern as Twitch. A ping is sent every **120s** to keep the connection alive.
+After authenticating, `kick_set_channels` connects to Kick's Pusher WebSocket endpoint. It receives `(slug, chatroom_id)` pairs from the frontend (which resolves them via `https://kick.com/api/v1/channels/{slug}`) and subscribes to `chatrooms.<chatroom_id>.v2` channels, 150ms apart. Reading is anonymous, so chat keeps working after logout. Any channel change restarts the connection. The reconnection loop follows the same exponential backoff pattern as Twitch. A `pusher:ping` is sent every **120s**; there is no idle timeout.
 
 `App\Events\ChatMessageEvent` events arrive with `data` as a **JSON string inside the outer Pusher JSON** (double-encoded). The backend parses it and emits `kick-chat-message`.
 
 #### Pusher Key Self-Healing & Disk Cache
 Kick occasionally rotates its public Pusher credentials or migrates clusters (as part of its gradual transition to Centrifugo). The backend handles this autonomously via a multi-tier self-healing mechanism:
-- **Zero-Latency Boot:** `KickState::new()` loads the cached configuration from `%APPDATA%\multistream\kick_pusher_config.json` (or `kick_pusher_config_dev.json` in debug builds). If absent or invalid, it falls back to the compiled default (`34bf7a0ff419a2a775b9` on cluster `us2`).
-- **Handshake Error 4001/4003 Detection:** `check_handshake_message` inspects incoming `pusher:error` text frames and WebSocket close codes during connection establishment. If Pusher rejects the key (`4001` / `4003` / `"not in this cluster"`), it returns `KickError::InvalidPusherKey`.
+- **Zero-Latency Boot:** `KickState::new()` loads the cached configuration from `%APPDATA%\multistream\kick_pusher_config.json` (or `kick_pusher_config_dev.json` in debug builds). If absent or invalid, it silently falls back to the compiled default (`32cbd69e4b950bf97679` on cluster `us2`).
+- **Handshake Error 4001/4003 Detection:** `check_handshake_message` inspects incoming `pusher:error` text frames and WebSocket close codes during connection establishment. If Pusher rejects the key (`4001` / `4003` / `"not in this cluster"` / `"Application does not exist"`), it returns `KickError::InvalidPusherKey`.
 - **Dynamic Realtime Negotiation:** Upon receiving `InvalidPusherKey`, `heal_pusher_config` queries Kick's internal realtime negotiation endpoint (`POST https://web.kick.com/api/v1/realtime/connection`) with `capabilities: { accepted_providers: [{ provider: "pusher" }] }` using `reqwest` (`rustls-tls` + Chrome User-Agent).
-- **Persistent Disk Caching:** The discovered `app_key` and `cluster` are validated for alphanumeric safety, updated in memory inside `KickState.pusher_config`, and written to the JSON file on disk. The connection loop resets `attempt = 0` and reconnects immediately. All subsequent application launches read the new key from disk, completely avoiding failed handshakes or boot latency.
+- **Persistent Disk Caching:** The discovered `app_key` and `cluster` are validated for alphanumeric safety, updated in memory inside `KickState.pusher_config`, and written to the JSON file on disk (plain write; the file is removed when the config equals the compiled default). When healing succeeds, the connection loop resets `attempt = 0` and reconnects immediately. If discovery fails while a cached non-default key is broken, the cache is deleted and the compiled default is retried. Discovery failures are throttled by a 5s → 15s → 30s → 60s cooldown. All subsequent application launches read the new key from disk, completely avoiding failed handshakes or boot latency.
 - **Developer CLI Auditor:** Run `bun run kick:check` (or `bun run kick:check --fix`) to audit and synchronize the compiled fallback constants against Kick's live infrastructure.
 
 ### Sending messages
 
-`kick_send_message` performs `POST https://api.kick.com/public/v1/chat`. On `401`/`403`, it automatically refreshes the token and retries — transparently to the frontend.
+`kick_send_message` performs `POST https://api.kick.com/public/v1/chat`. On `401`/`403`, it refreshes the token and retries once, transparently to the frontend. `429` returns `Rate limited by Kick API` without retry. Failures reject the IPC promise; the frontend rolls back its optimistic message. The backend does not emit `kick-chat-error`.
 
 ### IPC Commands
 
@@ -142,10 +144,10 @@ Kick occasionally rotates its public Pusher credentials or migrates clusters (as
 |---|---|---|
 | `kick_login` | `locale?: string` | Starts the PKCE Flow and awaits callback channel |
 | `kick_cancel_login` | — | Cancels the login in progress |
-| `kick_handle_callback` | `code: string, oauth_state: string` | Delivers the OAuth authorization code and state from deep link/gateway |
+| `kick_handle_callback` | `code: string, oauthState: string` | Forwards the OAuth code and state from the deep link to the waiting `kick_login` |
 | `kick_logout` | — | Disconnects Pusher, clears credentials |
 | `kick_get_auth_state` | — | Returns `{ authenticated, username }` |
-| `kick_send_message` | `broadcaster_user_id: number, message: string, reply_to_message_id?: string` | Sends a message (with automatic retry after token refresh) |
+| `kick_send_message` | `broadcasterUserId: number, message: string, replyToMessageId?: string` | Sends a message (with one automatic retry after token refresh) |
 | `kick_set_channels` | `channels: [string, number][]` | Sets Pusher channels: `[slug, chatroom_id][]` |
 
 ### Emitted Events
@@ -153,7 +155,8 @@ Kick occasionally rotates its public Pusher credentials or migrates clusters (as
 | Event | When |
 |---|---|
 | `kick-auth-url` | PKCE authorization URL generated |
-| `kick-auth-changed` | Login or logout |
+| `kick-auth-changed` | Login, logout, or failed refresh |
+| `kick-auth-error` | OAuth callback arrived with no login waiting |
 | `kick-connection-state` | `connected / reconnecting / disconnected` |
 | `kick-chat-message` | New chat message received |
 
@@ -312,7 +315,7 @@ Instead of using YouTube Data API v3 (whose 10,000 units/day project-level quota
 
 ```
 youtube_login
-  ├─ Opens an isolated Tauri WebviewWindow ("youtube-login") with:
+  ├─ Opens an isolated Tauri WebviewWindow ("youtube-login-{attemptId}") with:
   │    .incognito(true)
   │    .user_agent(USER_AGENT)              // Shared with main & splashscreen (WebView2 requirement)
   │    .additional_browser_args(BROWSER_ARGS)
@@ -322,27 +325,27 @@ youtube_login
   │    └─ Spawns async task OFF the WebView2 UI thread (calling cookies_for_url synchronously
   │       inside on_page_load deadlocks the Windows STA thread!)
   │    └─ Reads cookies exclusively from https://www.youtube.com (never accounts.google.com)
-  │    └─ Filters via strict allowlist (SAPISID, SID, HSID, SSID, APISID, __Secure-*PSID*, LOGIN_INFO, SIDCC)
-  │    └─ Closes the incognito window automatically
+  │    └─ Filters via strict allowlist (16 cookies: SAPISID, APISID, HSID, SSID, SID, LOGIN_INFO, SIDCC, PREF, __Secure-1P/3P SID/APISID/SIDTS/SIDCC)
+  │    └─ Closes the incognito window (also on cancel, window close, or 5 min timeout)
   ├─ authenticate_from_cookies(http, cookies)  [decoupled from WebView for future fallback sources]
   │    ├─ GET https://www.youtube.com/ → extracts INNERTUBE_API_KEY, INNERTUBE_CLIENT_VERSION,
   │    │   DELEGATED_SESSION_ID (Brand Account → X-Goog-PageId), SESSION_INDEX (→ X-Goog-AuthUser)
   │    └─ POST /youtubei/v1/account/account_menu (with SAPISIDHASH + SAPISID1PHASH + SAPISID3PHASH)
   │        → recursively resolves activeAccountHeaderRenderer for @handle, display name, and avatar
-  ├─ Persists YouTubeAuthInfo atomically (.tmp → rename, 0600 on Unix) to youtube_auth[_dev].json
+  ├─ Persists YouTubeAuthInfo atomically (tempfile in the same dir → sync_all → persist) to youtube_auth[_dev].json
   ├─ Emits youtube-auth-changed and calls resubscribe_all_channels() so active chats load send_params
 ```
 
-**Cookie Rotation & Startup Validation:** Saved credentials become active only after startup validation succeeds. Inconclusive responses leave the saved session available for revalidation on network reconnect. Validation and chat actions merge rotated cookies and try to persist them. HTTP `401` and explicit `UNAUTHENTICATED` revoke the session. HTTP `403` without an explicit auth rejection, `429`, `503`, and transport errors preserve the saved credentials.
+**Cookie Rotation & Startup Validation:** Saved credentials become active only after startup validation succeeds (`youtube_restore_auth`, retried after 0/5/15/30/60s). Inconclusive responses keep the saved file. Every accepted cookie rotation is persisted and advances an auth generation counter, so stale responses can never restore or revoke a newer session. HTTP `401` and explicit `UNAUTHENTICATED` revoke the session. HTTP `403` without an explicit auth rejection, `429`, `503`, and transport errors preserve the saved credentials.
 
 #### Native Live Chat Engine (`youtube/chat.rs`)
 
-- **Anonymous Reading (`get_live_chat`):** Works with zero login (same UX as Kick). Each active `videoId` (case-sensitive 11-char base64url) runs in its own cooperative `tokio::spawn` task with `tokio::select!` shutdown:
-  1. **Bootstrap:** `GET https://www.youtube.com/watch?v={video_id}` → extracts `INNERTUBE_API_KEY`, `INNERTUBE_CLIENT_VERSION`, optional `VISITOR_DATA`, and `liveChatRenderer.continuations[0].reloadContinuationData.continuation` (using `continuations[0]` first — `subMenuItems[1]` returns HTTP 400).
-  2. **Polling Loop & Drip Pacing:** `POST /youtubei/v1/live_chat/get_live_chat` (omitting `visitorData` when `None` — sending `null` returns HTTP 400), sleeping for YouTube's own `timeoutMs` clamped to `[1000ms, 15000ms]`. The initial poll flushes immediately; subsequent polls drip new messages smoothly across `timeoutMs` (`40ms–500ms` per message via `compute_drip_interval_ms`) with instant cancellation via `tokio::select!`.
+- **Public-first Reading (`get_live_chat`):** Works with zero login (same UX as Kick). Each active `videoId` (case-sensitive 11-char base64url) runs in its own task. Watch pages and polls are sent **without account cookies** unless the video is `LOGIN_REQUIRED`; signed-in users get a separate "account panel" request (signed bootstrap + one signed poll) for send params, restrictions, and emotes.
+  1. **Bootstrap:** `GET https://www.youtube.com/watch?v={video_id}` → extracts `INNERTUBE_API_KEY`, `INNERTUBE_CLIENT_VERSION`, optional `VISITOR_DATA`, and the first available `continuations[]` token (invalidation/timed/replay/reload), falling back to `subMenuItems[0]`. A page with no chat renderer but a playable video emits `disabled` and ends the poller. Bootstrap failures retry with 2s → 30s backoff.
+  2. **Polling Loop & Drip Pacing:** `POST /youtubei/v1/live_chat/get_live_chat` (omitting `visitorData` when `None` — sending `null` returns HTTP 400), waiting YouTube's own `timeoutMs` (minimum 1000ms, default 3000ms, no upper clamp) measured from the start of message delivery. The initial poll flushes immediately; subsequent polls drip new messages across `timeoutMs` (`40ms–500ms` per message via `compute_drip_interval_ms`).
   3. **Parsing, Colors, Ticker & Deduplication:** Parses `liveChatTextMessageRenderer`, `liveChatPaidMessageRenderer` (SuperChat), `liveChatPaidStickerRenderer` (SuperSticker), and `liveChatMembershipItemRenderer` (Memberships); maps `authorBadges` (`OWNER` → `broadcaster`, `MODERATOR` → `moderator`, `VERIFIED` → `vip`, custom thumbnail → `subscriber`) and assigns role colors (Owner `#FACC15`, Mod `#60A5FA`, Member `#4ADE80`, Verified `#38BDF8`, regular users `#959595`); parses `addLiveChatTickerItemAction` (`durationSec`, `fullDurationSec`, ARGB → `#RRGGBB`, inner `purchaseAmountText`) and `liveChatRestrictedParticipationRenderer` (`subscribers_only` / `members_only`); converts `message.runs` with emote domain validation; deduplicates with a rolling 500-ID `HashSet`.
-  4. **Send Context & Subscribe:** Automatically captures `sendLiveChatMessageEndpoint.params` and broadcaster `channelId` (`UC...`) into `YouTubeState::send_contexts`. `youtube_subscribe_channel` calls `POST /youtubei/v1/subscription/subscribe` directly for zero-browser subscribing on subscribers-only chats.
-- **Sending Messages (`youtube_send_message`):** Validates `video_id` and message length (`1..=200` chars), sends `POST /youtubei/v1/live_chat/send_message` with `SAPISIDHASH` + `X-Goog-PageId`, and returns readable InnerTube errors (slow mode, members-only, subscribers-only) for frontend optimistic rollback.
+  4. **Send Context & Subscribe:** Automatically captures `sendLiveChatMessageEndpoint.params` and broadcaster `channelId` (`UC...`) into `YouTubeState::send_contexts`. `youtube_subscribe_channel` calls `POST /youtubei/v1/subscription/subscribe` (owner-matched `subscribeEndpoint.params`, or `EgIIAhgA`), then restarts the poller and re-checks eligibility after 60s/120s/300s until the chat unlocks.
+- **Sending Messages (`youtube_send_message`):** Validates `video_id` and message length (`1..=200` chars), applies local guards (1 send/s per account, identical text to the same video blocked for 5s), sends `POST /youtubei/v1/live_chat/send_message` with `SAPISIDHASH` + `X-Goog-PageId`, and returns a `YouTubeSendReceipt { message, channelName }`. HTTP 429 blocks the READ/AUTH/WRITE gate for `Retry-After` (or 30/60/120/300s); write cooldowns reject with `{ youtubeWriteCooldownMs }`.
 
 ### IPC Commands
 
@@ -352,13 +355,14 @@ youtube_login
 | `youtube_resolve_live_id` | `channel_or_handle: string` | Resolves active video ID if the channel is currently live |
 | `youtube_check_channels_status` | `channels: string[]` | Batch checks live status, concurrent viewers, title, handle, and avatar for channels |
 | `youtube_search_channels` | `query: string` | Searches YouTube channels matching query, returning handles and live status |
-| `youtube_login` | — | Opens incognito Google/YouTube login WebView, captures session cookies, and validates profile |
-| `youtube_cancel_login` | — | Cancels an in-progress login and closes the login WebView |
+| `youtube_login` | `attemptId: number` | Opens incognito Google/YouTube login WebView, captures session cookies, and validates profile; returns `false` if cancelled |
+| `youtube_cancel_login` | `attemptId: number` | Cancels that login attempt (also attempts that have not started yet) and closes the login WebView |
+| `youtube_restore_auth` | — | Validates saved credentials (auto-run at startup) |
 | `youtube_logout` | — | Clears YouTube session from memory/disk and resubscribes active chats anonymously |
 | `youtube_get_auth_state` | — | Returns `{ authenticated, username, avatarUrl }` |
 | `youtube_set_channels` | `channels: string[]` | Diffs active YouTube live chat pollers by exact case-sensitive `videoId` |
-| `youtube_send_message` | `video_id: string, message: string` | Sends a live chat message via InnerTube `send_message` |
-| `youtube_subscribe_channel` | `video_id: string` | Subscribes the authenticated account to the stream's broadcaster via InnerTube |
+| `youtube_send_message` | `videoId: string, message: string` | Sends a live chat message via InnerTube `send_message`, returns `YouTubeSendReceipt` |
+| `youtube_subscribe_channel` | `videoId: string` | Subscribes the authenticated account to the stream's broadcaster via InnerTube |
 
 ### Emitted Events
 
@@ -366,11 +370,12 @@ youtube_login
 |---|---|---|
 | `youtube-auth-changed` | `{ authenticated, username, avatarUrl }` | Login, session restoration, logout, or confirmed session expiration |
 | `youtube-auth-expired` | `()` | Session rejected with `401` or `UNAUTHENTICATED` |
-| `youtube-auth-error` | `string` | Error during login flow |
+| `youtube-auth-storage-error` | `()` | Saved credentials could not be deleted |
 | `youtube-connection-state` | `{ channel, state }` | `connected / reconnecting / disconnected / disabled` per `videoId` |
 | `youtube-chat-message` | `YouTubeChatMessage` | New chat message, SuperChat, SuperSticker, or membership event |
 | `youtube-chat-restriction` | `{ channel, restricted, mode, detail }` | Subscribers-only / members-only / unrestricted state transitions |
 | `youtube-ticker-item` | `YouTubeTickerItem` | Pinned SuperChat / SuperSticker ticker item with `durationSec` countdown |
+| `youtube-emotes` | `{ channel, emotes }` | Unlocked custom emotes available to the user |
 
 ---
 

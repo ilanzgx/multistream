@@ -24,11 +24,22 @@ pub struct OrphanRecording {
     root: PathBuf,
 }
 
+#[cfg(test)]
 pub fn scan_orphans(base_dir: Option<String>) -> Vec<OrphanRecording> {
-    let Some(root) = orphan_scan_root(base_dir).and_then(|root| root.canonicalize().ok()) else {
-        return Vec::new();
-    };
+    scan_roots([base_dir])
+}
 
+pub fn scan_roots(dirs: impl IntoIterator<Item = Option<String>>) -> Vec<OrphanRecording> {
+    let mut visited = std::collections::HashSet::new();
+    dirs.into_iter()
+        .filter_map(orphan_scan_root)
+        .filter_map(|path| path.canonicalize().ok())
+        .filter(|path| visited.insert(path.clone()))
+        .flat_map(scan_root)
+        .collect()
+}
+
+fn scan_root(root: PathBuf) -> Vec<OrphanRecording> {
     directories(&root)
         .filter(|year| archive_directory_number(year, 4).is_some())
         .flat_map(|year| directories(&year))
@@ -167,6 +178,25 @@ mod tests {
 
         // Assert
         assert!(records.is_empty());
+    }
+
+    #[test]
+    fn scans_distinct_archives_once_even_when_one_is_missing() {
+        // Arrange
+        let dir = tempfile::tempdir().unwrap();
+        for folder in ["global", "rule"] {
+            let month = dir.path().join(folder).join("2026/11");
+            fs::create_dir_all(&month).unwrap();
+            fs::write(month.join("twitch_name_2026-11-30_10-00-00.ts"), b"data").unwrap();
+        }
+        let roots = ["global", "missing", "rule", "rule/."]
+            .map(|p| Some(dir.path().join(p).display().to_string()));
+        // Act
+        let records = scan_roots(roots);
+        // Assert
+        assert_eq!(records.len(), 2);
+        assert_ne!(records[0].full_path, records[1].full_path);
+        assert!(records.iter().all(|r| r.revalidate().is_ok()));
     }
 
     #[test]

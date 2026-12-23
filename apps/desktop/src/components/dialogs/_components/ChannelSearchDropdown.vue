@@ -96,8 +96,10 @@ const emit = defineEmits<{
             <div class="truncate text-sm font-medium text-white">{{ result.channel }}</div>
             <div class="truncate text-xs text-gray-400">
               <span v-if="result.handle">@{{ result.handle }}</span>
-              <span v-if="result.category && (result.isLive || result.platform === 'youtube')"
-                ><span v-if="result.handle"> · </span>{{ result.category }}</span
+              <span
+                v-if="result.category && (result.isLive || result.platform === 'youtube')"
+                :class="{ 'ml-2': result.handle }"
+                >{{ result.category }}</span
               >
             </div>
           </div>

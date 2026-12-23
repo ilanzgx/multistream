@@ -234,7 +234,7 @@ const shortcuts = [
           <template v-else>
             <span class="badge"><Video class="size-4" />1080p60</span>
             <span class="badge tabular-nums"
-              ><i />{{ $t("onboarding.step6.badgeRec") }} · 00:14:22</span
+              ><i />{{ $t("onboarding.step6.badgeRec") }} <span class="ml-1">00:14:22</span></span
             >
           </template>
         </div>

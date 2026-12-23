@@ -1,13 +1,27 @@
 <script setup lang="ts">
 import { ref, watch } from "vue";
+import {
+  Select,
+  SelectTrigger,
+  SelectValue,
+  SelectContent,
+  SelectItem,
+} from "@/components/ui/select";
 import { TabsContent } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import ConfirmDialog from "@/components/dialogs/ConfirmDialog.vue";
-import { usePreferences } from "@/composables/usePreferences";
+import { isSameFolderPath, usePreferences } from "@/composables/usePreferences";
+import RecordingFileAction from "../_components/RecordingFileAction.vue";
+import { selectRecordingFolder } from "@/lib/recordingFolder";
 import { useRecording } from "@/composables/useRecording";
 import { isTauri } from "@/composables/useUpdater";
 import {
   Video,
+  CalendarClock,
+  Clock,
+  CheckCircle2,
+  ChevronRight,
+  Info,
   Trash2,
   Download,
   Settings2,
@@ -15,8 +29,8 @@ import {
   Monitor,
   ChevronsDown,
   FolderOpen,
-  RotateCcw,
-  Clock,
+  FolderPlus,
+  X,
 } from "@lucide/vue";
 
 const props = defineProps<{
@@ -25,12 +39,15 @@ const props = defineProps<{
 }>();
 
 const isRunningInTauri = isTauri();
-const { recordingQuality, recordingPath } = usePreferences();
+const { recordingQuality, recordingPath, recordingPaths, addRecordingPath, removeRecordingPath } =
+  usePreferences();
 
 const {
   orphans,
-  recoverOrphan,
-  dismissOrphan,
+  closeChoice,
+  recordingBusy,
+  managerTab,
+  activeCaptureCount,
   isDependenciesInstalled,
   isDownloadingDependencies,
   downloadDependenciesProgress,
@@ -39,11 +56,20 @@ const {
   installDependencies,
   uninstallDependencies,
   getEnvSize,
-  openFolder,
 } = useRecording();
 
 const envSize = ref<number>(0);
+const defaultSystemPath = ref("");
 const showUninstallConfirm = ref(false);
+
+if (isRunningInTauri) {
+  void import("@tauri-apps/api/path")
+    .then(async ({ videoDir, join }) => {
+      const base = await videoDir();
+      defaultSystemPath.value = await join(base, "Multistream");
+    })
+    .catch(() => undefined);
+}
 
 const requestUninstall = () => {
   showUninstallConfirm.value = true;
@@ -67,46 +93,27 @@ watch(isDependenciesInstalled, (installed) => {
   }
 });
 
-const showDismissConfirm = ref(false);
-const pendingDismissId = ref<string | null>(null);
+watch(
+  [recordingPath, recordingPaths],
+  () => {
+    if (isDependenciesInstalled.value) void checkDependencies();
+  },
+  { deep: true }
+);
+const emit = defineEmits<{ close: [] }>();
+function manage(tab: NonNullable<typeof managerTab.value>) {
+  emit("close");
+  managerTab.value = tab;
+}
 
-const requestDismiss = (orphanId: string) => {
-  pendingDismissId.value = orphanId;
-  showDismissConfirm.value = true;
-};
-
-const confirmDismiss = () => {
-  if (pendingDismissId.value) {
-    dismissOrphan(pendingDismissId.value);
-    pendingDismissId.value = null;
+const handleAddRecordingPath = async () => {
+  const selected = await selectRecordingFolder();
+  if (!selected) return;
+  if (defaultSystemPath.value && isSameFolderPath(selected, defaultSystemPath.value)) {
+    recordingPath.value = "";
+    return;
   }
-};
-
-const handleSelectRecordingPath = async () => {
-  if (isRunningInTauri) {
-    try {
-      const { open } = await import("@tauri-apps/plugin-dialog");
-      const selected = await open({
-        directory: true,
-        multiple: false,
-      });
-      if (selected && typeof selected === "string") {
-        const pathStr = selected.trim();
-        if (
-          !pathStr.toLowerCase().endsWith("multistream") &&
-          !pathStr.toLowerCase().endsWith("multistream/") &&
-          !pathStr.toLowerCase().endsWith("multistream\\")
-        ) {
-          const { join } = await import("@tauri-apps/api/path");
-          recordingPath.value = await join(pathStr, "Multistream");
-        } else {
-          recordingPath.value = pathStr;
-        }
-      }
-    } catch (e) {
-      console.error("Failed to open dialog:", e);
-    }
-  }
+  addRecordingPath(selected, !recordingPath.value);
 };
 
 watch(
@@ -143,6 +150,28 @@ watch(
             {{ $t("settings.recording.unavailableOS") }}
           </p>
         </div>
+        <div v-if="isDependenciesInstalled" class="flex items-center justify-end gap-1 flex-wrap">
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            data-testid="manage-automatic"
+            class="h-8 gap-1.5 text-xs text-gray-400 hover:bg-[#1e2127] hover:text-white"
+            :title="$t('recordings.rulesHint')"
+            @click="manage('automaticRules')"
+          >
+            <CalendarClock class="size-3.5" aria-hidden="true" />
+            {{ $t("recordings.automaticRules") }}
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            data-testid="manage-recordings"
+            class="h-8 shrink-0 gap-1.5 border-[#2a2d33] bg-[#1e2127] text-gray-200 hover:bg-[#2a2d33] hover:text-white text-xs"
+            @click="manage(activeCaptureCount ? 'active' : 'automaticRules')"
+            >{{ $t("recordings.open") }}<ChevronRight class="size-3.5"
+          /></Button>
+        </div>
       </div>
 
       <!-- Container Card -->
@@ -150,10 +179,20 @@ watch(
         <!-- 1. Enable Recording / Dependencies Section -->
         <div class="flex items-center justify-between gap-4 pb-5 border-b border-[#2a2d33]/50">
           <div class="flex items-center gap-2.5 px-0.5 min-w-0 flex-1">
-            <Download class="size-4 text-gray-400 shrink-0" aria-hidden="true" />
+            <component
+              :is="isDependenciesInstalled ? CheckCircle2 : Download"
+              class="size-4 text-gray-400 shrink-0"
+              aria-hidden="true"
+            />
             <div class="min-w-0 flex-1">
               <h3 class="text-white text-sm font-medium">
-                {{ $t("settings.recording.enableFeatureToggle") }}
+                {{
+                  $t(
+                    isDependenciesInstalled
+                      ? "recordings.ready"
+                      : "settings.recording.enableFeatureToggle"
+                  )
+                }}
               </h3>
               <p class="text-gray-400 text-xs mt-0.5">
                 {{
@@ -173,12 +212,17 @@ watch(
                 <Button
                   size="sm"
                   variant="outline"
-                  class="border-[#2a2d33] bg-[#1e2127] text-gray-300 hover:text-red-400 hover:border-red-500/30 hover:bg-[#2a2d33] text-xs h-8 transition-all duration-150 active:scale-[0.98] select-none focus-visible:ring-2 focus-visible:ring-white/20"
-                  :disabled="!isRecordingSupported"
+                  class="size-8 p-0 border-[#2a2d33] bg-[#1e2127] text-gray-300 hover:text-red-400 hover:border-red-500/30 hover:bg-[#2a2d33] text-xs h-8 transition-all duration-150 active:scale-[0.98] select-none focus-visible:ring-2 focus-visible:ring-white/20"
+                  :disabled="!isRecordingSupported || recordingBusy"
+                  :aria-label="$t('settings.recording.uninstallDependencies')"
+                  :title="
+                    recordingBusy
+                      ? $t('settings.recording.recordingBusy')
+                      : $t('settings.recording.uninstallDependencies')
+                  "
                   @click="requestUninstall"
                 >
-                  <Trash2 class="size-3.5 mr-1.5" aria-hidden="true" />
-                  {{ $t("settings.recording.uninstallDependencies") }}
+                  <Trash2 class="size-3.5" aria-hidden="true" />
                 </Button>
               </div>
             </template>
@@ -269,6 +313,35 @@ watch(
           </div>
         </div>
 
+        <div
+          class="space-y-3 pb-5 border-b border-[#2a2d33]/50"
+          :class="{ 'opacity-50': !isDependenciesInstalled }"
+        >
+          <div class="flex items-center gap-2.5 px-0.5">
+            <Clock class="size-4 text-gray-400 shrink-0" aria-hidden="true" />
+            <div>
+              <h3 class="text-white text-sm font-medium">{{ $t("recordings.onClose") }}</h3>
+              <p class="text-gray-400 text-xs mt-0.5">{{ $t("recordings.closeHelp") }}</p>
+            </div>
+          </div>
+          <Select v-model="closeChoice" :disabled="!isDependenciesInstalled">
+            <SelectTrigger
+              data-testid="recording-close-choice"
+              :aria-label="$t('recordings.onClose')"
+              class="w-full rounded-lg bg-[#1e2127] border-[#2a2d33] text-xs text-gray-200 hover:bg-[#2a2d33]"
+              ><SelectValue
+            /></SelectTrigger>
+            <SelectContent class="bg-[#1e2127] border-[#2a2d33] text-gray-200">
+              <SelectItem
+                v-for="choice in ['ask', 'stop', 'background']"
+                :key="choice"
+                class="text-xs focus:bg-[#2a2d33] focus:text-white"
+                :value="choice"
+                >{{ $t("recordings." + choice) }}</SelectItem
+              >
+            </SelectContent>
+          </Select>
+        </div>
         <!-- 3. Save Location Section -->
         <div
           class="space-y-3 transition-opacity duration-200"
@@ -286,116 +359,138 @@ watch(
                 {{ $t("settings.recording.pathDescription") }}
               </p>
             </div>
-          </div>
-          <div class="flex items-center gap-2 w-full">
-            <div
-              class="flex items-center gap-2 text-xs text-gray-300 truncate bg-[#1e2127] border border-[#2a2d33] px-3 py-1.5 rounded-lg flex-1 min-w-0 shadow-2xs"
-            >
-              <FolderOpen class="size-3.5 text-gray-400 shrink-0" aria-hidden="true" />
-              <span class="truncate font-mono text-xs select-all">{{
-                recordingPath || $t("settings.recording.defaultPath")
-              }}</span>
-            </div>
             <div class="flex shrink-0 gap-1.5 items-center">
               <Button
                 variant="outline"
                 size="sm"
-                class="border-[#2a2d33] bg-[#1e2127] text-gray-300 hover:text-white hover:bg-[#2a2d33] text-xs h-8 select-none transition-all duration-150 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-white/20"
+                data-testid="add-recording-folder"
+                class="border-[#2a2d33] bg-[#1e2127] text-gray-300 hover:text-white hover:bg-[#2a2d33] text-xs h-8 gap-1.5 select-none transition-all duration-150 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-white/20"
                 :disabled="!isDependenciesInstalled"
-                @click="handleSelectRecordingPath"
+                @click="handleAddRecordingPath"
               >
-                {{ $t("settings.recording.selectFolder") }}
+                <FolderPlus class="size-3.5" aria-hidden="true" />
+                {{ $t("settings.recording.addFolder") }}
               </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                class="border-[#2a2d33] bg-[#1e2127] text-gray-400 hover:text-white hover:bg-[#2a2d33] p-0 size-8 shrink-0 select-none transition-all duration-150 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-white/20"
-                :title="$t('settings.recording.openFolder')"
-                :aria-label="$t('settings.recording.openFolder')"
-                :disabled="!isDependenciesInstalled"
-                @click="openFolder('')"
-              >
-                <FolderOpen class="size-3.5" aria-hidden="true" />
-              </Button>
-              <Button
-                v-if="recordingPath"
-                variant="outline"
-                size="sm"
-                class="border-[#2a2d33] bg-[#1e2127] text-gray-400 hover:text-white hover:bg-[#2a2d33] p-0 size-8 shrink-0 select-none transition-all duration-150 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-white/20"
-                :title="$t('settings.recording.resetFolder')"
-                :aria-label="$t('settings.recording.resetFolder')"
-                :disabled="!isDependenciesInstalled"
-                @click="recordingPath = ''"
-              >
-                <RotateCcw class="size-3.5" aria-hidden="true" />
-              </Button>
+              <RecordingFileAction stream-id="" :disabled="!isDependenciesInstalled" />
             </div>
           </div>
-        </div>
-
-        <!-- 4. Incomplete Recordings Section -->
-        <div v-if="orphans.length > 0" class="space-y-3 pt-5 border-t border-[#2a2d33]/50">
-          <div class="flex items-center gap-2.5 px-0.5">
-            <Clock class="size-4 text-amber-400 shrink-0" aria-hidden="true" />
-            <div class="min-w-0 flex-1">
-              <h3 class="text-white text-sm font-medium">
-                {{ $t("settings.recording.orphanTitle") }}
-              </h3>
-              <p class="text-gray-400 text-xs mt-0.5">
-                {{ $t("settings.recording.orphanDescription") }}
-              </p>
-            </div>
-          </div>
-          <div class="space-y-2">
-            <div
-              v-for="orphan in orphans"
-              :key="orphan.id"
-              class="border border-[#2a2d33]/60 bg-[#1e2127]/50 p-3 rounded-xl flex items-center justify-between gap-3"
+          <div
+            role="radiogroup"
+            :aria-label="$t('settings.recording.pathTitle')"
+            class="rounded-lg border border-[#2a2d33] bg-[#191c21] divide-y divide-[#2a2d33]/70 overflow-hidden"
+          >
+            <button
+              type="button"
+              role="radio"
+              :aria-checked="recordingPath === ''"
+              :disabled="!isDependenciesInstalled"
+              :title="defaultSystemPath || $t('settings.recording.defaultPath')"
+              class="group flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs transition-colors cursor-pointer disabled:cursor-not-allowed"
+              :class="
+                recordingPath === ''
+                  ? 'bg-[#2a2d33]/60 text-white'
+                  : 'text-gray-400 hover:bg-white/[0.04] hover:text-gray-200'
+              "
+              @click="recordingPath = ''"
             >
-              <div class="min-w-0 flex-1">
-                <p class="text-sm text-white font-medium truncate">
-                  {{ orphan.channel }}
-                </p>
-                <p class="text-xs text-gray-400 truncate mt-0.5 font-mono">
-                  {{ orphan.filename }}
-                </p>
-              </div>
-              <div class="flex gap-2 shrink-0">
-                <Button
-                  size="sm"
-                  class="bg-white text-black hover:bg-gray-200 text-xs h-8 font-medium select-none transition-all duration-150 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-white/20"
-                  :disabled="orphan.isRecovering"
-                  @click="recoverOrphan(orphan.id)"
+              <span
+                class="size-2 shrink-0 rounded-full border transition-colors"
+                :class="
+                  recordingPath === ''
+                    ? 'border-white bg-white'
+                    : 'border-gray-500/70 bg-transparent group-hover:border-gray-300'
+                "
+                aria-hidden="true"
+              />
+              <span
+                class="min-w-0 flex-1 truncate font-mono"
+                :class="recordingPath === '' ? 'font-medium' : ''"
+              >
+                {{ defaultSystemPath || $t("settings.recording.defaultPath") }}
+                <span v-if="defaultSystemPath" class="font-sans font-normal text-gray-400">
+                  ({{ $t("settings.recording.systemDrive") }})
+                </span>
+              </span>
+              <span
+                v-if="recordingPath === ''"
+                class="shrink-0 rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-medium leading-none text-gray-200"
+              >
+                {{ $t("settings.recording.primary") }}
+              </span>
+            </button>
+            <div
+              v-for="dir in recordingPaths"
+              :key="dir"
+              class="group flex items-center gap-1 pr-1.5 transition-colors"
+              :class="
+                isSameFolderPath(recordingPath, dir)
+                  ? 'bg-[#2a2d33]/60 text-white'
+                  : 'text-gray-400 hover:bg-white/[0.04] hover:text-gray-200'
+              "
+            >
+              <button
+                type="button"
+                role="radio"
+                :aria-checked="isSameFolderPath(recordingPath, dir)"
+                :disabled="!isDependenciesInstalled"
+                :title="dir"
+                class="flex min-w-0 flex-1 items-center gap-2.5 px-3 py-2 text-left text-xs cursor-pointer disabled:cursor-not-allowed"
+                @click="recordingPath = dir"
+              >
+                <span
+                  class="size-2 shrink-0 rounded-full border transition-colors"
+                  :class="
+                    isSameFolderPath(recordingPath, dir)
+                      ? 'border-white bg-white'
+                      : 'border-gray-500/70 bg-transparent group-hover:border-gray-300'
+                  "
+                  aria-hidden="true"
+                />
+                <span
+                  class="min-w-0 flex-1 truncate font-mono"
+                  :class="isSameFolderPath(recordingPath, dir) ? 'font-medium' : ''"
                 >
-                  {{ $t("settings.recording.orphanConvert") }}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  class="border-[#2a2d33] bg-transparent text-gray-400 hover:text-red-400 hover:border-red-500/30 hover:bg-[#2a2d33]/50 text-xs h-8 select-none transition-all duration-150 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-red-400/20"
-                  :disabled="orphan.isRecovering"
-                  @click="requestDismiss(orphan.id)"
+                  {{ dir }}
+                </span>
+                <span
+                  v-if="isSameFolderPath(recordingPath, dir)"
+                  class="shrink-0 rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-medium leading-none text-gray-200"
                 >
-                  {{ $t("settings.recording.orphanDismiss") }}
-                </Button>
-              </div>
+                  {{ $t("settings.recording.primary") }}
+                </span>
+              </button>
+              <button
+                type="button"
+                :title="$t('settings.recording.removeFolder')"
+                :aria-label="$t('settings.recording.removeFolder')"
+                :disabled="!isDependenciesInstalled"
+                class="grid size-7 shrink-0 place-items-center rounded-md text-gray-500 hover:bg-[#2a2d33] hover:text-gray-200 transition-colors cursor-pointer disabled:cursor-not-allowed"
+                @click="removeRecordingPath(dir)"
+              >
+                <X class="size-3.5" aria-hidden="true" />
+              </button>
             </div>
           </div>
         </div>
       </div>
+      <Button
+        v-if="isDependenciesInstalled && orphans.length"
+        type="button"
+        variant="ghost"
+        data-testid="review-incomplete"
+        class="w-full h-9 gap-2.5 px-4 text-sm font-medium text-gray-200 hover:bg-[#1e2127] hover:text-white"
+        @click="manage('incomplete')"
+      >
+        <Info class="size-4 text-gray-400" aria-hidden="true" />
+        <span class="truncate"
+          >{{ $t("settings.recording.orphanTitle") }} ({{ orphans.length }})</span
+        >
+        <span class="ml-auto flex items-center gap-1.5 text-xs text-gray-400"
+          >{{ $t("recordings.review") }}<ChevronRight class="size-3.5" aria-hidden="true"
+        /></span>
+      </Button>
     </div>
   </TabsContent>
-
-  <ConfirmDialog
-    :open="showDismissConfirm"
-    :title="$t('confirm.deleteOrphan.title')"
-    :description="$t('confirm.deleteOrphan.description')"
-    :confirm-text="$t('confirm.deleteOrphan.confirm')"
-    :cancel-text="$t('common.close')"
-    variant="destructive"
-    @update:open="showDismissConfirm = $event"
-    @confirm="confirmDismiss"
-  />
 
   <ConfirmDialog
     :open="showUninstallConfirm"

@@ -13,7 +13,6 @@ import { useLiveStatus } from "@/composables/useLiveStatus";
 import { resolveAutoTabLabel } from "@/lib/tabLabel";
 import { toast } from "@/composables/useToast";
 import { KickIcon, TwitchIcon, YoutubeIcon, CustomIcon } from "@/components/icons";
-import ConfirmDialog from "@/components/dialogs/ConfirmDialog.vue";
 
 const platformMeta: Record<Platform, { icon: unknown; colorClass: string }> = {
   twitch: { icon: TwitchIcon, colorClass: "text-[#9146FF]" },
@@ -38,7 +37,7 @@ const { alwaysShowTabBar } = usePreferences();
 const { immersiveModeEnabled, isTopBarRevealed, revealTopBar, scheduleHideTopBar } =
   useImmersiveMode();
 const { isDragging, overTabId, onTabMouseEnter, onTabMouseLeave, onTabMouseUp } = useDragAndDrop();
-const { isRecording } = useRecording();
+const { isRecording, recordingFor, pendingClose, beforeClose } = useRecording();
 const { getStatus } = useLiveStatus();
 
 const editingTabId = ref<string | null>(null);
@@ -46,8 +45,7 @@ const editingName = ref("");
 const renameInputRef = ref<HTMLInputElement[] | null>(null);
 const tabDrag = useTabReorder(tabs, reorderTabs);
 const { preview } = tabDrag;
-const pendingCloseTabId = ref<string | null>(null);
-const showCloseConfirm = ref(false);
+const showCloseConfirm = computed(() => !!pendingClose.value);
 const isPointerInsideBar = ref(false);
 const scrollContainerRef = ref<HTMLElement | null>(null);
 
@@ -74,7 +72,8 @@ const getTabTooltip = (tab: StreamTab): string => {
   return tab.name ? `${tab.name} — ${names}` : names;
 };
 
-const isTabRecording = (tab: StreamTab): boolean => tab.streams.some((s) => isRecording(s.id));
+const isTabRecording = (tab: StreamTab): boolean =>
+  tab.streams.some((s) => isRecording(recordingFor(s)?.streamId ?? s.id));
 
 const handleCreateTab = () => {
   const created = createTab({ switchTo: true });
@@ -93,28 +92,13 @@ const executeCloseTab = (tabId: string) => {
   }
 };
 
-const requestCloseTab = (tabId: string) => {
+const requestCloseTab = async (tabId: string) => {
   if (tabs.value.length <= 1) return;
   const target = tabs.value.find((tab) => tab.id === tabId);
   if (!target) return;
 
-  if (isTabRecording(target)) {
-    pendingCloseTabId.value = tabId;
-    showCloseConfirm.value = true;
-    return;
-  }
-
-  executeCloseTab(tabId);
-};
-
-const handleConfirmCloseTab = () => {
-  if (!pendingCloseTabId.value) return;
-  executeCloseTab(pendingCloseTabId.value);
-  pendingCloseTabId.value = null;
-};
-
-const handleCancelCloseTab = () => {
-  pendingCloseTabId.value = null;
+  const allowed = beforeClose(target.streams);
+  if (allowed === true || (await allowed)) executeCloseTab(tabId);
 };
 
 const startRename = async (tab: StreamTab) => {
@@ -358,16 +342,6 @@ onUnmounted(() => {
       </button>
     </div>
   </nav>
-
-  <ConfirmDialog
-    v-model:open="showCloseConfirm"
-    :title="$t('tabs.closeRecordingTitle')"
-    :description="$t('tabs.closeRecordingDescription')"
-    :confirm-text="$t('tabs.closeRecordingConfirm')"
-    variant="destructive"
-    @confirm="handleConfirmCloseTab"
-    @cancel="handleCancelCloseTab"
-  />
 </template>
 
 <style scoped>

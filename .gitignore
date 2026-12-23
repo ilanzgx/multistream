@@ -27,10 +27,6 @@ coverage
 # Tauri
 ~
 
-# Playwright
-playwright-report/
-test-results/
-
 worktrees/
 .vercel
 .env*.local
