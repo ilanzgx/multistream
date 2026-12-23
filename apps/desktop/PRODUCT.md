@@ -38,7 +38,7 @@ Multistream eliminates browser dependency ("Zero-Browser Workflow") by providing
 - **Local Stream Recording:**
   - Sidecar management for Streamlink and FFmpeg.
   - On-the-fly container remuxing directly into `.mp4` (`-c copy`) without lossy video re-encoding, preserving native source quality with negligible CPU overhead.
-  - Strict path traversal sanitization, directory picking via native Tauri file dialogs, and automated recording termination on application reload (`stop_all_recordings_on_reload`).
+  - Strict path traversal sanitization, directory picking via native Tauri file dialogs, and recording state restoration on WebView reload (`list_recordings`).
 - **Local AI Live Transcription (Whisper.cpp):**
   - Offline speech-to-text powered by Whisper.cpp (`whisper-cli`) executing on CPU.
   - System audio loopback capture via CPAL (Windows-only) without microphone access.
