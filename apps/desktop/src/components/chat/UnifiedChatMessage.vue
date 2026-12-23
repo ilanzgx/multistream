@@ -105,12 +105,12 @@ const youtubeHighlightLabel = computed(() => {
   if (!meta) return "";
   if (meta.kind === "superchat") {
     return meta.amount
-      ? `${t("chat.youtube.superchat")} · ${meta.amount}`
+      ? `${t("chat.youtube.superchat")} ${meta.amount}`
       : t("chat.youtube.superchat");
   }
   if (meta.kind === "supersticker") {
     return meta.amount
-      ? `${t("chat.youtube.supersticker")} · ${meta.amount}`
+      ? `${t("chat.youtube.supersticker")} ${meta.amount}`
       : t("chat.youtube.supersticker");
   }
   if (meta.kind === "membership") {
