@@ -93,7 +93,7 @@ pub async fn gallery_page(
             let mut catalog = Catalog::scan(dirs, &library, &previous);
             let saved: std::collections::HashMap<_, _> = results
                 .into_iter()
-                .filter_map(|(id, path)| Some((path.canonicalize().ok()?, id)))
+                .filter_map(|(id, file)| Some((file.verified_path()?, id)))
                 .collect();
             for item in catalog.files.values_mut().filter(|entry| entry.video) {
                 item.result_id = saved.get(&item.path).cloned();
@@ -242,7 +242,7 @@ pub async fn gallery_action(
                 let mut results = manager.results.lock().await;
                 if let Some(new) = &result {
                     if let Some((_, file)) = results.iter_mut().find(|(key, _)| key == &id) {
-                        *file = new.clone();
+                        file.path = new.clone();
                     }
                 } else {
                     results.retain(|(key, _)| key != &id);

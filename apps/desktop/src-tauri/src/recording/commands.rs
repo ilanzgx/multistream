@@ -647,13 +647,8 @@ pub async fn delete_recording_file(
     }
     .ok_or(RecordingError::NotRecording)?;
 
-    let to_delete = path.clone();
     tokio::task::spawn_blocking(move || {
-        let meta = std::fs::symlink_metadata(&to_delete)
-            .map_err(|e| RecordingError::SpawnFailed(e.to_string()))?;
-        if !meta.is_file() {
-            return Err(RecordingError::NotRecording);
-        }
+        let to_delete = path.verified_path().ok_or(RecordingError::NotRecording)?;
         trash::delete(&to_delete).map_err(|e| RecordingError::SpawnFailed(e.to_string()))
     })
     .await
@@ -1057,13 +1052,18 @@ struct SavedPayload {
 
 async fn remember_file(app: &AppHandle, path: std::path::PathBuf) -> String {
     let id = uuid::Uuid::new_v4().to_string();
+    let Ok(Some(file)) =
+        tokio::task::spawn_blocking(move || super::state::RecordedFile::capture(path)).await
+    else {
+        return id;
+    };
     let state = app.state::<RecordingManager>();
     let mut results = state.results.lock().await;
     // Toast actions may only reveal recent files known to the backend.
     if results.len() >= 64 {
         results.pop_front();
     }
-    results.push_back((id.clone(), path));
+    results.push_back((id.clone(), file));
     id
 }
 

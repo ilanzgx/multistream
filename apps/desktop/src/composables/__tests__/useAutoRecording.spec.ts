@@ -89,6 +89,28 @@ describe("favorite recording", () => {
     );
   });
 
+  it.each([false, true])(
+    "preserves the initial live status (%s) while installing dependencies for newOnly",
+    async (alreadyLive) => {
+      // Arrange
+      installed.value = false;
+      rules.value[ruleKey(favorite)]!.newOnly = true;
+      if (!alreadyLive) status.value = { isLive: false };
+      scope.run(useAutoRecording);
+
+      // Act
+      status.value = { isLive: true, broadcastId: "first" };
+      await nextTick();
+      const attemptsDuringInstall = start.mock.calls.length;
+      installed.value = true;
+      await nextTick();
+
+      // Assert
+      expect(attemptsDuringInstall).toBe(0);
+      expect(start).toHaveBeenCalledTimes(alreadyLive ? 0 : 1);
+    }
+  );
+
   it("does not start by default or for an offline favorite", async () => {
     // Arrange
     rules.value = {};

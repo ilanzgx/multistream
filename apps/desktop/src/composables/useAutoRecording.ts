@@ -187,12 +187,14 @@ export function useAutoRecording(): void {
     }
 
     const busy = collectBusyStreams(platform, seen, candidates);
-    startPendingCaptures(favorite, rule, candidates, seen, skipped, busy);
+    if (isDependenciesInstalled.value) {
+      startPendingCaptures(favorite, rule, candidates, seen, skipped, busy);
+    }
   }
 
   watchEffect(() => {
     pruneStaleState();
-    if (!restored.value || !isOnline.value || !isDependenciesInstalled.value) return;
+    if (!restored.value || !isOnline.value) return;
 
     for (const favorite of favorites.value) {
       processFavorite(favorite);
