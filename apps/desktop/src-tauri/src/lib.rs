@@ -37,11 +37,11 @@ use youtube::commands::{
 };
 use youtube::state::YouTubeState;
 
+mod gallery;
 mod recording;
 use recording::commands::{
     dismiss_orphan_recording, is_recording, is_recording_supported_cmd, list_recordings,
-    open_recording_folder, recover_orphan_recording, scan_orphans, start_recording,
-    stop_all_recordings_on_reload, stop_recording,
+    open_recording_folder, recover_orphan_recording, scan_orphans, start_recording, stop_recording,
 };
 use recording::installer::{
     recording_check_dependencies, recording_get_env_size, recording_install_dependencies,
@@ -174,6 +174,10 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             open_credentials_folder,
             notifications::send_notification,
+            gallery::gallery_action,
+            gallery::gallery_folder,
+            gallery::gallery_page,
+            gallery::media::gallery_preview,
             screenshot::save_screenshot,
             screenshot::open_screenshot_folder,
             audio::transcriber::is_transcription_supported,
@@ -206,10 +210,12 @@ pub fn run() {
             twitch_get_hls_url,
             start_recording,
             stop_recording,
-            stop_all_recordings_on_reload,
             is_recording,
             list_recordings,
+            recording::commands::open_recording_file,
+            recording::commands::delete_recording_file,
             open_recording_folder,
+            recording::thumbnail::recording_thumbnail,
             recover_orphan_recording,
             dismiss_orphan_recording,
             is_recording_supported_cmd,
@@ -243,6 +249,7 @@ pub fn run() {
             network::start_network_monitor(app.handle().clone());
             app.manage(TranscriptionState(std::sync::Mutex::new(None)));
             app.manage(RecordingManager::new());
+            app.manage(gallery::Gallery::default());
 
             let twitch_state = TwitchState::new();
             app.manage(twitch_state);
