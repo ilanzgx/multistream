@@ -9,13 +9,14 @@ import { useAutoRecording } from "../useAutoRecording";
 
 const favorites = ref<FavoriteChannel[]>([]);
 const rules = ref<Record<string, RecordingRule>>({});
-const handled = ref({});
+const handled = ref<Record<string, Record<string, string>>>({});
+const latestBroadcast = ref<Record<string, string>>({});
 const status = ref<LiveStatus | null>(null);
 const restored = ref(true);
 const installed = ref(true);
 const online = ref(true);
 const recordings = reactive(
-  new Map<string, { streamId: string; channel: string; platform: string }>()
+  new Map<string, { streamId: string; channel: string; platform: string; status?: string }>()
 );
 const start = vi.fn((stream: Stream) => {
   recordings.set(stream.id, { ...stream, streamId: stream.id });
@@ -25,7 +26,13 @@ vi.mock("@vueuse/core", () => ({
 }));
 vi.mock("../useRecordingRules", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../useRecordingRules")>()),
-  useRecordingRules: () => ({ rules, handled, outcomes: ref({}), initiallyLive: new Map() }),
+  useRecordingRules: () => ({
+    rules,
+    handled,
+    latestBroadcast,
+    outcomes: ref({}),
+    initiallyLive: new Map(),
+  }),
 }));
 vi.mock("../useFavorites", () => ({ useFavorites: () => ({ favorites }) }));
 vi.mock("../useNetworkStatus", () => ({ useNetworkStatus: () => ({ isOnline: online }) }));
@@ -55,6 +62,7 @@ describe("favorite recording", () => {
     favorites.value = [favorite];
     rules.value = { [ruleKey(favorite)]: { ...rule } };
     handled.value = {};
+    latestBroadcast.value = {};
     status.value = { isLive: true, broadcastId: "first" };
     installed.value = online.value = restored.value = true;
   });
@@ -91,6 +99,155 @@ describe("favorite recording", () => {
     await nextTick();
     // Assert
     expect(start).not.toHaveBeenCalled();
+  });
+
+  it.each(["reconnecting", "stopping", "remuxing", "recording"])(
+    "keeps the next broadcast pending while the previous one is %s",
+    async (phase) => {
+      // Arrange
+      recordings.set("old", {
+        streamId: "old",
+        platform: "twitch",
+        channel: "alice",
+        status: phase,
+      });
+      scope.run(useAutoRecording);
+      // Act
+      status.value = { isLive: true, broadcastId: "second" };
+      await nextTick();
+      const before = start.mock.calls.length;
+      recordings.delete("old");
+      await nextTick();
+      status.value = { isLive: true, broadcastId: "second", viewerCount: 2 };
+      await nextTick();
+      // Assert
+      expect(before).toBe(0);
+      expect(start).toHaveBeenCalledTimes(1);
+      expect(handled.value).toEqual({
+        [ruleKey(favorite)]: { second: start.mock.calls[0]![0].id },
+      });
+    }
+  );
+
+  it.each(["before", "after"])(
+    "keeps a Kick stop when the real ID arrives %s stopping",
+    async (timing) => {
+      // Arrange
+      const kick = { ...favorite, platform: "kick" as const };
+      const key = ruleKey(kick);
+      favorites.value = [kick];
+      rules.value = { [key]: rule };
+      status.value = { isLive: true };
+      scope.run(useAutoRecording);
+      const capture = start.mock.calls[0]![0].id;
+      // Act
+      if (timing === "after") recordings.clear();
+      await nextTick();
+      status.value = { isLive: true, broadcastId: "123" };
+      await nextTick();
+      recordings.clear();
+      await nextTick();
+      // Assert
+      expect(start).toHaveBeenCalledTimes(1);
+      expect(handled.value).toEqual({ [key]: { "123": capture } });
+    }
+  );
+
+  it("preserves a known ID through missing metadata and starts only a different live", async () => {
+    // Arrange
+    scope.run(useAutoRecording);
+    // Act
+    status.value = { isLive: true };
+    await nextTick();
+    recordings.clear();
+    await nextTick();
+    status.value = { isLive: true, broadcastId: "first" };
+    await nextTick();
+    const before = start.mock.calls.length;
+    status.value = { isLive: true, broadcastId: "second" };
+    await nextTick();
+    // Assert
+    expect(before).toBe(1);
+    expect(start).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the first live skipped across missing and late IDs", async () => {
+    // Arrange
+    rules.value[ruleKey(favorite)]!.newOnly = true;
+    status.value = { isLive: true };
+    scope.run(useAutoRecording);
+    // Act
+    status.value = { isLive: true, broadcastId: "first" };
+    await nextTick();
+    status.value = { isLive: true };
+    await nextTick();
+    const before = start.mock.calls.length;
+    status.value = { isLive: true, broadcastId: "second" };
+    await nextTick();
+    // Assert
+    expect(before).toBe(0);
+    expect(start).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps B pending when its ID disappears while A is stopping", async () => {
+    // Arrange
+    scope.run(useAutoRecording);
+    const first = start.mock.calls[0]![0].id;
+    recordings.get(first)!.status = "stopping";
+    // Act
+    status.value = { isLive: true, broadcastId: "second" };
+    await nextTick();
+    status.value = { isLive: true };
+    await nextTick();
+    const before = start.mock.calls.length;
+    recordings.delete(first);
+    await nextTick();
+    // Assert
+    expect(before).toBe(1);
+    expect(start).toHaveBeenCalledTimes(2);
+    expect(handled.value[ruleKey(favorite)]).toEqual({ second: start.mock.calls[1]![0].id });
+  });
+
+  it("starts an unidentified live after offline and adopts its eventual ID only once", async () => {
+    // Arrange
+    scope.run(useAutoRecording);
+    recordings.clear();
+    await nextTick();
+    // Act
+    status.value = { isLive: false };
+    await nextTick();
+    status.value = { isLive: true };
+    await nextTick();
+    const beforeId = start.mock.calls.length;
+    status.value = { isLive: true, broadcastId: "second" };
+    await nextTick();
+    recordings.clear();
+    await nextTick();
+    // Assert
+    expect(beforeId).toBe(2);
+    expect(start).toHaveBeenCalledTimes(2);
+    expect(handled.value[ruleKey(favorite)]).toEqual({ second: start.mock.calls[1]![0].id });
+  });
+
+  it("resumes B without its ID even when new-only skipped A", async () => {
+    // Arrange
+    const key = ruleKey(favorite);
+    rules.value[key]!.newOnly = true;
+    scope.run(useAutoRecording);
+    status.value = { isLive: true, broadcastId: "second" };
+    await nextTick();
+    recordings.clear();
+    await nextTick();
+    status.value = { isLive: true };
+    await nextTick();
+    const before = start.mock.calls.length;
+    // Act
+    delete handled.value[key]!.second;
+    await nextTick();
+    // Assert
+    expect(before).toBe(1);
+    expect(start).toHaveBeenCalledTimes(2);
+    expect(handled.value[key]).toEqual({ second: start.mock.calls[1]![0].id });
   });
 
   it("respects a manual stop through reload and starts the next broadcast", async () => {

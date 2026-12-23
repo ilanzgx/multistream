@@ -15,7 +15,7 @@ import { sources } from "@/composables/useAutoRecording";
 
 const { t } = useI18n();
 const { favorites } = useFavorites();
-const { rules, handled, outcomes, initiallyLive } = useRecordingRules();
+const { rules, handled, outcomes, initiallyLive, latestBroadcast } = useRecordingRules();
 const { getStatus } = useLiveStatus();
 const { recordings, isDependenciesInstalled } = useRecording();
 const query = ref("");
@@ -119,7 +119,7 @@ function summary(row: (typeof channels.value)[number]) {
         : "settings.recording.stopping"
     );
   if (status?.isLive) {
-    const reason = sources(f, status)
+    const reason = sources(f, status, latestBroadcast.value[key])
       .map(({ id }) => outcomes.value[group[id] ?? ""])
       .find(Boolean);
     if (reason === "diskFull" || reason === "captureFailed")
@@ -132,7 +132,9 @@ function resumable(row: (typeof channels.value)[number]) {
   if (!row.rule?.enabled || !row.status?.isLive) return;
   const group = handled.value[row.key] ?? {};
   if (Object.values(group).some((id) => recordings.has(id))) return;
-  return sources(row.f, row.status).find(({ id }) => !!outcomes.value[group[id] ?? ""])?.id;
+  return sources(row.f, row.status, latestBroadcast.value[row.key]).find(
+    ({ id }) => !!outcomes.value[group[id] ?? ""]
+  )?.id;
 }
 function resume(row: (typeof channels.value)[number]) {
   const id = resumable(row);

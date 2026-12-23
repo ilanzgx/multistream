@@ -37,6 +37,7 @@ vi.mock("vue-i18n", () => ({
 describe("useRecording", () => {
   beforeEach(() => {
     // Arrange
+    localStorage.removeItem("gallery.recordingFolders");
     __test_resetState();
     vi.clearAllMocks();
   });
@@ -341,7 +342,13 @@ describe("useRecording", () => {
   it("should check dependencies and update state", async () => {
     // Arrange
     const scope = effectScope();
+    const state = scope.run(() => recordingRules.useRecordingRules())!;
+    const shared = vi.spyOn(recordingRules, "useRecordingRules").mockReturnValue(state);
     const { checkDependencies, isDependenciesInstalled } = scope.run(() => useRecording())!;
+    shared.mockRestore();
+    localStorage.setItem("gallery.recordingFolders", JSON.stringify(["previous", "previous"]));
+    const { rules } = state;
+    rules.value.test = { enabled: true, folder: "rule", quality: "best", minutes: 0, limit: 1 };
     vi.mocked(invoke).mockImplementation(async (cmd) => {
       if (cmd === "recording_check_dependencies") return true;
       if (cmd === "scan_orphans") return [];
@@ -355,7 +362,12 @@ describe("useRecording", () => {
     expect(result).toBe(true);
     expect(isDependenciesInstalled.value).toBe(true);
     expect(invoke).toHaveBeenCalledWith("recording_check_dependencies");
-    expect(invoke).toHaveBeenCalledWith("scan_orphans", { outputDir: null });
+    expect(invoke).toHaveBeenCalledWith("scan_orphans", {
+      outputDir: null,
+      folders: ["previous", "rule"],
+    });
+    delete rules.value.test;
+    localStorage.removeItem("gallery.recordingFolders");
     scope.stop();
   });
 

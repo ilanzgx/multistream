@@ -1,4 +1,4 @@
-import { rememberFolder } from "@/lib/gallery";
+import { knownFolders, rememberFolder } from "@/lib/gallery";
 import { createSharedComposable, useStorage } from "@vueuse/core";
 import { computed, reactive, ref, onScopeDispose, h, markRaw } from "vue";
 import { invoke } from "@tauri-apps/api/core";
@@ -118,7 +118,7 @@ export function __test_resetState() {
 
 const _useRecording = () => {
   const { t } = useI18n();
-  const { report, outcomes } = useRecordingRules();
+  const { rules, report, outcomes } = useRecordingRules();
 
   const activeCaptureCount = computed(
     () => [...recordings.values()].filter((entry) => isRecording(entry.streamId)).length
@@ -591,6 +591,14 @@ const _useRecording = () => {
           version = orphanScanVersion;
           scanned = await invoke<OrphanRecording[]>("scan_orphans", {
             outputDir: recordingPath.value || null,
+            folders: [
+              ...new Set(
+                [
+                  ...knownFolders(),
+                  ...Object.values(rules.value).map((rule) => rule.folder),
+                ].filter(Boolean)
+              ),
+            ],
           });
           if (request !== orphanScanRequest) return isDependenciesInstalled.value;
         } while (version !== orphanScanVersion);

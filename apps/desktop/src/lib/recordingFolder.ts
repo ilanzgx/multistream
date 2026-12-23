@@ -1,24 +1,19 @@
-export const selectRecordingFolder = async () => {
+export async function selectRecordingFolder(): Promise<string | undefined> {
+  let selected: string | string[] | null;
+
   try {
     const { open } = await import("@tauri-apps/plugin-dialog");
-    const selected = await open({
-      directory: true,
-      multiple: false,
-    });
-    if (selected && typeof selected === "string") {
-      const pathStr = selected.trim();
-      if (
-        !pathStr.toLowerCase().endsWith("multistream") &&
-        !pathStr.toLowerCase().endsWith("multistream/") &&
-        !pathStr.toLowerCase().endsWith("multistream\\")
-      ) {
-        const { join } = await import("@tauri-apps/api/path");
-        return await join(pathStr, "Multistream");
-      } else {
-        return pathStr;
-      }
-    }
-  } catch (e) {
-    console.error("Failed to open dialog:", e);
+    selected = await open({ directory: true, multiple: false });
+  } catch (error) {
+    console.error("Failed to open dialog:", error);
+    return undefined;
   }
-};
+
+  if (!selected || typeof selected !== "string") return undefined;
+
+  const finalSegment = selected.split(/[\\/]/).findLast(Boolean);
+  if (finalSegment?.toLowerCase() === "multistream") return selected;
+
+  const { join } = await import("@tauri-apps/api/path");
+  return join(selected, "Multistream");
+}
