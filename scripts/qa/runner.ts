@@ -60,8 +60,15 @@ function parseArgs(argv: string[]): QaOptions {
     else if (arg === "--online") online = true;
     else if (arg === "--json") json = true;
     else if (arg === "--save-baseline") saveBaselineFlag = true;
-    else if (arg.startsWith("--port=")) port = Number(arg.slice("--port=".length)) || 9223;
-    else if (arg.startsWith("--suite=")) suiteFilter = arg.slice("--suite=".length).toLowerCase();
+    else if (arg.startsWith("--port=")) {
+      const raw = arg.slice("--port=".length).trim();
+      const parsed = Number(raw);
+      if (!raw || !Number.isInteger(parsed) || parsed < 1 || parsed > 65535) {
+        console.error(`Invalid --port value "${raw}". Expected an integer between 1 and 65535.`);
+        process.exit(1);
+      }
+      port = parsed;
+    } else if (arg.startsWith("--suite=")) suiteFilter = arg.slice("--suite=".length).toLowerCase();
   }
 
   return { mode, port, online, json, saveBaseline: saveBaselineFlag, suiteFilter };
@@ -115,24 +122,43 @@ async function main(): Promise<void> {
     for (const suite of selectedSuites) {
       log(`\n[${suite.id}] ${suite.title}`);
 
-      const ctx: QaContext = {
-        client: session.client,
-        options,
-        recordMetric: (name, durationMs, detail, unit) => {
-          metrics.push({ suite: suite.id, name, durationMs, detail, unit });
-        },
-        measure: async <T>(name: string, fn: () => Promise<T>, detail?: string): Promise<T> => {
-          const t0 = performance.now();
-          const result = await fn();
-          metrics.push({ suite: suite.id, name, durationMs: performance.now() - t0, detail });
-          return result;
-        },
-      };
-
       for (const testCase of suite.tests) {
+        const cleanups: Array<() => Promise<void> | void> = [];
+        const testCtx: QaContext = {
+          client: session.client,
+          options,
+          recordMetric: (name, durationMs, detail, unit) => {
+            metrics.push({ suite: suite.id, name, durationMs, detail, unit });
+          },
+          measure: async <T>(name: string, fn: () => Promise<T>, detail?: string): Promise<T> => {
+            const t0 = performance.now();
+            const result = await fn();
+            metrics.push({ suite: suite.id, name, durationMs: performance.now() - t0, detail });
+            return result;
+          },
+          onCleanup: (fn) => {
+            cleanups.push(fn);
+          },
+        };
+
+        const runCleanups = async (): Promise<unknown> => {
+          let firstErr: unknown;
+          for (let i = cleanups.length - 1; i >= 0; i--) {
+            try {
+              await cleanups[i]!();
+            } catch (cleanupErr) {
+              firstErr ??= cleanupErr;
+            }
+          }
+          return firstErr;
+        };
+
         const t0 = performance.now();
         try {
-          await testCase.run(ctx);
+          await testCase.run(testCtx);
+          const cleanupErr = await runCleanups();
+          if (cleanupErr) throw cleanupErr;
+
           const ms = performance.now() - t0;
           testResults.push({
             suite: suite.id,
@@ -144,6 +170,7 @@ async function main(): Promise<void> {
         } catch (err) {
           const ms = performance.now() - t0;
           if (err instanceof QaSkipError) {
+            await runCleanups();
             testResults.push({
               suite: suite.id,
               name: testCase.name,
@@ -161,14 +188,20 @@ async function main(): Promise<void> {
 
           const failDir = resolve(process.cwd(), "qa-failures");
           const slug = sanitizeFilename(`${suite.id}-${testCase.name}`);
-          let diagnosticsPath: string | undefined;
+          let diagnosticsJsonPath: string | undefined;
+          let screenshotPath: string | undefined;
 
           try {
             await mkdir(failDir, { recursive: true });
             const pngPath = join(failDir, `${slug}.png`);
-            await session.client.captureScreenshot(pngPath).catch(() => {});
+            const savedPng = await session.client
+              .captureScreenshot(pngPath)
+              .then(() => `qa-failures/${slug}.png`)
+              .catch(() => undefined);
+            if (savedPng) screenshotPath = savedPng;
+
             const [consoleErrors, ipcEvents] = await Promise.all([
-              session.client.getConsoleErrors(),
+              session.client.getConsoleErrors().catch(() => []),
               session.client.getIpcEvents(),
             ]);
             const jsonPath = join(failDir, `${slug}.json`);
@@ -186,10 +219,16 @@ async function main(): Promise<void> {
                 2
               )
             );
-            diagnosticsPath = `qa-failures/${slug}.{png,json}`;
-            logErr(`    Saved diagnostics to ${diagnosticsPath}`);
+            diagnosticsJsonPath = `qa-failures/${slug}.json`;
+            const savedList = [screenshotPath, diagnosticsJsonPath].filter(Boolean).join(", ");
+            logErr(`    Saved diagnostics to ${savedList}`);
           } catch {
             // Best-effort diagnostics capture
+          } finally {
+            const cleanupErr = await runCleanups();
+            if (cleanupErr) {
+              logErr(`    Cleanup warning: ${String(cleanupErr)}`);
+            }
           }
 
           testResults.push({
@@ -198,7 +237,8 @@ async function main(): Promise<void> {
             status: "failed",
             durationMs: Number(ms.toFixed(1)),
             error: errorMsg,
-            diagnosticsPath,
+            diagnosticsJsonPath,
+            screenshotPath,
           });
         }
       }

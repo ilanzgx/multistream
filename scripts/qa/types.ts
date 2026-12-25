@@ -24,6 +24,7 @@ export interface QaContext {
   options: QaOptions;
   recordMetric: (name: string, durationMs: number, detail?: string, unit?: string) => void;
   measure: <T>(name: string, fn: () => Promise<T>, detail?: string) => Promise<T>;
+  onCleanup: (fn: () => Promise<void> | void) => void;
 }
 
 export interface QaTestCase {

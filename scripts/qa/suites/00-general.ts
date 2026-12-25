@@ -52,37 +52,37 @@ export const generalSuite: QaSuite = {
     {
       name: "benchmark: open SettingsDialog, cycle all tabs, and close",
       run: async (ctx) => {
-        try {
-          await ctx.measure("SettingsDialog open", async () => {
-            const opened = await openSettingsDialog(ctx.client);
-            assert(opened, "SettingsDialog did not appear");
-          });
+        await closeSettingsDialog(ctx.client);
+        ctx.onCleanup(() => closeSettingsDialog(ctx.client));
 
-          const tabCount = await ctx.client.evalJs<number>(
-            `document.querySelectorAll('[data-testid="settings-dialog"] [role="tab"]').length`
-          );
-          assert(tabCount >= 4, `Expected at least 4 settings tabs, found ${tabCount}`);
+        await ctx.measure("SettingsDialog open", async () => {
+          const opened = await openSettingsDialog(ctx.client);
+          assert(opened, "SettingsDialog did not appear");
+        });
 
-          await ctx.measure(
-            "SettingsDialog full tab cycle",
-            async () => {
-              for (let i = 0; i < tabCount; i++) {
-                await ctx.client.evalJs(`(() => {
-                  const tabs = document.querySelectorAll('[data-testid="settings-dialog"] [role="tab"]');
-                  const tab = tabs[${i}];
-                  if (tab) {
-                    tab.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
-                    tab.click();
-                  }
-                })()`);
-                await Bun.sleep(40);
-              }
-            },
-            `${tabCount} tabs`
-          );
-        } finally {
-          await closeSettingsDialog(ctx.client);
-        }
+        const tabCount = await ctx.client.evalJs<number>(
+          `document.querySelectorAll('[data-testid="settings-dialog"] [role="tab"]').length`
+        );
+        assert(tabCount >= 4, `Expected at least 4 settings tabs, found ${tabCount}`);
+
+        await ctx.measure(
+          "SettingsDialog full tab cycle",
+          async () => {
+            for (let i = 0; i < tabCount; i++) {
+              const active = await ctx.client.evalJs<boolean>(`(async () => {
+                const tabs = document.querySelectorAll('[data-testid="settings-dialog"] [role="tab"]');
+                const tab = tabs[${i}];
+                if (!tab) return false;
+                tab.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+                tab.click();
+                await new Promise((r) => setTimeout(r, 40));
+                return tab.getAttribute("data-state") === "active";
+              })()`);
+              assert(active, `Settings tab #${i} did not become active after click`);
+            }
+          },
+          `${tabCount} tabs`
+        );
       },
     },
     {

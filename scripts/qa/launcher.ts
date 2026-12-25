@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
+import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { BridgeClient } from "./bridge-client";
@@ -29,6 +30,34 @@ function resolveDebugBinary(): string {
   return binaryPath;
 }
 
+function isPortListening(host: string, port: number, timeoutMs = 500): Promise<boolean> {
+  return new Promise((resolvePromise) => {
+    const socket = createConnection({ host, port });
+    const done = (listening: boolean) => {
+      socket.destroy();
+      resolvePromise(listening);
+    };
+    socket.setTimeout(timeoutMs);
+    socket.once("connect", () => done(true));
+    socket.once("timeout", () => done(false));
+    socket.once("error", () => done(false));
+  });
+}
+
+async function ensureViteDevServerReachable(): Promise<void> {
+  try {
+    const res = await fetch("http://127.0.0.1:5173", { signal: AbortSignal.timeout(2_000) });
+    if (!res.ok && res.status >= 500) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+  } catch (err) {
+    throw new Error(
+      `Isolated mode requires the Vite dev server to be running at http://127.0.0.1:5173 (${String(err)}). Start it first or use --attach.`,
+      { cause: err }
+    );
+  }
+}
+
 export async function startQaSession(options: QaOptions): Promise<QaSession> {
   if (options.mode === "attach") {
     const client = new BridgeClient("127.0.0.1", options.port);
@@ -43,16 +72,29 @@ export async function startQaSession(options: QaOptions): Promise<QaSession> {
     };
   }
 
+  if (process.platform === "win32" || process.platform === "darwin") {
+    throw new Error(
+      `--isolated mode is only supported on Linux because dirs v6 ignores APPDATA/LOCALAPPDATA on Windows and uses HOME/Library/Application Support on macOS. Use --attach against your running dev app instead.`
+    );
+  }
+
   const binary = resolveDebugBinary();
-  const profileDir = await mkdtemp(join(tmpdir(), "multistream-qa-profile-"));
   const port = options.port === 9223 ? 9224 : options.port;
   const localhostPort = 14832;
+
+  await ensureViteDevServerReachable();
+
+  if (await isPortListening("127.0.0.1", port)) {
+    throw new Error(
+      `Port 127.0.0.1:${port} is already in use. Stop the existing process or pass a free --port=<n>.`
+    );
+  }
+
+  const profileDir = await mkdtemp(join(tmpdir(), "multistream-qa-profile-"));
 
   const proc = Bun.spawn([binary], {
     env: {
       ...process.env,
-      APPDATA: profileDir,
-      LOCALAPPDATA: profileDir,
       XDG_DATA_HOME: profileDir,
       XDG_CONFIG_HOME: profileDir,
       XDG_CACHE_HOME: profileDir,
@@ -65,23 +107,37 @@ export async function startQaSession(options: QaOptions): Promise<QaSession> {
   });
 
   const client = new BridgeClient("127.0.0.1", port);
+  let cleanedUp = false;
+
+  const teardown = async () => {
+    if (cleanedUp) return;
+    cleanedUp = true;
+    process.off("SIGINT", handleSignal);
+    process.off("SIGTERM", handleSignal);
+    await client.stopIpcMonitor().catch(() => {});
+    client.close();
+    proc.kill();
+    await proc.exited.catch(() => {});
+    await rm(profileDir, { recursive: true, force: true }).catch(() => {});
+  };
+
+  const handleSignal = () => {
+    void teardown().finally(() => process.exit(130));
+  };
+
+  process.on("SIGINT", handleSignal);
+  process.on("SIGTERM", handleSignal);
+
   try {
     await client.connect(20_000);
     await client.installConsoleCapture();
   } catch (err) {
-    proc.kill();
-    await rm(profileDir, { recursive: true, force: true }).catch(() => {});
+    await teardown();
     throw err;
   }
 
   return {
     client,
-    cleanup: async () => {
-      await client.stopIpcMonitor();
-      client.close();
-      proc.kill();
-      await proc.exited.catch(() => {});
-      await rm(profileDir, { recursive: true, force: true }).catch(() => {});
-    },
+    cleanup: teardown,
   };
 }

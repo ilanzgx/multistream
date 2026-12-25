@@ -8,8 +8,9 @@ export async function waitForSelector(
   const deadline = Date.now() + timeoutMs;
   const serialized = JSON.stringify(selector);
   while (Date.now() < deadline) {
+    const remaining = Math.max(250, deadline - Date.now());
     const found = await client
-      .evalJs<boolean>(`Boolean(document.querySelector(${serialized}))`)
+      .evalJs<boolean>(`Boolean(document.querySelector(${serialized}))`, remaining)
       .catch(() => false);
     if (found) return true;
     await Bun.sleep(40);
@@ -25,9 +26,11 @@ export async function waitForGone(
   const deadline = Date.now() + timeoutMs;
   const serialized = JSON.stringify(selector);
   while (Date.now() < deadline) {
-    const found = await client
-      .evalJs<boolean>(`Boolean(document.querySelector(${serialized}))`)
-      .catch(() => false);
+    const remaining = Math.max(250, deadline - Date.now());
+    const found = await client.evalJs<boolean>(
+      `Boolean(document.querySelector(${serialized}))`,
+      remaining
+    );
     if (!found) return true;
     await Bun.sleep(40);
   }
@@ -79,9 +82,8 @@ export async function fillInput(
 export async function pressKey(client: BridgeClient, key: string): Promise<void> {
   const serialized = JSON.stringify(key);
   await client.evalJs(`(() => {
-    const target = document.activeElement || document.body;
+    const target = document.activeElement?.isConnected ? document.activeElement : window;
     target.dispatchEvent(new KeyboardEvent("keydown", { key: ${serialized}, bubbles: true }));
-    window.dispatchEvent(new KeyboardEvent("keydown", { key: ${serialized}, bubbles: true }));
   })()`);
 }
 
@@ -96,8 +98,16 @@ export async function openSettingsDialog(client: BridgeClient): Promise<boolean>
 }
 
 export async function closeSettingsDialog(client: BridgeClient): Promise<void> {
+  const isOpen = await client
+    .evalJs<boolean>(`Boolean(document.querySelector('[data-testid="settings-dialog"]'))`)
+    .catch(() => false);
+  if (!isOpen) return;
+
   await clickSelector(client, '[data-testid="settings-dialog"] [data-slot="dialog-close"]').catch(
     () => {}
   );
-  await waitForGone(client, '[data-testid="settings-dialog"]', 1_500);
+  const closed = await waitForGone(client, '[data-testid="settings-dialog"]', 1_500);
+  if (!closed) {
+    throw new Error("SettingsDialog remained open after clicking close");
+  }
 }

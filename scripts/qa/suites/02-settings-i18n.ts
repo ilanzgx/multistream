@@ -67,83 +67,98 @@ export const settingsI18nSuite: QaSuite = {
         const originalLocale = await ctx.client.evalJs<string | null>(
           `localStorage.getItem("locale")`
         );
-        try {
-          const opened = await openSettingsDialog(ctx.client);
-          assert(opened, "SettingsDialog should be open");
+        const localeToLabel: Record<string, string> = {
+          en: "English",
+          pt: "Português",
+          es: "Español",
+          de: "Deutsch",
+          ru: "Русский",
+          cn: "简体中文",
+          fr: "Français",
+          tr: "Türkçe",
+          hi: "हिन्दी",
+          id: "Bahasa Indonesia",
+        };
+        const knownLabels = Object.values(localeToLabel);
+        let originalEffectiveLabel: string | null = originalLocale
+          ? (localeToLabel[originalLocale] ?? null)
+          : null;
 
-          const targetLabels = ["Deutsch", "Bahasa Indonesia", "Português"];
-          for (const langLabel of targetLabels) {
-            const switched = await ctx.client.evalJs<boolean>(`(() => {
+        ctx.onCleanup(async () => {
+          if (originalEffectiveLabel) {
+            await ctx.client
+              .evalJs(
+                `(() => {
               const btns = Array.from(document.querySelectorAll('[data-testid="settings-dialog"] button'));
-              const target = btns.find((b) => b.textContent?.trim().includes(${JSON.stringify(langLabel)}));
-              if (!target) return false;
-              target.click();
-              return true;
-            })()`);
-            assert(switched, `Could not click language button "${langLabel}"`);
-            await Bun.sleep(80);
-
-            const check = await ctx.client.evalJs<{
-              clipped: string[];
-              overflowX: boolean;
-            }>(`(() => {
-              const dlg = document.querySelector('[data-testid="settings-dialog"]');
-              const tabs = Array.from(dlg.querySelectorAll('[role="tab"]'));
-              const clipped = tabs
-                .filter((t) => {
-                  const span = t.querySelector("span");
-                  return span ? span.scrollWidth > span.clientWidth + 1 : false;
-                })
-                .map((t) => t.textContent?.trim() || "");
-              return {
-                clipped,
-                overflowX: dlg.scrollWidth > dlg.clientWidth + 2,
-              };
-            })()`);
-
-            assert(
-              check.clipped.length === 0,
-              `Clipped tabs in ${langLabel}: ${check.clipped.join(", ")}`
-            );
-            assert(!check.overflowX, `Horizontal overflow in SettingsDialog for ${langLabel}`);
+              const target = btns.find((b) => b.textContent?.trim().includes(${JSON.stringify(originalEffectiveLabel)}));
+              if (target) target.click();
+            })()`
+              )
+              .catch(() => {});
+            await Bun.sleep(60);
           }
-        } finally {
-          if (originalLocale) {
-            const localeToLabel: Record<string, string> = {
-              en: "English",
-              pt: "Português",
-              es: "Español",
-              de: "Deutsch",
-              ru: "Русский",
-              cn: "简体中文",
-              fr: "Français",
-              tr: "Türkçe",
-              hi: "हिन्दी",
-              id: "Bahasa Indonesia",
-            };
-            const restoreLabel = localeToLabel[originalLocale];
-            if (restoreLabel) {
-              await ctx.client
-                .evalJs(
-                  `(() => {
-                const btns = Array.from(document.querySelectorAll('[data-testid="settings-dialog"] button'));
-                const target = btns.find((b) => b.textContent?.trim().includes(${JSON.stringify(restoreLabel)}));
-                if (target) target.click();
-              })()`
-                )
-                .catch(() => {});
-              await Bun.sleep(60);
-            }
+          if (originalLocale === null) {
+            await ctx.client.evalJs(`localStorage.removeItem("locale")`).catch(() => {});
           }
-          await ctx.client
-            .evalJs(
-              `(() => {
-            const close = document.querySelector('[data-testid="settings-dialog"] [data-slot="dialog-close"]');
-            if (close) close.click();
-          })()`
-            )
-            .catch(() => {});
+          await closeSettingsDialog(ctx.client).catch(() => {});
+        });
+
+        const opened = await openSettingsDialog(ctx.client);
+        assert(opened, "SettingsDialog should be open");
+
+        if (!originalEffectiveLabel) {
+          originalEffectiveLabel = await ctx.client.evalJs<string | null>(`(() => {
+            const labels = ${JSON.stringify(knownLabels)};
+            const btns = Array.from(document.querySelectorAll('[data-testid="settings-dialog"] button'));
+            const active = btns.find((b) => {
+              const text = b.textContent?.trim() || "";
+              if (!labels.some((l) => text.includes(l))) return false;
+              return (
+                b.getAttribute("aria-pressed") === "true" ||
+                b.getAttribute("data-state") === "active" ||
+                b.className.includes("border-white") ||
+                b.className.includes("bg-white")
+              );
+            });
+            return active ? labels.find((l) => (active.textContent || "").includes(l)) || null : null;
+          })()`);
+        }
+
+        const targetLabels = ["Deutsch", "Bahasa Indonesia", "Português"];
+        for (const langLabel of targetLabels) {
+          const switched = await ctx.client.evalJs<boolean>(`(() => {
+            const btns = Array.from(document.querySelectorAll('[data-testid="settings-dialog"] button'));
+            const target = btns.find((b) => b.textContent?.trim().includes(${JSON.stringify(langLabel)}));
+            if (!target) return false;
+            target.click();
+            return true;
+          })()`);
+          assert(switched, `Could not click language button "${langLabel}"`);
           await Bun.sleep(80);
+
+          const check = await ctx.client.evalJs<{
+            clipped: string[];
+            overflowX: boolean;
+          }>(`(() => {
+            const dlg = document.querySelector('[data-testid="settings-dialog"]');
+            const tabs = Array.from(dlg.querySelectorAll('[role="tab"]'));
+            const clipped = tabs
+              .filter((t) => {
+                const span = t.querySelector("span");
+                return span ? span.scrollWidth > span.clientWidth + 1 : false;
+              })
+              .map((t) => t.textContent?.trim() || "");
+            return {
+              clipped,
+              overflowX: dlg.scrollWidth > dlg.clientWidth + 2,
+            };
+          })()`);
+
+          assert(
+            check.clipped.length === 0,
+            `Clipped tabs in ${langLabel}: ${check.clipped.join(", ")}`
+          );
+          assert(!check.overflowX, `Horizontal overflow in SettingsDialog for ${langLabel}`);
         }
       },
     },

@@ -1,5 +1,5 @@
 import { clickSelector, fillInput, pressKey, waitForGone, waitForSelector } from "../ui-helpers";
-import { assert, type QaSuite } from "../types";
+import { assert, skipTest, type QaSuite } from "../types";
 
 export const streamsTabsShareSuite: QaSuite = {
   id: "09-streams-tabs-share",
@@ -25,6 +25,9 @@ export const streamsTabsShareSuite: QaSuite = {
             if (afterTabCount > initialTabCount) {
               createdTabIndex = afterTabCount - 1;
             }
+          }
+          if (createdTabIndex === null) {
+            skipTest("Could not create temporary tab (MAX_TABS reached)");
           }
 
           const addCustom = async (url: string) => {

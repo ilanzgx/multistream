@@ -39,17 +39,30 @@ export const galleryDeepSuite: QaSuite = {
 
           if (!navInfo.canGoLast) skipTest("Gallery has only 1 page");
 
-          // Jump to the last numbered page button, measure prev button X, click prev, re-measure X
+          // Jump to the last numbered page button, wait for prev to be enabled, measure prev button X, click prev, wait for page transition, re-measure X
           const shift = await ctx.measure("Gallery pagination stability", async () => {
-            await ctx.client.evalJs(`(() => {
+            const targetLastPage = await ctx.client.evalJs<string | null>(`(() => {
               const dlg = document.querySelector('[data-testid="settings-dialog"]');
               const numBtns = Array.from(dlg.querySelectorAll("button")).filter((b) =>
                 /^\\d+$/.test((b.textContent || "").trim())
               );
               const lastBtn = numBtns[numBtns.length - 1];
-              if (lastBtn) lastBtn.click();
+              if (!lastBtn) return null;
+              const label = (lastBtn.textContent || "").trim();
+              lastBtn.click();
+              return label;
             })()`);
-            await Bun.sleep(250);
+            assert(targetLastPage, "Could not locate last numbered page button");
+
+            const prevEnabled = await waitForSelector(
+              ctx.client,
+              '[data-testid="gallery-prev"]:not([disabled])',
+              2_000
+            );
+            assert(
+              prevEnabled,
+              "Previous-page button (gallery-prev) did not become enabled on last page"
+            );
 
             const before = await ctx.client.evalJs<{ x: number; found: boolean }>(`(() => {
               const prevBtn = document.querySelector('[data-testid="gallery-prev"]');
@@ -59,7 +72,25 @@ export const galleryDeepSuite: QaSuite = {
               return { x, found: true };
             })()`);
             assert(before.found, "Previous-page button (gallery-prev) should exist on last page");
-            await Bun.sleep(250);
+
+            // Wait for the page indicator to move off the last page
+            for (let i = 0; i < 30; i++) {
+              const stillOnLast = await ctx.client.evalJs<boolean>(`(() => {
+                const dlg = document.querySelector('[data-testid="settings-dialog"]');
+                if (!dlg) return false;
+                const active = Array.from(dlg.querySelectorAll("button")).find(
+                  (b) =>
+                    (b.getAttribute("aria-current") === "page" ||
+                      b.getAttribute("data-selected") === "true" ||
+                      b.className.includes("bg-white")) &&
+                    (b.textContent || "").trim() === ${JSON.stringify(targetLastPage)}
+                );
+                return Boolean(active);
+              })()`);
+              if (!stillOnLast) break;
+              await Bun.sleep(50);
+            }
+            await Bun.sleep(100);
 
             const afterX = await ctx.client.evalJs<number>(`(() => {
               const prevBtn = document.querySelector('[data-testid="gallery-prev"]');

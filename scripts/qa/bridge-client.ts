@@ -198,12 +198,8 @@ export class BridgeClient {
   }
 
   async getConsoleErrors(): Promise<string[]> {
-    try {
-      const errors = await this.evalJs<string[]>(`(() => window.__qaConsoleErrors || [])()`);
-      return Array.isArray(errors) ? errors : [];
-    } catch {
-      return [];
-    }
+    const errors = await this.evalJs<string[]>(`(() => window.__qaConsoleErrors || [])()`);
+    return Array.isArray(errors) ? errors : [];
   }
 
   async clearConsoleErrors(): Promise<void> {

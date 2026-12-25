@@ -1,5 +1,5 @@
 import { clickSelector, fillInput, pressKey, waitForGone, waitForSelector } from "../ui-helpers";
-import { assert, type QaSuite } from "../types";
+import { assert, skipTest, type QaSuite } from "../types";
 
 export const streamsSuite: QaSuite = {
   id: "05-streams",
@@ -28,6 +28,9 @@ export const streamsSuite: QaSuite = {
             if (afterTabCount > initialTabCount) {
               createdTabIndex = afterTabCount - 1;
             }
+          }
+          if (createdTabIndex === null) {
+            skipTest("Could not create temporary tab (MAX_TABS reached)");
           }
 
           // Helper to add a custom stream via real AddDialog clicks

@@ -6,7 +6,12 @@ import {
   pressKey,
   waitForSelector,
 } from "../ui-helpers";
-import { assert, type QaSuite } from "../types";
+import { assert, skipTest, type QaSuite } from "../types";
+
+function normalizeForComparison(p: string): string {
+  const unified = p.replaceAll("\\", "/").replace(/\/+$/, "");
+  return process.platform === "win32" ? unified.toLowerCase() : unified;
+}
 
 interface GalleryItem {
   id: string;
@@ -49,6 +54,12 @@ export const gallerySuite: QaSuite = {
               id: png.id,
               action: "path",
             })
+          );
+          const normalizedDir = normalizeForComparison(fixture.dir);
+          const normalizedResolved = normalizeForComparison(resolvedPath);
+          assert(
+            normalizedResolved.startsWith(`${normalizedDir}/`),
+            `Resolved path "${resolvedPath}" must be strictly inside fixture dir "${fixture.dir}" before mutating`
           );
           assert(
             resolvedPath.endsWith(fixture.pngName),
@@ -104,6 +115,22 @@ export const gallerySuite: QaSuite = {
             })
           );
 
+          // Re-scan the fixture directory itself to prove the trashed file is actually gone
+          const afterTrash = await ctx.client.invokeTauri<GalleryPage>("gallery_page", {
+            query: {
+              kind: "images",
+              platform: "",
+              search: "twitch_qatest_renamed",
+              order: "newest",
+              page: 1,
+            },
+            roots: [fixture.dir],
+          });
+          assert(
+            afterTrash.items.every((i) => !i.name.includes("twitch_qatest_renamed")),
+            "Trashed fixture should no longer appear when rescanning fixture.dir"
+          );
+
           // Remove folder from gallery catalog and verify items are gone
           await ctx.client.invokeTauri("gallery_folder", { remove: fixture.dir });
           const afterForget = await ctx.client.invokeTauri<GalleryPage>("gallery_page", {
@@ -127,40 +154,60 @@ export const gallerySuite: QaSuite = {
     {
       name: "interacts with Gallery UI: opens expanded viewer, navigates with arrows, and closes",
       run: async (ctx) => {
-        try {
-          const opened = await openSettingsDialog(ctx.client);
-          assert(opened, "SettingsDialog should open");
+        ctx.onCleanup(() => closeSettingsDialog(ctx.client));
 
-          const clickedGallery = await clickRekaTab(ctx.client, '[data-testid="gallery-tab"]');
-          assert(clickedGallery, "Should click gallery-tab");
+        const opened = await openSettingsDialog(ctx.client);
+        assert(opened, "SettingsDialog should open");
 
-          const hasItems = await waitForSelector(ctx.client, '[data-testid="gallery-item"]', 3_000);
-          if (!hasItems) return; // Empty gallery in isolated profile is valid
+        const clickedGallery = await clickRekaTab(ctx.client, '[data-testid="gallery-tab"]');
+        assert(clickedGallery, "Should click gallery-tab");
 
-          // Click the first image card to open expanded viewer
-          const clickedCard = await ctx.measure("Gallery UI open viewer", async () => {
-            const ok = await ctx.client.evalJs<boolean>(`(() => {
-              const items = Array.from(document.querySelectorAll('[data-testid="gallery-item"]'));
-              const imageCard = items.find((el) => !el.querySelector(".lucide-play, .lucide-video")) || items[0];
-              if (!imageCard) return false;
-              const target = imageCard.querySelector("button, img") || imageCard;
-              target.click();
-              return true;
-            })()`);
-            if (!ok) return false;
-            await Bun.sleep(200);
+        const hasItems = await waitForSelector(ctx.client, '[data-testid="gallery-item"]', 3_000);
+        if (!hasItems) skipTest("Gallery has no media items");
+
+        const beforeDialogs = await ctx.client.evalJs<number>(
+          `document.querySelectorAll('[role="dialog"]').length`
+        );
+
+        // Click the first image card to open expanded viewer
+        const clickedCard = await ctx.measure("Gallery UI open viewer", async () => {
+          const ok = await ctx.client.evalJs<boolean>(`(() => {
+            const items = Array.from(document.querySelectorAll('[data-testid="gallery-item"]'));
+            const imageCard = items.find((el) => !el.querySelector(".lucide-play, .lucide-video")) || items[0];
+            if (!imageCard) return false;
+            const target = imageCard.querySelector("button, img") || imageCard;
+            target.click();
             return true;
-          });
-          assert(clickedCard, "Should click a gallery card");
+          })()`);
+          if (!ok) return false;
+          for (let i = 0; i < 20; i++) {
+            const count = await ctx.client.evalJs<number>(
+              `document.querySelectorAll('[role="dialog"]').length`
+            );
+            if (count > beforeDialogs) return true;
+            await Bun.sleep(50);
+          }
+          return false;
+        });
+        assert(clickedCard, "Expanded media viewer did not mount after clicking gallery card");
 
-          // Navigate next image with ArrowRight and close viewer with Escape
-          await pressKey(ctx.client, "ArrowRight");
-          await Bun.sleep(150);
-          await pressKey(ctx.client, "Escape");
-          await Bun.sleep(150);
-        } finally {
-          await closeSettingsDialog(ctx.client);
+        // Navigate next image with ArrowRight and close viewer with Escape
+        await pressKey(ctx.client, "ArrowRight");
+        await Bun.sleep(150);
+        await pressKey(ctx.client, "Escape");
+
+        let viewerClosed = false;
+        for (let i = 0; i < 20; i++) {
+          const count = await ctx.client.evalJs<number>(
+            `document.querySelectorAll('[role="dialog"]').length`
+          );
+          if (count <= beforeDialogs) {
+            viewerClosed = true;
+            break;
+          }
+          await Bun.sleep(50);
         }
+        assert(viewerClosed, "Expanded media viewer did not close after pressing Escape");
       },
     },
   ],

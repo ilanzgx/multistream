@@ -23,7 +23,8 @@ export interface QaTestReportEntry {
   durationMs: number;
   error?: string;
   skipReason?: string;
-  diagnosticsPath?: string;
+  diagnosticsJsonPath?: string;
+  screenshotPath?: string;
 }
 
 export interface QaRunReport {
@@ -63,7 +64,24 @@ export async function loadBaseline(): Promise<BaselineFile | null> {
   if (!existsSync(BASELINE_PATH)) return null;
   try {
     const raw = await readFile(BASELINE_PATH, "utf8");
-    return JSON.parse(raw) as BaselineFile;
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    const record = parsed as Record<string, unknown>;
+    if (!record.metrics || typeof record.metrics !== "object" || Array.isArray(record.metrics)) {
+      return null;
+    }
+
+    const metrics: Record<string, number> = {};
+    for (const [k, v] of Object.entries(record.metrics as Record<string, unknown>)) {
+      if (typeof v === "number" && Number.isFinite(v) && v > 0) {
+        metrics[k] = v;
+      }
+    }
+
+    return {
+      updatedAt: typeof record.updatedAt === "string" ? record.updatedAt : "",
+      metrics,
+    };
   } catch {
     return null;
   }
