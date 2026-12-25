@@ -122,7 +122,7 @@ watch(
 
       <!-- Scrollable Release Notes Content -->
       <div
-        class="flex-1 min-h-0 overflow-y-auto overflow-x-hidden pr-2 scrollbar-thin"
+        class="flex-auto min-h-0 overflow-y-auto overflow-x-hidden pr-2 scrollbar-thin"
         data-testid="changelog-body"
       >
         <!-- Loading State -->

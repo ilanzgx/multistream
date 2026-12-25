@@ -1,4 +1,10 @@
-import { closeSettingsDialog, openSettingsDialog } from "../ui-helpers";
+import {
+  clickSelector,
+  closeSettingsDialog,
+  openSettingsDialog,
+  waitForGone,
+  waitForSelector,
+} from "../ui-helpers";
 import { assert, assertEqual, type QaSuite } from "../types";
 
 export const settingsI18nSuite: QaSuite = {
@@ -160,6 +166,66 @@ export const settingsI18nSuite: QaSuite = {
           );
           assert(!check.overflowX, `Horizontal overflow in SettingsDialog for ${langLabel}`);
         }
+      },
+    },
+    {
+      name: "ChangelogDialog renders scrollable body with non-zero height",
+      run: async (ctx) => {
+        ctx.onCleanup(async () => {
+          await clickSelector(ctx.client, '[data-testid="changelog-close-btn"]').catch(() => {});
+          await closeSettingsDialog(ctx.client).catch(() => {});
+        });
+
+        const opened = await openSettingsDialog(ctx.client);
+        assert(opened, "SettingsDialog should be open");
+
+        const switchedToAbout = await ctx.client.evalJs<boolean>(`(() => {
+          const tabs = document.querySelectorAll('[data-testid="settings-dialog"] [role="tab"]');
+          const aboutTab = tabs[tabs.length - 1];
+          if (!aboutTab) return false;
+          aboutTab.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+          aboutTab.click();
+          return true;
+        })()`);
+        assert(switchedToAbout, "Should switch to About tab");
+
+        const changelogBtnVisible = await waitForSelector(
+          ctx.client,
+          '[data-testid="open-changelog-btn"]',
+          2_000
+        );
+        assert(changelogBtnVisible, "open-changelog-btn should be visible in About tab");
+        await clickSelector(ctx.client, '[data-testid="open-changelog-btn"]');
+
+        const dialogVisible = await waitForSelector(
+          ctx.client,
+          '[data-testid="changelog-dialog"]',
+          2_000
+        );
+        assert(dialogVisible, "ChangelogDialog should open");
+
+        const bodyRect = await ctx.client.evalJs<{
+          height: number;
+          insideDialog: boolean;
+        }>(`(() => {
+          const dlg = document.querySelector('[data-testid="changelog-dialog"]');
+          const body = document.querySelector('[data-testid="changelog-body"]');
+          if (!dlg || !body) return { height: 0, insideDialog: false };
+          const dr = dlg.getBoundingClientRect();
+          const br = body.getBoundingClientRect();
+          return {
+            height: br.height,
+            insideDialog: br.top >= dr.top - 1 && br.bottom <= dr.bottom + 1,
+          };
+        })()`);
+        assert(
+          bodyRect.height > 20 && bodyRect.insideDialog,
+          `ChangelogDialog body must render with non-zero height (got ${JSON.stringify(bodyRect)})`
+        );
+
+        await clickSelector(ctx.client, '[data-testid="changelog-close-btn"]');
+        const closed = await waitForGone(ctx.client, '[data-testid="changelog-dialog"]', 1_500);
+        assert(closed, "ChangelogDialog should close cleanly");
       },
     },
   ],

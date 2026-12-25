@@ -47,11 +47,37 @@ export const streamsSuite: QaSuite = {
             );
             assert(dialogVisible, "AddDialog should open with platform-custom");
 
+            const channelInputRect = await ctx.client.evalJs<{
+              height: number;
+              insideDialog: boolean;
+            }>(`(() => {
+              const dlg = document.querySelector('[role="dialog"]');
+              const input = document.querySelector('[data-testid="channel-input"]');
+              if (!dlg || !input) return { height: 0, insideDialog: false };
+              const dr = dlg.getBoundingClientRect();
+              const ir = input.getBoundingClientRect();
+              return {
+                height: ir.height,
+                insideDialog: ir.top >= dr.top - 1 && ir.bottom <= dr.bottom + 1,
+              };
+            })()`);
+            assert(
+              channelInputRect.height > 20 && channelInputRect.insideDialog,
+              `AddDialog channel input must be visible with non-zero height (got ${JSON.stringify(channelInputRect)})`
+            );
+
             await clickSelector(ctx.client, '[data-testid="platform-custom"]');
             const inputSel =
               '[role="dialog"] input[type="url"], [role="dialog"] input[type="text"]';
             const inputVisible = await waitForSelector(ctx.client, inputSel, 1_500);
             assert(inputVisible, "Custom stream URL input should be visible");
+            const customInputHeight = await ctx.client.evalJs<number>(
+              `document.querySelector(${JSON.stringify(inputSel)})?.getBoundingClientRect().height ?? 0`
+            );
+            assert(
+              customInputHeight > 20,
+              `Custom stream URL input must have non-zero height (got ${customInputHeight}px)`
+            );
             await fillInput(ctx.client, inputSel, url);
             await Bun.sleep(80);
             const submitted = await clickSelector(ctx.client, '[data-testid="add-submit-btn"]');

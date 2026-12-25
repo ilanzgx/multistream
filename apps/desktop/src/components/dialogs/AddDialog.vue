@@ -569,7 +569,7 @@ watch(
       </DialogHeader>
 
       <div
-        class="space-y-3 sm:space-y-4 flex-1 min-h-0 overflow-y-auto pr-0.5 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
+        class="space-y-3 sm:space-y-4 flex-auto min-h-0 overflow-y-auto pr-0.5 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
       >
         <!-- add stream manually -->
         <div
