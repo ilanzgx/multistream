@@ -4,6 +4,48 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+## [0.22.0] - 2026-12-25
+
+### Bug Fixes
+
+- **desktop**: Prevent stuck tab drag state and sidebar select overflow ([1415aa1](https://github.com/ilanzgx/multistream/commit/1415aa1117e37dcfe5d13031274dcd85a5933c49))
+- **chat**: Stop youtube 400 loop, handle centrifugo errors and player guards ([b7bf09f](https://github.com/ilanzgx/multistream/commit/b7bf09fb732c6a0c50695768b1cf451f86134061))
+- **desktop**: Isolate player volume, guard chat hydration and add restriction refresh ([4238829](https://github.com/ilanzgx/multistream/commit/423882984d3dccdc8dde933eb955caa34cc67cd8))
+- **recording**: Harden orphan root scanning, reconnect outcomes, and gallery rename rollback ([98decd7](https://github.com/ilanzgx/multistream/commit/98decd7fef2dc10db15663626048a555ffbb5d24))
+- **recording**: Stabilize auto-recording broadcast tracking and folder selection ([0901ec5](https://github.com/ilanzgx/multistream/commit/0901ec5275dda436ac07d4d632c919d230f91b8a))
+- **gallery**: Stabilize pagination controls, tab counters, and viewer details ([8ae575f](https://github.com/ilanzgx/multistream/commit/8ae575fb8713b998d9d12b8758cabab3d0947c2c))
+- **recording**: Verify saved files and track live status during dependency setup ([2692323](https://github.com/ilanzgx/multistream/commit/2692323c9e9fae4cc6b1db57be0796045a69a040))
+- **qa**: Harden local QA runner isolation, cleanup lifecycle, and suite assertions ([aa2a14a](https://github.com/ilanzgx/multistream/commit/aa2a14a051f8ac652bf311f561011c90bb74e2d5))
+- **ui**: Fix dialog centering and scrollable body layout on webkit (#67) ([baeac26](https://github.com/ilanzgx/multistream/commit/baeac2677f440dc35977f517d60fee8be1f54f75))
+
+
+### Documentation
+
+- Update product, backend, and platform integration architecture docs ([743336b](https://github.com/ilanzgx/multistream/commit/743336b52fee3b881307c6519208b11382fcdc53))
+
+
+### Features
+
+- **kick**: Add hls resolver, centrifugo fallback, buffer and atomic storage ([df5d99d](https://github.com/ilanzgx/multistream/commit/df5d99d1eda7ad67fc874c9aad4295d3ff950959))
+- **desktop**: Add experimental native hls player for kick ([d6397c9](https://github.com/ilanzgx/multistream/commit/d6397c93cd0d4ae40a554376628229d2e8a7a5a3))
+- **chat**: Add kick history hydration, pinned banner and restriction prompt ([39bc658](https://github.com/ilanzgx/multistream/commit/39bc658c18996450102836d3dff6912420e4c83e))
+- **i18n**: Add kick native player and chat restriction translations ([e15d97d](https://github.com/ilanzgx/multistream/commit/e15d97d2a235adb318c272be0f86f5ef97ee1a1e))
+- **desktop**: Refine native hls player ux, smart abr and playback stats ([7c5072b](https://github.com/ilanzgx/multistream/commit/7c5072b463f7a03593235ae4f9a83093efd57305))
+- **recording**: Harden capture lifecycle, disk reservations, and reconnection pipeline ([071ec5d](https://github.com/ilanzgx/multistream/commit/071ec5dc3ab0a9d80621294b0c8abdfbfef0c837))
+- **gallery**: Add local media catalog, preview pipeline, and on-demand disk cache ([c03afbd](https://github.com/ilanzgx/multistream/commit/c03afbdde08ecb6494f53f6965614503e4ecef5f))
+- **tauri**: Register gallery and recording ipc commands and permissions ([2e469fe](https://github.com/ilanzgx/multistream/commit/2e469fe14eba6ce370419a71f3201751d730e620))
+- **recording**: Add recording helpers, live broadcast ids, and state restoration ([1bb835a](https://github.com/ilanzgx/multistream/commit/1bb835a9b26056fc07a21fc85ded7c42870573ca))
+- **recording**: Add per-favorite automatic recording rules and scheduler ([3817056](https://github.com/ilanzgx/multistream/commit/38170568f2d25a43aaac71ab15f9470c01602950))
+- **recording**: Add recording manager, controls, and independent capture flows ([efdce6e](https://github.com/ilanzgx/multistream/commit/efdce6ea5c6a20bd285dc6a9529b7fe1aa029ba9))
+- **gallery**: Add local media gallery tab, viewer, and screenshot event fix ([fe87a3c](https://github.com/ilanzgx/multistream/commit/fe87a3c496946e778eb49f54ca9217ea9683f6bd))
+- **i18n**: Add recording, automation, and gallery translations across all locales ([a40d957](https://github.com/ilanzgx/multistream/commit/a40d95712834368a6679810e7e90644e4af0ab83))
+- **recording**: Support multiple registered recording directories and gallery grid shortcut ([6da7be9](https://github.com/ilanzgx/multistream/commit/6da7be93efdb730de13cf6e5d2daf5723711234b))
+
+
+### Refactoring
+
+- **ui**: Move settings dialog tabs to vertical sidebar ([66ad941](https://github.com/ilanzgx/multistream/commit/66ad94164380df3412404e05c68230146d632be1))
+
 ## [0.21.1] - 2026-12-15
 
 ### Bug Fixes
