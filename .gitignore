@@ -28,6 +28,8 @@ coverage
 ~
 
 worktrees/
+qa-failures/
+scripts/qa/baseline.json
 .vercel
 .env*.local
 

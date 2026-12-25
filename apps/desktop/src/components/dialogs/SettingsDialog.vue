@@ -143,6 +143,7 @@ onMounted(() => {
             <TabsTrigger
               v-if="isRunningInTauri && isRecordingSupported"
               value="gravacao"
+              data-testid="recording-tab"
               :title="$t('settings.recording.tabLabel')"
               :class="tabClass"
             >

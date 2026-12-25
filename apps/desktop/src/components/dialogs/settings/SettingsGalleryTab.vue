@@ -315,6 +315,7 @@ const actionStyle =
         <div class="ml-1 flex items-center gap-0.5 border-l border-[#2a2d33]/60 pl-1.5">
           <button
             class="tool"
+            data-testid="gallery-prev"
             :disabled="page <= 1 || busy"
             :title="t('gallery.previous')"
             @click="jump(page - 1)"

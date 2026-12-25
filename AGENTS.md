@@ -37,6 +37,7 @@ This repository contains custom, specialized skills for AI Agents located in the
 - **[`multistream-adding-language`](.agents/skills/adding-language/SKILL.md)**: Guides agents and developers through the exact process of adding a new language to the Multistream application.
 - **[`multistream-critical-edge-case-analysis`](.agents/skills/critical-edge-case-analysis/SKILL.md)**: Rigorous, egoless methodology for auditing business logic, identifying hidden edge cases, questioning assumptions, remediating logic flaws, and authoring bulletproof unit tests (AAA pattern) across Multistream.
 - **[`multistream-code-structure-standards`](.agents/skills/code-structure-standards/SKILL.md)**: Rigorous, judgment-driven refactoring protocol for TypeScript, Vue, and Rust in Multistream. Applies Clean Code, DRY, and readability rules with objective triggers, explicit exceptions, and mandatory proof that behavior didn't change.
+- **[`multistream-local-qa`](.agents/skills/local-qa/SKILL.md)**: Deterministic local E2E regression and benchmark workflow (`bun run desktop:qa`) talking directly to `tauri-plugin-mcp-bridge`, with structured JSON reporting and failure diagnostics in `qa-failures/`.
 
 ## Technology stack
 
@@ -64,6 +65,9 @@ This repository contains custom, specialized skills for AI Agents located in the
 | **Tests (Frontend Single)** | `bun run desktop:test -- <filename>` |
 | **Tests (Backend)**     | `bun run desktop:test:backend`       |
 | **Coverage**            | `bun run desktop:test:coverage`      |
+| **Local QA (Desktop)**  | `bun run desktop:qa`                 |
+| **Local QA (JSON)**     | `bun run desktop:qa:json`            |
+| **Local QA (Baseline)** | `bun run desktop:qa:baseline`        |
 | **Type Check**          | `bun run desktop:typecheck`          |
 | **Linting**             | `bun run lint`                       |
 | **i18n Check**          | `bun run i18n:check`                 |
@@ -121,6 +125,7 @@ _(See [`multistream-website`](.agents/skills/website/SKILL.md) for full guide)_
 - **Unit/Integration:** Implemented using `vitest` in the `apps/desktop/src/` directory.
   - **Pattern:** Always structure unit tests using the AAA (Arrange, Act, Assert) pattern. Clearly separate the phases in every test case using explicit comments: `// Arrange`, `// Act`, and `// Assert`.
 - **Desktop UI Verification:** Performed live against the running Tauri app via **Tauri MCP** (`driver_session`, `webview_screenshot`, `webview_interact`, `webview_execute_js`).
+- **Local E2E Regression & Benchmarks (`scripts/qa/`):** Deterministic zero-token regression suite (`bun run desktop:qa`) connecting directly via WebSocket to `tauri-plugin-mcp-bridge` (`127.0.0.1:9223`). Supports `--attach`, `--isolated`, `--online`, `--json`, and `--save-baseline`, saving structured reports and failure screenshots to `qa-failures/`. See [`scripts/qa/README.md`](scripts/qa/README.md).
 
 ### Git
 
