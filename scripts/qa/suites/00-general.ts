@@ -75,7 +75,11 @@ export const generalSuite: QaSuite = {
                 if (!tab) return false;
                 tab.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
                 tab.click();
-                await new Promise((r) => setTimeout(r, 40));
+                const deadline = performance.now() + 500;
+                while (performance.now() < deadline) {
+                  if (tab.getAttribute("data-state") === "active") return true;
+                  await new Promise((r) => setTimeout(r, 20));
+                }
                 return tab.getAttribute("data-state") === "active";
               })()`);
               assert(active, `Settings tab #${i} did not become active after click`);

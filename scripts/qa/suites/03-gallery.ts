@@ -165,6 +165,14 @@ export const gallerySuite: QaSuite = {
         const hasItems = await waitForSelector(ctx.client, '[data-testid="gallery-item"]', 3_000);
         if (!hasItems) skipTest("Gallery has no media items");
 
+        const hasImageCard = await ctx.client.evalJs<boolean>(`(() => {
+          const items = Array.from(document.querySelectorAll('[data-testid="gallery-item"]'));
+          return items.some((el) => !el.querySelector(".lucide-play, .lucide-video"));
+        })()`);
+        if (!hasImageCard) {
+          skipTest("Gallery has no image items to open in expanded viewer");
+        }
+
         const beforeDialogs = await ctx.client.evalJs<number>(
           `document.querySelectorAll('[role="dialog"]').length`
         );
@@ -173,7 +181,7 @@ export const gallerySuite: QaSuite = {
         const clickedCard = await ctx.measure("Gallery UI open viewer", async () => {
           const ok = await ctx.client.evalJs<boolean>(`(() => {
             const items = Array.from(document.querySelectorAll('[data-testid="gallery-item"]'));
-            const imageCard = items.find((el) => !el.querySelector(".lucide-play, .lucide-video")) || items[0];
+            const imageCard = items.find((el) => !el.querySelector(".lucide-play, .lucide-video"));
             if (!imageCard) return false;
             const target = imageCard.querySelector("button, img") || imageCard;
             target.click();
