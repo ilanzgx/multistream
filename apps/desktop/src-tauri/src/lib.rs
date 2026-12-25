@@ -55,6 +55,34 @@ use network::check_network_connectivity;
 // fixed port
 const LOCALHOST_PORT: u16 = 14831;
 
+#[cfg(debug_assertions)]
+fn is_qa_isolated() -> bool {
+    std::env::var("MULTISTREAM_QA_ISOLATED").as_deref() == Ok("1")
+}
+
+#[cfg(not(debug_assertions))]
+fn is_qa_isolated() -> bool {
+    false
+}
+
+fn localhost_port() -> u16 {
+    #[cfg(debug_assertions)]
+    if let Ok(raw) = std::env::var("MULTISTREAM_LOCALHOST_PORT") {
+        if let Ok(port) = raw.parse::<u16>() {
+            return port;
+        }
+    }
+    LOCALHOST_PORT
+}
+
+#[cfg(debug_assertions)]
+fn mcp_bridge_port() -> u16 {
+    std::env::var("TAURI_MCP_BRIDGE_PORT")
+        .ok()
+        .and_then(|raw| raw.parse::<u16>().ok())
+        .unwrap_or(9223)
+}
+
 // realistic Chrome user-agent to avoid Cloudflare/Google WebView fingerprint detection
 pub(crate) const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36";
 
@@ -133,7 +161,7 @@ pub fn run() {
     // 2. Conditionally inject desktop-only plugins mid-chain
     // This prevents compilation errors if the project targets mobile platforms later
     #[cfg(desktop)]
-    {
+    if !is_qa_isolated() {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.unminimize();
@@ -158,6 +186,7 @@ pub fn run() {
         builder = builder.plugin(
             tauri_plugin_mcp_bridge::Builder::new()
                 .bind_address("127.0.0.1")
+                .base_port(mcp_bridge_port())
                 .build(),
         );
     }
@@ -168,7 +197,7 @@ pub fn run() {
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
-        .plugin(tauri_plugin_localhost::Builder::new(LOCALHOST_PORT).build())
+        .plugin(tauri_plugin_localhost::Builder::new(localhost_port()).build())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_deep_link::init())
         .invoke_handler(tauri::generate_handler![
@@ -400,7 +429,7 @@ pub fn run() {
                 tauri::WebviewUrl::External("http://localhost:5173".parse().unwrap())
             } else {
                 tauri::WebviewUrl::External(
-                    format!("http://localhost:{}", LOCALHOST_PORT)
+                    format!("http://localhost:{}", localhost_port())
                         .parse()
                         .unwrap(),
                 )
