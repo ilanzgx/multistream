@@ -13,17 +13,17 @@
     "check": "astro check"
   },
   "dependencies": {
-    "@astrojs/sitemap": "^3.7.3",
-    "@tailwindcss/vite": "^4.3.2",
+    "@astrojs/sitemap": "^3.7.8",
+    "@tailwindcss/vite": "^4.3.5",
     "@vercel/analytics": "^1.4.0",
     "@vercel/speed-insights": "^1.1.0",
-    "astro": "7.2.2",
+    "astro": "7.5.4",
     "astro-robots-txt": "^1.0.0",
-    "astro-seo": "^1.1.0",
+    "astro-seo": "^1.2.0",
     "tailwindcss": "^4.3.2"
   },
   "devDependencies": {
-    "@astrojs/check": "^0.9.10",
+    "@astrojs/check": "^0.9.12",
     "typescript": "~6.0.0"
   }
 }
